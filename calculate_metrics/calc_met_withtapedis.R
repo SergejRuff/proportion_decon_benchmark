@@ -262,7 +262,7 @@ method_specs <- list(
 # ------------------------------------------------------------------------------
 
 args           <- commandArgs(trailingOnly = TRUE)
-requested_date <- "14Jun2026"
+requested_date <- "03Jul2026"
 
 for (a in args) {
   if (grepl("^--date=", a)) {

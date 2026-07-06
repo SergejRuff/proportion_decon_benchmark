@@ -15,7 +15,7 @@ library(forcats)
 library(gt)
 source(paste0(os_prefix,'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/calculate_metrics/help_met.R'))
 
-date_str <- "14Jun2026"
+date_str <- "03Jul2026"
 
 make_metrics_path <- function(os_prefix, disease, method, date_str) {
   paste0(

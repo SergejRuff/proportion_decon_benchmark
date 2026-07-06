@@ -266,7 +266,7 @@ run_scaden_bulk_cpm(
   celltype_column = "cell_type",
   base_name = "covid",
   n = 500,
-  samplenum = 3000,
+  samplenum = 5000,
   seed = 1,
   bulk_slot = "bulk_expression_profiles"
 )
