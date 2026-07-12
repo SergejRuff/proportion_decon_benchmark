@@ -7,4 +7,4 @@ srun -p grete:shared -G 1 -c 16 -t 8:00:00 \
            apptainer exec --nv \
              --bind ${PROJ}:${PROJ} \
              ${SIF} \
-             bash -lc 'cd ${CODE} && python -u scaden.py'"
+             bash -lc 'cd ${CODE} && python -u run_scaden.py'"
