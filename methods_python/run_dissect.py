@@ -1,0 +1,357 @@
+
+
+import os
+import copy
+import json
+import shutil
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+
+
+
+_dataset = None
+_run_dissect_frac = None
+_import_errors = []
+
+for _mod in ("dissect.dataset", "dissect.data", "dissect"):
+    try:
+        _m = __import__(_mod, fromlist=["dataset"])
+        if hasattr(_m, "dataset"):
+            _dataset = getattr(_m, "dataset")
+            break
+    except Exception as e:  # noqa: BLE001
+        _import_errors.append(f"{_mod}: {e}")
+
+for _mod in (
+    "dissect.fractions",
+    "dissect.dissect_frac",
+    "dissect.frac",
+    "dissect",
+):
+    try:
+        _m = __import__(_mod, fromlist=["run_dissect_frac"])
+        if hasattr(_m, "run_dissect_frac"):
+            _run_dissect_frac = getattr(_m, "run_dissect_frac")
+            break
+    except Exception as e:  # noqa: BLE001
+        _import_errors.append(f"{_mod}: {e}")
+
+if _dataset is None or _run_dissect_frac is None:
+    raise ImportError(
+        "Could not import DISSECT's `dataset` and/or `run_dissect_frac`.\n"
+        "Edit the IMPORTS section of this script to match your DISSECT install, "
+        "e.g.:\n"
+        "    from dissect.dataset import dataset\n"
+        "    from dissect.fractions import run_dissect_frac\n\n"
+        "Attempts made:\n  " + "\n  ".join(_import_errors)
+    )
+
+dataset = _dataset
+run_dissect_frac = _run_dissect_frac
+
+
+warnings.filterwarnings("ignore")
+
+
+# =============================================================================
+# 0) Paths
+# =============================================================================
+
+DATA_ROOT = Path(
+    "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
+    "bulk_deconvolution/data/data_derived/covid_immune_atlas/train_test_data"
+)
+
+TRAIN_PATH = DATA_ROOT / "train_bulk.h5ad"
+TEST_DIR = DATA_ROOT / "test"
+
+# All DISSECT output goes under here, one subfolder per test file.
+OUTPUT_ROOT = Path(
+    "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
+    "bulk_deconvolution/output/dissect_covid"
+)
+
+OUT_LOG = OUTPUT_ROOT / "logs"
+
+for d in (OUTPUT_ROOT, OUT_LOG):
+    d.mkdir(parents=True, exist_ok=True)
+
+
+
+SIMULATED_FILENAME = "simulated.h5ad"
+
+# If True, stage the training bulk with a symlink (fast, no extra disk);
+# if the filesystem doesn't allow symlinks, we fall back to copying.
+STAGE_WITH_SYMLINK = True
+
+
+
+STANDARD_CONFIG = {
+    "experiment_folder": None,  # set per test file
+
+    "simulation_params": {
+        "scdata": None,          # not used: simulation is skipped
+        "save_expr": True,
+        "n_samples": None,
+        "type": "bulk",
+        "celltype_col": "celltype",
+        "batch_col": None,
+        "cells_per_sample": 500,
+        "downsample": None,
+        "preprocess": None,
+        "filter": {
+            "min_genes": 200,
+            "min_cells": 3,
+            "mt_cutoff": 5,
+            "min_expr": 0,
+        },
+        "concentration": None,
+        "prop_sparse": 0.5,
+        "generate_component_figures": True,
+    },
+
+    "deconv_params": {
+        "test_dataset": None,            # set per test file
+        "test_dataset_format": "h5ad",   # our test bulks are h5ad
+        "test_dataset_type": "bulk",
+        "duplicated": "first",
+        "normalize_simulated": "cpm",
+        "normalize_test": "cpm",
+        "var_cutoff": 0.1,
+        "test_in_mix": 1,
+        "simulated": True,               # training data is already simulated
+        "sig_matrix": False,
+        "mix": "srm",
+        "save_config": True,
+        "network_params": {
+            "n_hidden_layers": 4,
+            "hidden_units": [512, 256, 128, 64],
+            "hidden_activation": "relu6",
+            "output_activation": "softmax",
+            "loss": "kldivergence",
+            "n_steps": 5000,
+            "lr": 1e-5,
+            "batch_size": 64,
+            "dropout": None,
+            "n_steps_expr": 5000,
+            "expr_scaling": "p99",
+        },
+        "alpha_range": [0.1, 0.9],
+        "normalization_per_batch": "log1p-MinMax",
+        "models": [1, 2, 3, 4, 5],
+    },
+}
+
+
+
+
+def build_config(experiment_folder: Path, test_path: Path,
+                 simulated_path: Path) -> dict:
+    """Return a fresh copy of the standard config wired to this test file."""
+    cfg = copy.deepcopy(STANDARD_CONFIG)
+
+    cfg["experiment_folder"] = str(experiment_folder)
+
+    # Point simulation params at the staged simulated file too, harmlessly:
+    # simulation is skipped (simulated=True), but some versions read this path
+    # as the reference/training source.
+    cfg["simulation_params"]["scdata"] = str(simulated_path)
+
+    dp = cfg["deconv_params"]
+    dp["test_dataset"] = str(test_path)
+    dp["test_dataset_format"] = "h5ad"
+    dp["test_dataset_type"] = "bulk"
+    dp["simulated"] = True
+
+    # Some DISSECT versions accept an explicit reference/simulated path key.
+    # Setting them is harmless if ignored and helps if honored.
+    dp["simulated_dataset"] = str(simulated_path)
+    dp["reference"] = str(simulated_path)
+
+    return cfg
+
+
+def stage_pretrained_simulation(train_path: Path,
+                                experiment_folder: Path) -> Path:
+    """
+    Put the already-simulated training bulk where dataset() expects the
+    simulated reference, so no simulation is run.
+    """
+    experiment_folder.mkdir(parents=True, exist_ok=True)
+    target = experiment_folder / SIMULATED_FILENAME
+
+    if target.exists() or target.is_symlink():
+        target.unlink()
+
+    if STAGE_WITH_SYMLINK:
+        try:
+            os.symlink(train_path, target)
+            return target
+        except OSError:
+            pass  # fall back to copy
+
+    shutil.copy2(train_path, target)
+    return target
+
+
+def dump_config(cfg: dict, path: Path) -> None:
+    """Save the resolved config as JSON (best-effort, non-serializable -> str)."""
+    with open(path, "w") as fh:
+        json.dump(cfg, fh, indent=2, default=str)
+
+
+
+
+def _read_fraction_table(path: Path) -> pd.DataFrame:
+    return pd.read_csv(path, sep="\t", index_col=0)
+
+
+def organize_outputs(experiment_folder: Path):
+    out_pred = experiment_folder / "predictions"
+    out_model = experiment_folder / "models"
+    out_inter = experiment_folder / "intermediate"
+    for d in (out_pred, out_model, out_inter):
+        d.mkdir(parents=True, exist_ok=True)
+
+    # --- intermediates ---------------------------------------------------
+    datasets_dir = experiment_folder / "datasets"
+    if datasets_dir.is_dir():
+        shutil.copytree(
+            datasets_dir, out_inter / "datasets", dirs_exist_ok=True
+        )
+
+    # --- models ----------------------------------------------------------
+    model_dirs = sorted(
+        p for p in experiment_folder.glob("model*") if p.is_dir()
+    )
+    for md in model_dirs:
+        shutil.copytree(md, out_model / md.name, dirs_exist_ok=True)
+
+    # --- fraction predictions -------------------------------------------
+    frac_files = sorted(experiment_folder.glob("*fractions*.txt"))
+    for ff in frac_files:
+        shutil.copy2(ff, out_pred / ff.name)
+
+    # Identify a final (ensemble) prediction, else build one.
+    final_pred_path = None
+    per_model = [f for f in frac_files if f.stem.split("_")[-1].isdigit()]
+    ensemble = [f for f in frac_files if f not in per_model]
+
+    if ensemble:
+        # Use the DISSECT-produced ensemble table.
+        final_pred_path = out_pred / ensemble[0].name
+    elif per_model:
+        # Average the per-model tables into one ensemble prediction.
+        frames = [_read_fraction_table(f) for f in per_model]
+        ref = frames[0]
+        aligned = [
+            fr.reindex(index=ref.index, columns=ref.columns) for fr in frames
+        ]
+        mean_df = sum(aligned) / len(aligned)
+        # renormalize rows to sum to 1
+        row_sums = mean_df.sum(axis=1).replace(0, np.nan)
+        mean_df = mean_df.div(row_sums, axis=0).fillna(0.0)
+        final_pred_path = out_pred / "dissect_fractions_ensemble.txt"
+        mean_df.to_csv(final_pred_path, sep="\t")
+
+    return {
+        "n_models": len(model_dirs),
+        "n_fraction_files": len(frac_files),
+        "final_prediction": (
+            str(final_pred_path) if final_pred_path is not None else ""
+        ),
+    }
+
+
+
+
+def run_one_test_file(test_path: Path) -> dict:
+    test_path = Path(test_path)
+    run_id = test_path.stem
+
+    print("\n" + "=" * 80)
+    print("Processing:", test_path)
+    print("=" * 80)
+
+    experiment_folder = OUTPUT_ROOT / run_id
+    experiment_folder.mkdir(parents=True, exist_ok=True)
+
+    # Stage the pre-simulated training bulk so simulation is skipped.
+    simulated_path = stage_pretrained_simulation(TRAIN_PATH, experiment_folder)
+    print("Staged simulated reference at:", simulated_path)
+
+    # Build the standard config for this test file.
+    config = build_config(
+        experiment_folder=experiment_folder,
+        test_path=test_path,
+        simulated_path=simulated_path,
+    )
+
+    # Save the resolved config as an intermediate for reproducibility.
+    inter_dir = experiment_folder / "intermediate"
+    inter_dir.mkdir(parents=True, exist_ok=True)
+    dump_config(config, inter_dir / "resolved_config.json")
+
+    # ---- DISSECT: preprocessing + fraction estimation (fractions only) ----
+    print("\033[1mPreprocessing datasets\033[0m")
+    dataset(config)
+    print("-----\n")
+    print("\033[1mEstimating cell type fractions\033[0m")
+    run_dissect_frac(config)
+
+    # ---- collect predictions / models / intermediates ---------------------
+    info = organize_outputs(experiment_folder)
+
+    print("Models exported:", info["n_models"])
+    print("Fraction files:", info["n_fraction_files"])
+    print("Final prediction:", info["final_prediction"])
+
+    return {
+        "test_file": str(test_path),
+        "experiment_folder": str(experiment_folder),
+        "predictions_dir": str(experiment_folder / "predictions"),
+        "models_dir": str(experiment_folder / "models"),
+        "intermediate_dir": str(experiment_folder / "intermediate"),
+        "final_prediction": info["final_prediction"],
+        "n_models": info["n_models"],
+        "n_fraction_files": info["n_fraction_files"],
+    }
+
+
+
+
+def main():
+    if not TRAIN_PATH.exists():
+        raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
+
+    if not TEST_DIR.exists():
+        raise FileNotFoundError(f"Test directory not found: {TEST_DIR}")
+
+    test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) == 0:
+        raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
+
+    print("Training file:", TRAIN_PATH)
+    print("Number of test files:", len(test_files))
+    print("Output root:", OUTPUT_ROOT)
+
+    summaries = []
+    for test_path in test_files:
+        summary = run_one_test_file(test_path)
+        summaries.append(summary)
+
+    summary_df = pd.DataFrame(summaries)
+    summary_file = OUT_LOG / "run_summary.tsv"
+    summary_df.to_csv(summary_file, sep="\t", index=False)
+
+    print("\nFinished all test files.")
+    print("Per-file outputs under:", OUTPUT_ROOT)
+    print("Summary saved in:", summary_file)
+
+
+if __name__ == "__main__":
+    main()
