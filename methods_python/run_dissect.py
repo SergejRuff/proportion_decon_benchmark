@@ -149,40 +149,24 @@ STANDARD_CONFIG = {
 
 
 
-def build_config(experiment_folder: Path, test_path: Path,
-                 simulated_path: Path) -> dict:
-    """Return a fresh copy of the standard config wired to this test file."""
-    cfg = copy.deepcopy(STANDARD_CONFIG)
-
-    cfg["experiment_folder"] = str(experiment_folder)
-
-    # Point simulation params at the staged simulated file too, harmlessly:
-    # simulation is skipped (simulated=True), but some versions read this path
-    # as the reference/training source.
-    cfg["simulation_params"]["scdata"] = str(simulated_path)
-
-    dp = cfg["deconv_params"]
-    dp["test_dataset"] = str(test_path)
-    dp["test_dataset_format"] = "h5ad"
-    dp["test_dataset_type"] = "bulk"
-    dp["simulated"] = True
-
-    # Some DISSECT versions accept an explicit reference/simulated path key.
-    # Setting them is harmless if ignored and helps if honored.
-    dp["simulated_dataset"] = str(simulated_path)
-    dp["reference"] = str(simulated_path)
-
-    return cfg
-
-
 def stage_pretrained_simulation(train_path: Path,
                                 experiment_folder: Path) -> Path:
     """
-    Put the already-simulated training bulk where dataset() expects the
-    simulated reference, so no simulation is run.
+    DISSECT's prepare_data.dataset() requires:
+        experiment_folder/simulation/
+    to exist.
+
+    The actual simulated/reference h5ad is read from:
+        config["deconv_params"]["reference"]
+
+    So we create the required simulation folder and put a symlink/copy there.
     """
     experiment_folder.mkdir(parents=True, exist_ok=True)
-    target = experiment_folder / SIMULATED_FILENAME
+
+    simulation_dir = experiment_folder / "simulation"
+    simulation_dir.mkdir(parents=True, exist_ok=True)
+
+    target = simulation_dir / SIMULATED_FILENAME
 
     if target.exists() or target.is_symlink():
         target.unlink()
@@ -192,10 +176,35 @@ def stage_pretrained_simulation(train_path: Path,
             os.symlink(train_path, target)
             return target
         except OSError:
-            pass  # fall back to copy
+            pass
 
     shutil.copy2(train_path, target)
     return target
+
+
+def build_config(experiment_folder: Path,
+                 test_path: Path,
+                 simulated_path: Path) -> dict:
+    cfg = copy.deepcopy(STANDARD_CONFIG)
+
+    cfg["experiment_folder"] = str(experiment_folder)
+
+    dp = cfg["deconv_params"]
+
+    dp["test_dataset"] = str(test_path)
+    dp["test_dataset_format"] = "h5ad"
+    dp["test_dataset_type"] = "bulk"
+
+    # Important:
+    # DISSECT prepare_data.py reads the simulated/reference h5ad from this key.
+    dp["reference"] = str(simulated_path)
+
+    # Important:
+    # This tells DISSECT not to simulate again.
+    # It will use dp["reference"] directly as X_sim.
+    dp["simulated"] = True
+
+    return cfg
 
 
 def dump_config(cfg: dict, path: Path) -> None:
@@ -297,6 +306,9 @@ def run_one_test_file(test_path: Path) -> dict:
     dump_config(config, inter_dir / "resolved_config.json")
 
     # ---- DISSECT: preprocessing + fraction estimation (fractions only) ----
+    datasets_dir = experiment_folder / "datasets"
+    if datasets_dir.exists():
+        shutil.rmtree(datasets_dir)
     print("\033[1mPreprocessing datasets\033[0m")
     dataset(config)
     print("-----\n")
