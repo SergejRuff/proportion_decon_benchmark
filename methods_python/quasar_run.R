@@ -10,13 +10,11 @@ quasar_files <- list.files(
 lapply(quasar_files, source)
 
 cov_gt <- paste0(
-  "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/",
-  "bulk_deconvolution/data/data_derived/covid_immune_atlas/train_test_data/test"
+  "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/data/data_derived/covid_immune_atlas/rdsfiles/test"
 )
 
 cov_train <- paste0(
-  "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/",
-  "bulk_deconvolution/data/data_derived/covid_immune_atlas/train_test_data/train_bulk.rds"
+  "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/data/data_derived/covid_immune_atlas/rdsfiles/train_bulk.rds"
 )
 
 out_dir <- paste0(
