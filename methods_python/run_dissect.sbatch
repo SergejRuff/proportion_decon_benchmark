@@ -1,45 +1,58 @@
 #!/bin/bash
 #SBATCH --job-name=dissect_covid
 #SBATCH --partition=grete:shared
-#SBATCH --gpus=1
 #SBATCH --cpus-per-task=16
 #SBATCH --ntasks=1
 #SBATCH --time=08:00:00
 #SBATCH --output=slurm_logs/%x-%j.out
 #SBATCH --error=slurm_logs/%x-%j.err
-# Optional extras — uncomment if you need them:
+# Optional extras — uncomment if needed:
 ##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
 ##SBATCH --mail-user=sergej.ruff@tiho-hannover.de
+
+set -euo pipefail
 
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
 CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python
-SIF=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/code/container/deconv-gpu.sif
-PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
+VENV=/mnt/vast-nhr/home/sergej.ruff01/u25889/envs/dissect
 
 # ---------------------------------------------------------------------------
-# Environment
+# Activate the uv-created virtual environment
 # ---------------------------------------------------------------------------
-module load cuda
+source "${VENV}/bin/activate"
+
+# Prevent CUDA-capable libraries from trying to use a GPU
+export CUDA_VISIBLE_DEVICES=""
+
+# Match CPU-based libraries to the allocated Slurm resources
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
+export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
+export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
 echo "Node:       $(hostname)"
-echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
+echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
 echo "Started:    $(date)"
+echo "Code:       ${CODE}"
+echo "Environment:${VENV}"
+echo "Python:     $(which python)"
+python --version
 echo "-----------------------------------------------------------------------"
 
 # ---------------------------------------------------------------------------
-# Run DISSECT inside the container
+# Run DISSECT directly on the CPU
 # ---------------------------------------------------------------------------
-apptainer exec --nv \
-    --bind "${PROJ}:${PROJ}" \
-    "${SIF}" \
-    bash -lc "cd ${CODE} && python -u run_dissect.py"
+cd "${CODE}"
+python -u run_dissect.py
 
 status=$?
+
 echo "-----------------------------------------------------------------------"
 echo "Finished:   $(date)"
 echo "Exit code:  ${status}"
-exit ${status}
+
+exit "${status}"
