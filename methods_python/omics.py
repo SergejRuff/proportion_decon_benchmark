@@ -1,29 +1,4 @@
-"""
-OmicsTweezer bulk deconvolution (cell-type fractions).
 
-Same overall flow as the TAPE / DISSECT runners (loop over every test .h5ad,
-train, predict proportions, save), but the method is OmicsTweezer
-(Fry2024/OmicsTweezer; Cell Genomics 2025).
-
-Two deviations from the stock OmicsTweezer `train_predict.train_predict`:
-
-  1. No pseudobulk simulation. The stock helper calls
-     `simulation.generate_simulated_data(reference, ...)` to build the source
-     set. Here we instead use your already-simulated `train_bulk.h5ad`
-     directly as the source (it already has per-cell-type proportions in
-     `.obs`), so `generate_simulated_data` is never called.
-
-  2. `scale=True` is applied (MinMax per gene, source and target separately),
-     matching the stock helper's scaling branch.
-
-Everything else mirrors the stock helper: the target gets dummy obs columns
-for the cell types, and the final prediction is the mean of the three
-OmicsTweezer ensemble models returned by `deconvolution.mian`.
-
-Requirements: run from (or with PYTHONPATH pointing at) the cloned
-OmicsTweezer repo, on a CUDA GPU (the OmicsTweezer model calls `.cuda()`
-unconditionally).
-"""
 
 import os
 import warnings
