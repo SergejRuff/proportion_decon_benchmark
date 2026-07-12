@@ -1,17 +1,18 @@
 #!/bin/bash
 #SBATCH --job-name=dissect_covid
-#SBATCH --partition=grete:shared
-#SBATCH --cpus-per-task=16
+#SBATCH --partition=standard96:shared
+#SBATCH --nodes=1
 #SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
 #SBATCH --time=08:00:00
 #SBATCH --output=slurm_logs/%x-%j.out
 #SBATCH --error=slurm_logs/%x-%j.err
-# Optional extras — uncomment if needed:
+# Optional:
 ##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
 ##SBATCH --mail-user=sergej.ruff@tiho-hannover.de
 
-set -euo pipefail
+set -uo pipefail
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -20,39 +21,40 @@ CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon
 VENV=/mnt/vast-nhr/home/sergej.ruff01/u25889/envs/dissect
 
 # ---------------------------------------------------------------------------
-# Activate the uv-created virtual environment
+# Activate uv environment
 # ---------------------------------------------------------------------------
 source "${VENV}/bin/activate"
 
-# Prevent CUDA-capable libraries from trying to use a GPU
+# Force CPU execution
 export CUDA_VISIBLE_DEVICES=""
 
-# Match CPU-based libraries to the allocated Slurm resources
+# Restrict numerical libraries to the allocated CPU count
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 
-echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
-echo "Node:       $(hostname)"
-echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
-echo "Started:    $(date)"
-echo "Code:       ${CODE}"
-echo "Environment:${VENV}"
-echo "Python:     $(which python)"
+echo "Job:         ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
+echo "Node:        $(hostname)"
+echo "CPUs:        ${SLURM_CPUS_PER_TASK}"
+echo "Started:     $(date)"
+echo "Code:        ${CODE}"
+echo "Environment: ${VENV}"
+echo "Python:      $(which python)"
 python --version
 echo "-----------------------------------------------------------------------"
 
 # ---------------------------------------------------------------------------
-# Run DISSECT directly on the CPU
+# Run DISSECT on CPU
 # ---------------------------------------------------------------------------
-cd "${CODE}"
-python -u run_dissect.py
+cd "${CODE}" || exit 1
 
+srun python -u run_dissect.py
 status=$?
 
 echo "-----------------------------------------------------------------------"
-echo "Finished:   $(date)"
-echo "Exit code:  ${status}"
+echo "Finished:    $(date)"
+echo "Exit code:   ${status}"
 
+deactivate || true
 exit "${status}"
