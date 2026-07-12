@@ -1,112 +1,285 @@
+
+
 import os
-import sys
 import shutil
-import subprocess
+import warnings
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
+
+import anndata
 import scanpy as sc
 
-# ---------------------------------------------------------------
-# 0) File paths
-# ---------------------------------------------------------------
-train_path = (
-    "/home/sergej/Schreibtisch/program/"
-    "10_compare_deconvolution_methods/analysis/data_derived/"
-    "covid_immune_atlas/files_for_pythoncode/train_bulk.h5ad"
-)
 
-target_path = (
-    "/home/sergej/Schreibtisch/program/"
-    "10_compare_deconvolution_methods/analysis/data_derived/"
-    "covid_immune_atlas/files_for_pythoncode/testdata/"
-    "pseudobulk_run_1.h5ad"
-)
+# =============================================================================
+# IMPORTS -- Scaden entry points
+# =============================================================================
+_processing = None
+_training = None
+_prediction = None
+_import_errors = []
 
-# ---------------------------------------------------------------
-# 1) Load training pseudobulk and target bulk
-# ---------------------------------------------------------------
-sc_reference = sc.read(train_path)
-target_bulk = sc.read(target_path)
+try:
+    from scaden.process import processing as _processing
+except Exception as e:  # noqa: BLE001
+    _import_errors.append(f"scaden.process.processing: {e}")
 
-print("Training pseudobulk:")
-print(sc_reference)
+try:
+    from scaden.train import training as _training
+except Exception as e:  # noqa: BLE001
+    _import_errors.append(f"scaden.train.training: {e}")
 
-print("Target bulk:")
-print(target_bulk)
+try:
+    from scaden.predict import prediction as _prediction
+except Exception as e:  # noqa: BLE001
+    _import_errors.append(f"scaden.predict.prediction: {e}")
 
-# ---------------------------------------------------------------
-# 2) Write target bulk as genes x samples TSV
-# ---------------------------------------------------------------
-X = target_bulk.X
-X = X.toarray() if sp.issparse(X) else np.asarray(X)
-
-bulk_df = pd.DataFrame(
-    X.T,
-    index=target_bulk.var_names,
-    columns=target_bulk.obs_names,
-)
-
-bulk_df.to_csv("bulk_data.txt", sep="\t")
-
-# ---------------------------------------------------------------
-# 3) Locate Scaden
-# ---------------------------------------------------------------
-scaden_bin = (
-    shutil.which("scaden")
-    or os.path.join(os.path.dirname(sys.executable), "scaden")
-)
-
-if not os.path.exists(scaden_bin):
-    raise FileNotFoundError(
-        f"scaden not found at {scaden_bin!r}. "
-        f"Install it with: {sys.executable} -m pip install scaden"
+if _processing is None or _training is None or _prediction is None:
+    raise ImportError(
+        "Could not import Scaden's processing/training/prediction.\n"
+        "Confirm the scaden package is installed and adjust the IMPORTS "
+        "section if your version differs, e.g.:\n"
+        "    from scaden.process import processing\n"
+        "    from scaden.train import training\n"
+        "    from scaden.predict import prediction\n\n"
+        "Attempts:\n  " + "\n  ".join(_import_errors)
     )
 
+processing = _processing
+training = _training
+prediction = _prediction
 
-def scaden(*args):
-    subprocess.run([scaden_bin, *args], check=True)
+warnings.filterwarnings("ignore")
 
 
-# ---------------------------------------------------------------
-# 4) Scaden: process -> train -> predict
-# ---------------------------------------------------------------
-scaden(
-    "process",
-    train_path,
-    "bulk_data.txt",
-    "--processed_path",
-    "processed.h5ad",
+# =============================================================================
+# 0) Paths
+# =============================================================================
+
+DATA_ROOT = Path(
+    "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
+    "bulk_deconvolution/data/data_derived/covid_immune_atlas/train_test_data"
 )
 
-scaden(
-    "train",
-    "processed.h5ad",
-    "--steps",
-    "5000",
-    "--model_dir",
-    "scaden_model",
+TRAIN_PATH = DATA_ROOT / "train_bulk.h5ad"
+TEST_DIR = DATA_ROOT / "test"
+
+# Output root; all subfolders created below.
+OUTPUT_ROOT = Path(
+    "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
+    "bulk_deconvolution/output/scaden_cov"
 )
 
-scaden(
-    "predict",
-    "--model_dir",
-    "scaden_model",
-    "--outname",
-    "scaden_predictions.txt",
-    "bulk_data.txt",
-)
+OUT_INTERMEDIATE = OUTPUT_ROOT / "intermediate"
+OUT_MODEL = OUTPUT_ROOT / "models"
+OUT_PRED = OUTPUT_ROOT / "predictions"
+OUT_LOG = OUTPUT_ROOT / "logs"
 
-# ---------------------------------------------------------------
-# 5) Save predictions as CSV
-# ---------------------------------------------------------------
-pred = pd.read_table(
-    "scaden_predictions.txt",
-    index_col=0,
-)
+for d in (OUTPUT_ROOT, OUT_INTERMEDIATE, OUT_MODEL, OUT_PRED, OUT_LOG):
+    d.mkdir(parents=True, exist_ok=True)
 
-pred.to_csv("scaden_pred.csv")
 
-print("Saved scaden_pred.csv")
-print(pred.head())
+# =============================================================================
+# 1) Settings (match the requested Scaden hyperparameters)
+# =============================================================================
+
+VAR_CUTOFF = 0.1          # Scaden default gene variance cutoff
+BATCH_SIZE = 128
+LEARNING_RATE = 0.0001
+NUM_STEPS = 5000
+SEED = 0
+TRAIN_DATASETS = ""       # "" -> use all datasets in the training file
+
+# Set explicitly to the list of cell-type proportion columns to override the
+# "numeric .obs columns" heuristic; leave None to infer.
+CELLTYPES = None
+
+
+# =============================================================================
+# 2) Helpers
+# =============================================================================
+
+def _densify(x):
+    return x.toarray() if sp.issparse(x) else np.asarray(x)
+
+
+def infer_celltypes(train_adata):
+    if CELLTYPES is not None:
+        return list(CELLTYPES)
+
+    uns_ct = train_adata.uns.get("cell_types", None)
+    if uns_ct is not None and len(list(uns_ct)) > 0:
+        return list(uns_ct)
+
+    numeric = train_adata.obs.select_dtypes(include=[np.number])
+    if numeric.shape[1] == 0:
+        raise ValueError(
+            "No numeric proportion columns in train_bulk.h5ad .obs and no "
+            "uns['cell_types']. Set CELLTYPES explicitly."
+        )
+    return list(numeric.columns)
+
+
+def prepare_training_h5ad(train_path, out_path):
+    """
+    Load the already-simulated training bulk and write a Scaden-ready copy that
+    has .uns['cell_types'] set. Returns the list of cell types.
+    """
+    adata = sc.read_h5ad(train_path)
+    adata.var_names_make_unique()
+
+    celltypes = infer_celltypes(adata)
+
+    # Sanity check: fractions should sum to ~1 per sample.
+    frac = adata.obs[celltypes].to_numpy(dtype=float)
+    row_sums = frac.sum(axis=1)
+    if not np.allclose(row_sums, 1.0, atol=0.05):
+        warnings.warn(
+            "Training .obs cell-type fractions do not all sum to ~1 "
+            f"(min={row_sums.min():.3f}, max={row_sums.max():.3f}). "
+            "Check that CELLTYPES/obs columns are the proportions."
+        )
+
+    adata.uns["cell_types"] = list(celltypes)
+
+    # Scaden expects a 'ds' (dataset) column to group training samples.
+    if "ds" not in adata.obs.columns:
+        adata.obs["ds"] = "train_bulk"
+
+    adata.write_h5ad(out_path)
+    return list(celltypes)
+
+
+def h5ad_to_bulk_txt(test_path, out_txt):
+    """
+    Convert a test .h5ad (samples x genes) to Scaden's bulk format:
+    a tab-separated txt with genes in rows and samples in columns.
+    """
+    adata = sc.read_h5ad(test_path)
+    adata.var_names_make_unique()
+
+    x = _densify(adata.X).astype(np.float32)
+    df = pd.DataFrame(
+        x,
+        index=adata.obs_names.astype(str),   # samples
+        columns=adata.var_names.astype(str),  # genes
+    )
+    # genes in rows, samples in columns
+    df = df.T
+    df.index.name = "gene"
+    df.to_csv(out_txt, sep="\t")
+    return list(adata.obs_names.astype(str))
+
+
+# =============================================================================
+# 3) Per-test-file run
+# =============================================================================
+
+def run_one_test_file(train_h5ad, test_path):
+    test_path = Path(test_path)
+    run_id = test_path.stem
+
+    print("\n" + "=" * 80)
+    print("Processing:", test_path)
+    print("=" * 80)
+
+    inter_dir = OUT_INTERMEDIATE / run_id
+    inter_dir.mkdir(parents=True, exist_ok=True)
+
+    model_dir = OUT_MODEL / run_id
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    # --- convert test bulk to Scaden txt (genes x samples) ---------------
+    bulk_txt = inter_dir / f"{run_id}_bulk.txt"
+    sample_names = h5ad_to_bulk_txt(test_path, bulk_txt)
+    print("Wrote bulk txt:", bulk_txt, "| samples:", len(sample_names))
+
+    processed_path = inter_dir / "processed.h5ad"
+    out_name = OUT_PRED / f"{run_id}_scaden_predictions.txt"
+
+    # --- 1) process ------------------------------------------------------
+    print("Scaden process")
+    processing(
+        data_path=str(bulk_txt),
+        training_data=str(train_h5ad),
+        processed_path=str(processed_path),
+        var_cutoff=VAR_CUTOFF,
+    )
+
+    # --- 2) train --------------------------------------------------------
+    print("Scaden train")
+    training(
+        data_path=str(processed_path),
+        train_datasets=TRAIN_DATASETS,
+        model_dir=str(model_dir),
+        batch_size=BATCH_SIZE,
+        learning_rate=LEARNING_RATE,
+        num_steps=NUM_STEPS,
+        seed=SEED,
+    )
+
+    # --- 3) predict ------------------------------------------------------
+    print("Scaden predict")
+    prediction(
+        model_dir=str(model_dir),
+        data_path=str(bulk_txt),
+        out_name=str(out_name),
+        seed=SEED,
+    )
+    print("Saved predictions:", out_name)
+
+    return {
+        "test_file": str(test_path),
+        "bulk_txt": str(bulk_txt),
+        "processed_file": str(processed_path),
+        "model_dir": str(model_dir),
+        "prediction_file": str(out_name),
+        "n_test_samples": len(sample_names),
+        "var_cutoff": VAR_CUTOFF,
+        "num_steps": NUM_STEPS,
+    }
+
+
+# =============================================================================
+# 4) Main loop
+# =============================================================================
+
+def main():
+    if not TRAIN_PATH.exists():
+        raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
+    if not TEST_DIR.exists():
+        raise FileNotFoundError(f"Test directory not found: {TEST_DIR}")
+
+    test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) == 0:
+        raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
+
+    print("Training file:", TRAIN_PATH)
+    print("Number of test files:", len(test_files))
+    print("Output root:", OUTPUT_ROOT)
+
+    # Prepare the Scaden-ready training file once (adds uns['cell_types']).
+    scaden_train_h5ad = OUT_INTERMEDIATE / "scaden_train.h5ad"
+    celltypes = prepare_training_h5ad(TRAIN_PATH, scaden_train_h5ad)
+    print("Prepared training data:", scaden_train_h5ad)
+    print("Cell types:", celltypes)
+
+    summaries = []
+    for test_path in test_files:
+        summaries.append(run_one_test_file(scaden_train_h5ad, test_path))
+
+    summary_df = pd.DataFrame(summaries)
+    summary_file = OUT_LOG / "run_summary.tsv"
+    summary_df.to_csv(summary_file, sep="\t", index=False)
+
+    print("\nFinished all test files.")
+    print("Intermediate files in:", OUT_INTERMEDIATE)
+    print("Models in:", OUT_MODEL)
+    print("Predictions in:", OUT_PRED)
+    print("Summary saved in:", summary_file)
+
+
+if __name__ == "__main__":
+    main()
