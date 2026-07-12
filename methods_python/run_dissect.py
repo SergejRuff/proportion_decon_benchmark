@@ -152,14 +152,12 @@ STANDARD_CONFIG = {
 def stage_pretrained_simulation(train_path: Path,
                                 experiment_folder: Path) -> Path:
     """
-    DISSECT's prepare_data.dataset() requires:
-        experiment_folder/simulation/
-    to exist.
+    Create a DISSECT-compatible simulated.h5ad.
 
-    The actual simulated/reference h5ad is read from:
-        config["deconv_params"]["reference"]
-
-    So we create the required simulation folder and put a symlink/copy there.
+    Important:
+    DISSECT expects adata.obs of the simulated/reference h5ad to contain
+    only numeric cell-type proportions. String metadata columns like
+    'sample' must be removed, otherwise y_sim[y_sim < 0.005] crashes.
     """
     experiment_folder.mkdir(parents=True, exist_ok=True)
 
@@ -171,16 +169,57 @@ def stage_pretrained_simulation(train_path: Path,
     if target.exists() or target.is_symlink():
         target.unlink()
 
-    if STAGE_WITH_SYMLINK:
-        try:
-            os.symlink(train_path, target)
-            return target
-        except OSError:
-            pass
+    adata = anndata.read_h5ad(train_path)
+    adata.var_names_make_unique()
 
-    shutil.copy2(train_path, target)
+    obs = adata.obs.copy()
+
+    numeric_cols = []
+    numeric_obs = {}
+
+    for col in obs.columns:
+        values = pd.to_numeric(obs[col], errors="coerce")
+
+        # Keep only columns that are fully numeric
+        if values.notna().all():
+            numeric_cols.append(col)
+            numeric_obs[col] = values.astype(float)
+
+    if len(numeric_cols) == 0:
+        raise ValueError(
+            "No numeric proportion columns found in train_bulk.h5ad obs. "
+            "Your train h5ad must contain ground-truth proportions in obs."
+        )
+
+    props = pd.DataFrame(numeric_obs, index=obs.index)
+
+    # Remove obvious non-proportion numeric metadata if present
+    drop_cols = [
+        c for c in props.columns
+        if c.lower() in {"sample", "ds", "batch", "n_counts", "n_genes"}
+    ]
+    if drop_cols:
+        props = props.drop(columns=drop_cols)
+
+    if props.shape[1] == 0:
+        raise ValueError(
+            "After dropping metadata columns, no proportion columns remain."
+        )
+
+    # Optional sanity check
+    row_sums = props.sum(axis=1)
+    print("Proportion columns used for DISSECT:", list(props.columns))
+    print("Proportion row-sum range:", row_sums.min(), "to", row_sums.max())
+
+    # If rows are approximately proportions but not exactly normalized, normalize.
+    # This protects against tiny numerical drift.
+    props = props.div(row_sums.replace(0, np.nan), axis=0).fillna(0.0)
+
+    adata.obs = props
+
+    adata.write_h5ad(target)
+
     return target
-
 
 def build_config(experiment_folder: Path,
                  test_path: Path,
