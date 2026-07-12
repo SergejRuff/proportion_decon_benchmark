@@ -10,7 +10,7 @@
 # Optional extras — uncomment if you need them:
 ##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
-##SBATCH --mail-user=you@example.com
+##SBATCH --mail-user=sergej.ruff@tiho-hannover.de
 
 # ---------------------------------------------------------------------------
 # Paths
