@@ -1,19 +1,81 @@
 import warnings
 from pathlib import Path
 
-import anndata
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
+import scipy.optimize
 import scanpy as sc
 
 from rnasieve.preprocessing import model_from_raw_counts
+import rnasieve.algo as rna_algo
 
 warnings.filterwarnings("ignore")
 
 
 # =============================================================================
-# 0) Paths
+# 0) Runtime compatibility patch for RNA-Sieve + newer SciPy
+# =============================================================================
+
+def _minimize_phi_row_grad_fixed(
+    phi_past,
+    observed_phi_row,
+    alphas,
+    ns,
+    observed_psi_scalars,
+    sigma_row,
+    m,
+    row_idx=None,
+    parallelized=False,
+    shared_array_id=None,
+):
+    """
+    RNA-Sieve passes phi_past as shape (1, K) to scipy.optimize.minimize().
+    Newer SciPy requires x0 to be strictly 1D.
+
+    This patched version passes phi_past.ravel() as x0 and reshapes inside
+    the likelihood function, preserving RNA-Sieve's original logic.
+    """
+    phi_past = np.asarray(phi_past, dtype=np.float64).reshape(1, -1)
+
+    bnds = tuple((0, None) for _ in range(phi_past.shape[1]))
+    x0 = phi_past.ravel()
+
+    res = scipy.optimize.minimize(
+        lambda phi_row: rna_algo.compute_row_likelihood(
+            phi_row.reshape(1, -1),
+            observed_phi_row,
+            observed_psi_scalars,
+            alphas,
+            sigma_row,
+            ns,
+            m,
+        ),
+        x0,
+        method="SLSQP",
+        bounds=bnds,
+    )
+
+    phi_row_clipped = np.clip(res.x.reshape(1, -1), 0.0, None)
+    phi_row_clipped[phi_row_clipped <= rna_algo.CLIP_VALUE] = 0.0
+
+    if parallelized and shared_array_id:
+        phi_shape = rna_algo.shared_dict[rna_algo._PHI_SHAPE_KEY]
+        phi_tmp = np.frombuffer(
+            rna_algo.shared_dict[shared_array_id]
+        ).reshape(phi_shape)
+
+        phi_tmp[row_idx, :] = phi_row_clipped
+
+    return phi_row_clipped
+
+
+# Apply patch at runtime
+rna_algo._minimize_phi_row_grad = _minimize_phi_row_grad_fixed
+
+
+# =============================================================================
+# 1) Paths
 # =============================================================================
 
 DATA_ROOT = Path(
@@ -39,20 +101,20 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_CI, OUT_INTERMEDIATE, OUT_LOG):
 
 
 # =============================================================================
-# 1) Settings
+# 2) Settings
 # =============================================================================
 
 CELLTYPE_UNS_KEY = "cell_types"
 
-# Run RNA-Sieve confidence intervals at these values
+# RNA-Sieve CI settings requested
 CI_SIG_LEVELS = [0.95, 0.90, 0.80]
 
-# Keep all pseudo-reference components by default
+# Keep all pseudo-reference components
 MIN_COMPONENT_SUM = 0.0
 
 
 # =============================================================================
-# 2) Helpers
+# 3) Helpers
 # =============================================================================
 
 def _densify(x):
@@ -63,11 +125,7 @@ def _densify(x):
 
 def adata_to_df(adata):
     """
-    Convert AnnData X to a pandas DataFrame.
-
-    AnnData stores X as observations x genes.
-    Here observations are pseudobulk samples.
-    Output: samples x genes.
+    Convert AnnData X to samples x genes DataFrame.
     """
     x = _densify(adata.X).astype(np.float32)
 
@@ -84,7 +142,6 @@ def get_celltypes(train_adata):
 
     If train_adata.uns['cell_types'] exists, use that.
     Otherwise use numeric columns in train_adata.obs.
-    This ignores string metadata columns such as 'sample'.
     """
     uns_ct = train_adata.uns.get(CELLTYPE_UNS_KEY, None)
 
@@ -105,10 +162,10 @@ def get_celltypes(train_adata):
 def intersect_genes(train_adata, test_adata):
     """
     Subset training and test AnnData to common genes.
-
-    Preserves the training gene order.
+    Preserves training gene order.
     """
     test_genes = set(map(str, test_adata.var_names))
+
     common_genes = [
         g for g in map(str, train_adata.var_names)
         if g in test_genes
@@ -130,17 +187,13 @@ def build_counts_by_celltype_from_training_pseudobulk(train_sub, celltypes):
     RNA-Sieve expects:
         counts_by_celltype[celltype] = genes x reference_observations matrix
 
-    Your current reference is train_bulk.h5ad:
-        X   = training pseudobulk expression
-        obs = ground-truth cell-type proportions
+    Since your reference is pseudobulk + known proportions, this creates a
+    weighted pseudo-reference:
 
-    Since this is not a single-cell reference, this creates a pseudo-reference
-    by weighting each training pseudobulk by its known cell-type proportion:
-
-        pseudo_counts_for_ct[sample, gene] =
+        pseudo_counts_ct[sample, gene] =
             train_counts[sample, gene] * prop[sample, ct]
 
-    Then each cell-type matrix is transposed to genes x samples.
+    Then it transposes to genes x samples.
     """
     train_x = adata_to_df(train_sub)
 
@@ -148,7 +201,6 @@ def build_counts_by_celltype_from_training_pseudobulk(train_sub, celltypes):
     props = props.apply(pd.to_numeric).astype(np.float32)
     props.index = train_x.index
 
-    # Normalize proportions if there is small numerical drift
     row_sums = props.sum(axis=1).replace(0, np.nan)
     props = props.div(row_sums, axis=0).fillna(0.0)
 
@@ -168,7 +220,6 @@ def build_counts_by_celltype_from_training_pseudobulk(train_sub, celltypes):
                 f"No nonzero pseudo-reference samples remain for cell type: {ct}"
             )
 
-        # RNA-Sieve wants genes x reference observations
         counts_by_celltype[ct] = component.T.astype(np.float32)
 
     return counts_by_celltype
@@ -176,7 +227,7 @@ def build_counts_by_celltype_from_training_pseudobulk(train_sub, celltypes):
 
 def make_bulk_psi(test_sub):
     """
-    RNA-Sieve expects bulk input:
+    RNA-Sieve expects:
         psis = genes x bulk_samples
     """
     test_x = adata_to_df(test_sub)
@@ -204,7 +255,6 @@ def prediction_to_df(pred, sample_names, celltypes):
             columns=celltypes,
         )
 
-    # Renormalize rows to sum to 1
     row_sums = pred_df.sum(axis=1).replace(0, np.nan)
     pred_df = pred_df.div(row_sums, axis=0).fillna(0.0)
 
@@ -215,7 +265,7 @@ def save_confidence_intervals(model, sample_names, celltypes, sig, out_file):
     """
     Save RNA-Sieve marginal confidence intervals in long format.
 
-    Output columns:
+    Output:
         sample, celltype, lower, upper, sig
     """
     intervals = model.compute_marginal_confidence_intervals(sig=sig)
@@ -241,7 +291,7 @@ def save_confidence_intervals(model, sample_names, celltypes, sig, out_file):
 
 
 # =============================================================================
-# 3) Per-test-file run
+# 4) Per-test-file run
 # =============================================================================
 
 def run_one_test_file(train_adata, test_path):
@@ -289,7 +339,7 @@ def run_one_test_file(train_adata, test_path):
     print("Bulk matrix shape for RNA-Sieve:", psis.shape)
 
     # -------------------------------------------------------------------------
-    # Fit RNA-Sieve and predict proportions
+    # Fit RNA-Sieve model
     # -------------------------------------------------------------------------
     print("Fitting RNA-Sieve model")
     model, cleaned_psis = model_from_raw_counts(
@@ -297,6 +347,9 @@ def run_one_test_file(train_adata, test_path):
         psis,
     )
 
+    # -------------------------------------------------------------------------
+    # Predict proportions
+    # -------------------------------------------------------------------------
     print("Predicting proportions")
     pred_raw = model.predict(cleaned_psis)
 
@@ -312,13 +365,12 @@ def run_one_test_file(train_adata, test_path):
     print("Saved predictions:", pred_file)
 
     # -------------------------------------------------------------------------
-    # Confidence intervals for 0.95, 0.90, 0.80
+    # Confidence intervals
     # -------------------------------------------------------------------------
     ci_files = []
 
     for sig in CI_SIG_LEVELS:
         sig_label = str(int(round(sig * 100)))
-
         ci_file = OUT_CI / f"{run_id}_rnasieve_ci_{sig_label}.tsv"
 
         try:
@@ -376,11 +428,12 @@ def run_one_test_file(train_adata, test_path):
         "n_genes": len(common_genes),
         "n_celltypes": len(celltypes),
         "used_pseudobulk_weighted_reference": True,
+        "rnasieve_scipy_x0_patch": True,
     }
 
 
 # =============================================================================
-# 4) Main loop
+# 5) Main loop
 # =============================================================================
 
 def main():
@@ -398,6 +451,7 @@ def main():
     print("Training file:", TRAIN_PATH)
     print("Number of test files:", len(test_files))
     print("Output root:", OUTPUT_ROOT)
+    print("RNA-Sieve SciPy x0 patch active:", True)
 
     train_adata = sc.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()
