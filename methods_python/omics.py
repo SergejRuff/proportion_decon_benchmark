@@ -139,7 +139,7 @@ def average_predictions(predict_output, index, columns):
 # =============================================================================
 
 def run_one_test_file(train_adata, test_path):
-    test_path = Path(test_path)celltypes
+    test_path = Path(test_path)
     run_id = test_path.stem
 
     print("\n" + "=" * 80)
