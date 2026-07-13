@@ -138,9 +138,6 @@ mead_metrics <- function(p_hat, gt, ci_list) {
 
 # --- reference (load once): drop Dendritics, keep all individuals -----------
 sc_all <- readRDS(cov_train)
-sc_all <- sc_all[, sc_all$celltype != "Dendritics"]
-sc_all$celltype   <- droplevels(sc_all$celltype)
-sc_all$cell_type  <- sc_all$celltype
 sc_all$individual <- sc_all$donor_id
 
 message("Reference individuals: ",
@@ -170,14 +167,14 @@ for (bf in bulk_files) {
       warning(ds, ": bulk contains negative values -- MEAD assumes counts; ",
               "results (if any) are not reliable for non-count data.")
 
-    common_ct <- intersect(as.character(unique(sc_all$celltype)), colnames(gt))
+    common_ct <- intersect(as.character(unique(sc_all$cell_type)), colnames(gt))
     if (length(common_ct) < 2) { warning(ds, ": <2 shared cell types -- skipping."); return(NULL) }
     message("Shared cell types (", length(common_ct), "): ",
             paste(common_ct, collapse = ", "))
 
-    sc_d <- sc_all[, sc_all$celltype %in% common_ct]
-    sc_d$celltype  <- droplevels(sc_d$celltype)
-    sc_d$cell_type <- sc_d$celltype
+    sc_d <- sc_all[, sc_all$cell_type %in% common_ct]
+    sc_d$cell_type  <- droplevels(sc_d$cell_type)
+    sc_d$cell_type <- sc_d$cell_type
     gt_common <- gt[, common_ct, drop = FALSE]
 
     # SingleCellExperiment reference; restrict bulk/ref to shared genes
