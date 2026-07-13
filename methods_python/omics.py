@@ -139,7 +139,7 @@ def average_predictions(predict_output, index, columns):
 # =============================================================================
 
 def run_one_test_file(train_adata, test_path):
-    test_path = Path(test_path)
+    test_path = Path(test_path)celltypes
     run_id = test_path.stem
 
     print("\n" + "=" * 80)
@@ -157,6 +157,8 @@ def run_one_test_file(train_adata, test_path):
     celltypes = get_celltypes(train_sub)
     train_sub.uns[CELLTYPE_UNS_KEY] = list(celltypes)
     print("Cell types:", celltypes)
+    train_sub.obs = train_sub.obs.loc[:, celltypes].copy()
+    train_sub.obs = train_sub.obs.apply(pd.to_numeric).astype(np.float32)
 
     # --- densify ---------------------------------------------------------
     train_sub.X = _densify(train_sub.X).astype(np.float32)
