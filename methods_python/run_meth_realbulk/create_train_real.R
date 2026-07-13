@@ -34,3 +34,5 @@ generate_multiple_pseudobulks(output_dir = output_cov,
                               return_patient_metadata = TRUE,
                               verbose = TRUE,
                               train_cov )
+
+# I renamed the resulting file to train_real.rds manually and used it in export_train_test.R
