@@ -28,7 +28,7 @@ train_bulk_path <- paste0(os_prefix,"research/Ruff_Sergej/10_compare_deconvoluti
 output_dir <- paste0(
   os_prefix,
   "research/Ruff_Sergej/10_compare_deconvolution_methods/",
-  "analysis/data_derived/real_bulk_pbmc_8k//h5ad_files"
+  "analysis/data_derived/real_bulk_pbmc_8k/h5ad_files"
 )
 ensure_dir(output_dir)
 
