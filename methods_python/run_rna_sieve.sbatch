@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH --job-name=rnasieve_covid
-#SBATCH --partition=standard96:s
+#SBATCH --partition=grete:shared
 #SBATCH --cpus-per-task=16
 #SBATCH --ntasks=1
 #SBATCH --time=08:00:00
 #SBATCH --output=slurm_logs/%x-%j.out
 #SBATCH --error=slurm_logs/%x-%j.err
-
+##SBATCH --mail-user=sergej.ruff@tiho-hannover.de
 set -euo pipefail
 
 # ---------------------------------------------------------------------
