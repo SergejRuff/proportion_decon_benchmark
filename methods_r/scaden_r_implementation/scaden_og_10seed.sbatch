@@ -1,0 +1,55 @@
+#!/bin/bash
+#SBATCH --job-name=scaden_10seeds
+#SBATCH --partition=grete:shared
+#SBATCH --gpus=1
+#SBATCH --cpus-per-task=16
+#SBATCH --ntasks=1
+#SBATCH --time=24:00:00
+#SBATCH --output=slurm_logs/%x-%j.out
+#SBATCH --error=slurm_logs/%x-%j.err
+# Optional extras — uncomment if needed:
+##SBATCH --mem=64G
+##SBATCH --mail-type=END,FAIL
+##SBATCH --mail-user=sergej.ruff@tiho-hannover.de
+
+set -euo pipefail
+
+# ---------------------------------------------------------------------------
+# Paths
+# ---------------------------------------------------------------------------
+CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_r/scaden_r_implementation
+SIF=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/code/container/deconv-gpu.sif
+PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
+
+# ---------------------------------------------------------------------------
+# Environment
+# ---------------------------------------------------------------------------
+module load cuda
+
+echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
+echo "Node:       $(hostname)"
+echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
+echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
+echo "Started:    $(date)"
+echo "Code:       ${CODE}"
+echo "Container:  ${SIF}"
+echo "-------------------------------------------------------------------"
+
+# Optional GPU check
+nvidia-smi || true
+
+# ---------------------------------------------------------------------------
+# Run Scaden
+# ---------------------------------------------------------------------------
+apptainer exec --nv \
+    --bind "${PROJ}:${PROJ}" \
+    "${SIF}" \
+    bash -lc "cd '${CODE}' && python -u scaden_10seed_og.py"
+
+exit_code=$?
+
+echo "-------------------------------------------------------------------"
+echo "Finished:   $(date)"
+echo "Exit code:  ${exit_code}"
+
+exit "${exit_code}"
