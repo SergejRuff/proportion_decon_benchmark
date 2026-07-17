@@ -136,9 +136,10 @@ message(
 #   model_seed <- m - 1L
 #
 # internally. Calling it repeatedly would therefore rerun the same five seeds
-# every time. We create a copy of dissect_prop() and modify only that one
-# assignment. All original formal defaults, including models = the original
-# five-model value, remain unchanged.
+# every time. We create a copy of dissect_prop() and change only that one seed
+# assignment so the five values supplied through `models` become the actual
+# five member seeds. The ensemble size stays at the original default of five,
+# and all model/training arguments stay unchanged.
 #
 # For outer run s, the five member seeds are:
 #
@@ -147,55 +148,59 @@ message(
 # Thus the ten outer runs use non-overlapping internal seeds 0 through 49.
 
 make_seeded_dissect_prop <- function(original_function) {
-  replacement_count <- 0L
+  # Work on a copy of the function. Replace only the single line that assigns
+  # the internal model seed. This avoids modifying the sourced implementation.
+  function_text <- paste(
+    deparse(original_function, width.cutoff = 500L),
+    collapse = "\n"
+  )
 
-  patch_expression <- function(expression) {
-    if (is.call(expression)) {
-      is_model_seed_assignment <- (
-        length(expression) >= 3L &&
-          identical(expression[[1L]], as.name("<-")) &&
-          identical(expression[[2L]], as.name("model_seed"))
-      )
+  seed_assignment_pattern <- paste0(
+    "model_seed",
+    "[[:space:]]*<-[[:space:]]*",
+    "m[[:space:]]*-[[:space:]]*1L"
+  )
 
-      if (is_model_seed_assignment) {
-        replacement_count <<- replacement_count + 1L
+  matches <- gregexpr(
+    seed_assignment_pattern,
+    function_text,
+    perl = TRUE
+  )[[1L]]
 
-        expression[[3L]] <- quote(
-          as.integer(run_seed) * length(models) + (m - 1L)
-        )
-
-        return(expression)
-      }
-
-      for (i in seq_along(expression)) {
-        expression[[i]] <- patch_expression(expression[[i]])
-      }
-
-    } else if (is.expression(expression)) {
-      for (i in seq_along(expression)) {
-        expression[[i]] <- patch_expression(expression[[i]])
-      }
-    }
-
-    expression
+  replacement_count <- if (
+    length(matches) == 1L &&
+      identical(as.integer(matches[[1L]]), -1L)
+  ) {
+    0L
+  } else {
+    length(matches)
   }
-
-  seeded_function <- original_function
-
-  # Add only one new named argument. Existing defaults are preserved.
-  formals(seeded_function)$run_seed <- 0L
-  body(seeded_function) <- patch_expression(body(seeded_function))
-  environment(seeded_function) <- environment(original_function)
 
   if (replacement_count != 1L) {
     stop(
-      "Expected exactly one assignment to `model_seed` in dissect_prop(), ",
-      "but found ",
+      "Expected exactly one `model_seed <- m - 1L` assignment in ",
+      "`dissect_prop()`, but found ",
       replacement_count,
-      ". The source implementation may have changed."
+      ". The sourced implementation may have changed."
     )
   }
 
+  # In the original function, only length(models) is used and the seed is
+  # hard-coded as m - 1. In this copied function, the values supplied in
+  # `models` are used as the five actual member seeds.
+  function_text <- sub(
+    seed_assignment_pattern,
+    "model_seed <- as.integer(models[[m]])",
+    function_text,
+    perl = TRUE
+  )
+
+  seeded_function <- eval(
+    parse(text = function_text),
+    envir = environment(original_function)
+  )
+
+  environment(seeded_function) <- environment(original_function)
   seeded_function
 }
 
@@ -650,7 +655,7 @@ saveRDS(
     original_default_models = DEFAULT_MODELS,
     internal_model_count = N_INTERNAL_MODELS,
     internal_seed_rule =
-      "run_seed * internal_model_count + (member_index - 1)",
+      "models[m] = run_seed * internal_model_count + (member_index - 1)",
     original_dissect_process_defaults = formals(dissect_process),
     original_dissect_prop_defaults = formals(dissect_prop),
     overwrite = OVERWRITE,
@@ -843,11 +848,12 @@ for (test_path in test_files) {
 
     run_result <- tryCatch(
       {
-        # Only `processed` and the new outer seed are supplied.
-        # All original DISSECT model/training arguments remain at default.
+        # Only `processed` and the five member seeds are supplied.
+        # All DISSECT preprocessing, architecture, loss, optimizer and
+        # training arguments remain at their original defaults.
         dissect_prop_seeded(
           processed = processed,
-          run_seed = as.integer(run_seed)
+          models = internal_seeds
         )
       },
       error = function(error) error
