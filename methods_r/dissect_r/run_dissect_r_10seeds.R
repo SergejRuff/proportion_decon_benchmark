@@ -9,9 +9,19 @@ suppressPackageStartupMessages({
 # 0) Load the R implementation
 # =============================================================================
 
+PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854"
+
+QUASAR_R_DIR <- file.path(
+  PROJ,
+  "bulk_deconvolution",
+  "code",
+  "quasar_method",
+  "quasar_workflow",
+  "R"
+)
+
 quasar_files <- list.files(
-  "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
-  "bulk_deconvolution/code/quasar_method/quasar_workflow/R",
+  QUASAR_R_DIR,
   full.names = TRUE,
   pattern = "\\.[Rr]$"
 )
@@ -34,8 +44,6 @@ if (!exists("dissect_prop", mode = "function")) {
 # =============================================================================
 # 1) Paths
 # =============================================================================
-
-PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854"
 
 DATA_ROOT <- file.path(
   PROJ,
