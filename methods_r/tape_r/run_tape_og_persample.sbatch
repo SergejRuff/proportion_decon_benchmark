@@ -4,7 +4,7 @@
 #SBATCH --gpus=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=48:00:00
+#SBATCH --time=96:00:00
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -53,7 +53,7 @@ if torch.cuda.is_available():
     print("CUDA device:", torch.cuda.get_device_name(0))
 PY_CHECK
 
-    python -u run_tape_10seeds_both_modes.py
+    python -u run_tape_10seed_per_sample.py
   '
 
 echo "Finished: $(date)"

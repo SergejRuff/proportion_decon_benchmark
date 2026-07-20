@@ -1,0 +1,59 @@
+#!/bin/bash
+#SBATCH --job-name=tape_10seeds
+#SBATCH --partition=grete:shared
+#SBATCH --gpus=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --time=96:00:00
+#SBATCH --output=/dev/null
+#SBATCH --error=/dev/null
+
+set -euo pipefail
+
+PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
+CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_r/tape_r
+SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
+
+OUTPUT_ROOT=${PROJ}/bulk_deconvolution/output/tape_cov_10seeds
+LOG_DIR=${OUTPUT_ROOT}/slurm_logs
+
+mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
+
+LOG_BASE=${SLURM_JOB_NAME}-${SLURM_JOB_ID}
+exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
+     2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
+
+echo "Job ID: ${SLURM_JOB_ID}"
+echo "Node: $(hostname)"
+echo "Started: $(date)"
+echo "Working directory: ${CODE}"
+echo "Container: ${SIF}"
+echo "Output root: ${OUTPUT_ROOT}"
+echo "CUDA devices: ${CUDA_VISIBLE_DEVICES:-not set}"
+
+module load cuda apptainer
+
+apptainer exec --nv \
+  --bind "${PROJ}:${PROJ}" \
+  --pwd "${CODE}" \
+  "${SIF}" \
+  bash -lc '
+    set -euo pipefail
+
+    echo "Inside container"
+    echo "Working directory: $(pwd)"
+    echo "Python: $(which python)"
+    python --version
+
+    python - <<'"'"'PY_CHECK'"'"'
+import torch
+print("PyTorch version:", torch.__version__)
+print("CUDA available:", torch.cuda.is_available())
+if torch.cuda.is_available():
+    print("CUDA device:", torch.cuda.get_device_name(0))
+PY_CHECK
+
+    python -u run_tape_10seeds_overall.py
+  '
+
+echo "Finished: $(date)"

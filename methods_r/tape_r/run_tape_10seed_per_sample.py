@@ -32,18 +32,29 @@ DATA_ROOT = Path(
 TRAIN_PATH = DATA_ROOT / "train_bulk.h5ad"
 TEST_DIR = DATA_ROOT / "test"
 
+RUN_MODE = "per_sample"
+
 OUTPUT_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
     "bulk_deconvolution/output/tape_cov_10seeds"
 )
 
+# Predictions are already separated by adaptation_mode later in the script.
 OUT_PRED = OUTPUT_ROOT / "predictions"
-OUT_MODEL = OUTPUT_ROOT / "models"
-OUT_INTERMEDIATE = OUTPUT_ROOT / "intermediate"
-OUT_LOG = OUTPUT_ROOT / "logs"
 
-for d in [OUTPUT_ROOT, OUT_PRED, OUT_MODEL, OUT_INTERMEDIATE, OUT_LOG]:
-    d.mkdir(parents=True, exist_ok=True)
+# These outputs must be separated because both jobs write them independently.
+OUT_MODEL = OUTPUT_ROOT / "models" / RUN_MODE
+OUT_INTERMEDIATE = OUTPUT_ROOT / "intermediate" / RUN_MODE
+OUT_LOG = OUTPUT_ROOT / "logs" / RUN_MODE
+
+for directory in [
+    OUTPUT_ROOT,
+    OUT_PRED,
+    OUT_MODEL,
+    OUT_INTERMEDIATE,
+    OUT_LOG,
+]:
+    directory.mkdir(parents=True, exist_ok=True)
 
 
 # =============================================================================
@@ -56,8 +67,7 @@ BATCH_SIZE = 128
 EPOCHS = 128
 SEEDS = list(range(10))
 
-# Run both TAPE adaptive modes for every trained seed.
-ADAPTATION_MODES = ("overall", "per_sample")
+ADAPTATION_MODES = (RUN_MODE,)
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 warnings.filterwarnings("ignore")
