@@ -1,22 +1,23 @@
-import os
+#!/usr/bin/env python3
+
 import copy
+import os
 import random
-import warnings
 import time
+import traceback
+import warnings
 from pathlib import Path
 
 import anndata
 import numpy as np
 import pandas as pd
 import scipy.sparse as sp
-
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch.optim import Adam
-from torch.utils.data import Dataset, DataLoader
-
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
+from torch.optim import Adam
+from torch.utils.data import DataLoader, Dataset
 from tqdm import tqdm
 
 
@@ -32,20 +33,26 @@ DATA_ROOT = Path(
 TRAIN_PATH = DATA_ROOT / "train_bulk.h5ad"
 TEST_DIR = DATA_ROOT / "test"
 
+# Change only this value in the other split script.
 RUN_MODE = "per_sample"
+
+if RUN_MODE not in {"overall", "per_sample"}:
+    raise ValueError("RUN_MODE must be 'overall' or 'per_sample'")
 
 OUTPUT_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
     "bulk_deconvolution/output/tape_cov_10seeds"
 )
 
-# Predictions are already separated by adaptation_mode later in the script.
+# Predictions are separated by RUN_MODE below.
 OUT_PRED = OUTPUT_ROOT / "predictions"
 
-# These outputs must be separated because both jobs write them independently.
+# These outputs are separated so the overall and per-sample jobs can run safely
+# at the same time without writing the same files.
 OUT_MODEL = OUTPUT_ROOT / "models" / RUN_MODE
 OUT_INTERMEDIATE = OUTPUT_ROOT / "intermediate" / RUN_MODE
 OUT_LOG = OUTPUT_ROOT / "logs" / RUN_MODE
+SUMMARY_FILE = OUT_LOG / "run_summary.tsv"
 
 for directory in [
     OUTPUT_ROOT,
@@ -67,17 +74,26 @@ BATCH_SIZE = 128
 EPOCHS = 128
 SEEDS = list(range(10))
 
-ADAPTATION_MODES = (RUN_MODE,)
+# False means:
+# - valid existing predictions are skipped;
+# - valid existing models are reused when a prediction is missing;
+# - existing intermediate files are retained;
+# - the existing summary is loaded and extended.
+OVERWRITE = False
+
+# Continue with the remaining dataset/seed combinations after an error.
+CONTINUE_ON_ERROR = True
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 warnings.filterwarnings("ignore")
 
 
 # =============================================================================
-# 2) Data utilities
+# 2) Reproducibility and small file helpers
 # =============================================================================
 
 def reproducibility(seed=1):
+    seed = int(seed)
     torch.manual_seed(seed)
     random.seed(seed)
     np.random.seed(seed)
@@ -85,7 +101,69 @@ def reproducibility(seed=1):
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
         torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
 
+
+def temporary_path(path):
+    path = Path(path)
+    return path.with_name(f".{path.name}.tmp.{os.getpid()}")
+
+
+def atomic_dataframe_to_csv(dataframe, path, **kwargs):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = temporary_path(path)
+
+    try:
+        dataframe.to_csv(temp, **kwargs)
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+def atomic_series_to_csv(series, path, **kwargs):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = temporary_path(path)
+
+    try:
+        series.to_csv(temp, **kwargs)
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+def atomic_save_model(state_dict, path):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = temporary_path(path)
+
+    try:
+        torch.save(state_dict, temp)
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+def atomic_save_npz(path, **arrays):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.stem}.tmp.{os.getpid()}.npz")
+
+    try:
+        np.savez_compressed(temp, **arrays)
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+# =============================================================================
+# 3) Data utilities
+# =============================================================================
 
 def adata_to_df(adata):
     x = adata.X
@@ -93,38 +171,34 @@ def adata_to_df(adata):
     if sp.issparse(x):
         x = x.toarray()
 
-    df = pd.DataFrame(
+    dataframe = pd.DataFrame(
         x,
         index=adata.obs_names.astype(str),
-        columns=adata.var_names.astype(str)
+        columns=adata.var_names.astype(str),
     )
 
-    df = df.loc[:, ~df.columns.duplicated(keep="first")]
-    return df
+    return dataframe.loc[:, ~dataframe.columns.duplicated(keep="first")]
 
 
 def get_train_proportions(train_adata):
     obs = train_adata.obs.copy()
+    proportions = obs.select_dtypes(include=[np.number]).copy()
 
-    # Your obs should contain:
-    # sample + numeric cell-type proportion columns
-    y = obs.select_dtypes(include=[np.number]).copy()
-
-    if y.shape[1] == 0:
+    if proportions.shape[1] == 0:
         raise ValueError(
-            "No numeric cell-type proportion columns found in train_bulk.h5ad obs. "
-            "Check that ground_truth_proportions were exported into obs."
+            "No numeric cell-type proportion columns were found in "
+            "train_bulk.h5ad obs. Check that ground-truth proportions were "
+            "exported into obs."
         )
 
-    y.index = train_adata.obs_names.astype(str)
-    return y
+    proportions.index = train_adata.obs_names.astype(str)
+    return proportions
 
 
 def process_train_and_test(train_adata, test_path):
     print("Reading training data")
     train_x = adata_to_df(train_adata)
     train_y = get_train_proportions(train_adata)
-
     train_y = train_y.loc[train_x.index, :]
 
     print("Reading test data")
@@ -133,12 +207,6 @@ def process_train_and_test(train_adata, test_path):
     test_x = adata_to_df(test_adata)
 
     print("Using count data")
-
-    # -------------------------------------------------------------------------
-    # Variance filtering
-    # Same logic as original TAPE ProcessInputData:
-    # filter train and test separately, then intersect genes.
-    # -------------------------------------------------------------------------
     print("Cutting variance")
 
     train_var = train_x.var(axis=0)
@@ -167,14 +235,10 @@ def process_train_and_test(train_adata, test_path):
 
     print("Intersected gene number:", len(genes))
 
-    celltypes = list(train_y.columns)
-    samplenames = list(test_x.index)
+    celltypes = list(train_y.columns.astype(str))
+    samplenames = list(test_x.index.astype(str))
 
-    # -------------------------------------------------------------------------
-    # log1p + scaling
-    # -------------------------------------------------------------------------
     print("Scaling")
-
     train_x = np.log1p(train_x)
     test_x = np.log1p(test_x)
 
@@ -187,6 +251,8 @@ def process_train_and_test(train_adata, test_path):
     else:
         raise ValueError("SCALER must be 'mms' or 'ss'")
 
+    # Preserve the original TAPE processing behavior: samples are scaled
+    # independently by fitting the scaler to each transposed matrix.
     train_x_scaled = scaler.fit_transform(train_x.T).T
     test_x_scaled = scaler.fit_transform(test_x.T).T
 
@@ -194,27 +260,27 @@ def process_train_and_test(train_adata, test_path):
         train_x_scaled.astype(np.float32),
         train_y.values.astype(np.float32),
         test_x_scaled.astype(np.float32),
-        list(genes),
+        list(genes.astype(str)),
         celltypes,
         samplenames,
     )
 
 
 # =============================================================================
-# 3) Model
+# 4) Model
 # =============================================================================
 
 class SimDataset(Dataset):
-    def __init__(self, X, Y):
-        self.X = X
-        self.Y = Y
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
 
     def __len__(self):
-        return len(self.X)
+        return len(self.x)
 
     def __getitem__(self, index):
-        x = torch.from_numpy(self.X[index]).float()
-        y = torch.from_numpy(self.Y[index]).float()
+        x = torch.from_numpy(self.x[index]).float()
+        y = torch.from_numpy(self.y[index]).float()
         return x, y
 
 
@@ -230,19 +296,15 @@ class AutoEncoder(nn.Module):
             nn.Dropout(),
             nn.Linear(self.inputdim, 512),
             nn.CELU(),
-
             nn.Dropout(),
             nn.Linear(512, 256),
             nn.CELU(),
-
             nn.Dropout(),
             nn.Linear(256, 128),
             nn.CELU(),
-
             nn.Dropout(),
             nn.Linear(128, 64),
             nn.CELU(),
-
             nn.Linear(64, output_dim),
         )
 
@@ -257,7 +319,8 @@ class AutoEncoder(nn.Module):
     def encode(self, x):
         return self.encoder(x)
 
-    def refraction(self, x):
+    @staticmethod
+    def refraction(x):
         x_sum = torch.sum(x, dim=1, keepdim=True)
         x_sum = torch.clamp(x_sum, min=1e-8)
         return x / x_sum
@@ -273,7 +336,6 @@ class AutoEncoder(nn.Module):
         w02 = torch.mm(w01, w2)
         w03 = torch.mm(w02, w3)
         w04 = torch.mm(w03, w4)
-
         return F.relu(w04)
 
     def forward(self, x):
@@ -289,14 +351,14 @@ class AutoEncoder(nn.Module):
 
 
 # =============================================================================
-# 4) Training and adaptation
+# 5) Training and adaptation
 # =============================================================================
 
 def train_model(train_x, train_y, batch_size=128, epochs=128):
     train_loader = DataLoader(
         SimDataset(train_x, train_y),
         batch_size=batch_size,
-        shuffle=True
+        shuffle=True,
     )
 
     model = AutoEncoder(train_x.shape[1], train_y.shape[1]).to(DEVICE)
@@ -316,13 +378,12 @@ def train_model(train_x, train_y, batch_size=128, epochs=128):
             label = label.to(DEVICE)
 
             optimizer.zero_grad()
-
             x_recon, pred_prop, _ = model(data)
 
             prop_loss = F.l1_loss(pred_prop, label)
             recon_loss = F.l1_loss(x_recon, data)
-
             loss = prop_loss + recon_loss
+
             loss.backward()
             optimizer.step()
 
@@ -332,7 +393,6 @@ def train_model(train_x, train_y, batch_size=128, epochs=128):
     print("Training done")
     print("Final proportion loss:", prop_losses[-1])
     print("Final reconstruction loss:", recon_losses[-1])
-
     return model
 
 
@@ -351,8 +411,9 @@ def adaptive_stage_proportions_only(model, data, step=300, max_iter=3):
     decoder_parameters = [
         {
             "params": [
-                p for n, p in model.named_parameters()
-                if "decoder" in n
+                parameter
+                for name, parameter in model.named_parameters()
+                if "decoder" in name
             ]
         }
     ]
@@ -360,49 +421,38 @@ def adaptive_stage_proportions_only(model, data, step=300, max_iter=3):
     encoder_parameters = [
         {
             "params": [
-                p for n, p in model.named_parameters()
-                if "encoder" in n
+                parameter
+                for name, parameter in model.named_parameters()
+                if "encoder" in name
             ]
         }
     ]
 
-    optimizerD = torch.optim.Adam(decoder_parameters, lr=1e-4)
-    optimizerE = torch.optim.Adam(encoder_parameters, lr=1e-4)
+    optimizer_d = torch.optim.Adam(decoder_parameters, lr=1e-4)
+    optimizer_e = torch.optim.Adam(encoder_parameters, lr=1e-4)
 
     model.state = "train"
 
     for _ in range(max_iter):
         model.train()
 
-        # Adapt decoder while keeping it close to original signature behavior
         for _ in range(step):
             reproducibility(seed=0)
-            optimizerD.zero_grad()
+            optimizer_d.zero_grad()
 
             x_recon, _, sigm = model(data)
-
-            loss = (
-                F.l1_loss(x_recon, data) +
-                F.l1_loss(sigm, original_sigm)
-            )
-
+            loss = F.l1_loss(x_recon, data) + F.l1_loss(sigm, original_sigm)
             loss.backward()
-            optimizerD.step()
+            optimizer_d.step()
 
-        # Adapt encoder while keeping predictions close to original prediction
         for _ in range(step):
             reproducibility(seed=0)
-            optimizerE.zero_grad()
+            optimizer_e.zero_grad()
 
             x_recon, pred, _ = model(data)
-
-            loss = (
-                F.l1_loss(original_pred, pred) +
-                F.l1_loss(x_recon, data)
-            )
-
+            loss = F.l1_loss(original_pred, pred) + F.l1_loss(x_recon, data)
             loss.backward()
-            optimizerE.step()
+            optimizer_e.step()
 
     model.eval()
     model.state = "test"
@@ -418,59 +468,138 @@ def predict_adaptive_proportions_only(
     test_x,
     celltypes,
     samplenames,
-    mode="overall",
+    mode,
 ):
     if mode == "overall":
         print("Adaptive prediction: overall mode")
-
         adapted_model = copy.deepcopy(model).to(DEVICE)
 
-        pred = adaptive_stage_proportions_only(
-            adapted_model,
-            test_x,
-            step=300,
-            max_iter=3
-        )
+        try:
+            pred = adaptive_stage_proportions_only(
+                adapted_model,
+                test_x,
+                step=300,
+                max_iter=3,
+            )
+        finally:
+            del adapted_model
 
     elif mode == "per_sample":
         print("Adaptive prediction: per-sample mode")
-
         pred = np.zeros(
             (test_x.shape[0], len(celltypes)),
-            dtype=np.float32
+            dtype=np.float32,
         )
 
-        for i in tqdm(range(test_x.shape[0]), desc="adapting samples"):
+        for index in tqdm(range(test_x.shape[0]), desc="adapting samples"):
             adapted_model = copy.deepcopy(model).to(DEVICE)
+            x_i = test_x[index, :].reshape(1, -1)
 
-            x_i = test_x[i, :].reshape(1, -1)
+            try:
+                pred_i = adaptive_stage_proportions_only(
+                    adapted_model,
+                    x_i,
+                    step=300,
+                    max_iter=3,
+                )
+                pred[index, :] = pred_i[0, :]
+            finally:
+                del adapted_model
 
-            pred_i = adaptive_stage_proportions_only(
-                adapted_model,
-                x_i,
-                step=300,
-                max_iter=3
-            )
-
-            pred[i, :] = pred_i[0, :]
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
     else:
         raise ValueError("mode must be 'overall' or 'per_sample'")
 
-    pred = pd.DataFrame(
+    return pd.DataFrame(
         pred,
         columns=celltypes,
-        index=samplenames
+        index=samplenames,
     )
 
-    return pred
-
 
 # =============================================================================
-# 5) Main loop
+# 6) Resume and output helpers
 # =============================================================================
 
-def save_processed_data(
+def prediction_path(run_id, seed):
+    return (
+        OUT_PRED
+        / RUN_MODE
+        / f"seed_{seed}"
+        / f"{run_id}_{RUN_MODE}_adapted_proportions.tsv"
+    )
+
+
+def model_path(run_id, seed):
+    return OUT_MODEL / f"seed_{seed}" / f"{run_id}_model_state_dict.pt"
+
+
+def prediction_is_complete(path, samplenames, celltypes):
+    path = Path(path)
+
+    if not path.exists() or path.stat().st_size == 0:
+        return False
+
+    try:
+        prediction = pd.read_csv(path, sep="\t", index_col=0)
+    except Exception as error:
+        print(f"Existing prediction is unreadable and will be regenerated: {path}")
+        print("Read error:", error)
+        return False
+
+    expected_index = [str(value) for value in samplenames]
+    expected_columns = [str(value) for value in celltypes]
+
+    if prediction.shape != (len(expected_index), len(expected_columns)):
+        print(f"Existing prediction has the wrong shape and will be regenerated: {path}")
+        return False
+
+    if list(prediction.index.astype(str)) != expected_index:
+        print(f"Existing prediction has different sample names and will be regenerated: {path}")
+        return False
+
+    if list(prediction.columns.astype(str)) != expected_columns:
+        print(f"Existing prediction has different cell types and will be regenerated: {path}")
+        return False
+
+    values = prediction.to_numpy(dtype=float)
+    if not np.isfinite(values).all():
+        print(f"Existing prediction contains non-finite values and will be regenerated: {path}")
+        return False
+
+    return True
+
+
+def load_model_if_valid(path, input_dim, output_dim):
+    path = Path(path)
+
+    if not path.exists() or path.stat().st_size == 0:
+        return None
+
+    model = AutoEncoder(input_dim=input_dim, output_dim=output_dim).to(DEVICE)
+
+    try:
+        try:
+            state_dict = torch.load(path, map_location=DEVICE, weights_only=True)
+        except TypeError:
+            state_dict = torch.load(path, map_location=DEVICE)
+
+        model.load_state_dict(state_dict)
+        print("Loaded existing model:", path)
+        return model
+
+    except Exception as error:
+        print(f"Existing model could not be loaded and will be retrained: {path}")
+        print("Load error:", error)
+        del model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        return None
+
+
+def save_processed_data_if_missing(
     intermediate_dir,
     train_x,
     train_y,
@@ -479,44 +608,167 @@ def save_processed_data(
     celltypes,
     samplenames,
 ):
-    """Save preprocessing output once per test dataset."""
+    intermediate_dir = Path(intermediate_dir)
     intermediate_dir.mkdir(parents=True, exist_ok=True)
 
-    pd.Series(genes).to_csv(
-        intermediate_dir / "genes.tsv",
-        sep="\t",
-        index=False,
-        header=False,
+    files = {
+        "genes": intermediate_dir / "genes.tsv",
+        "celltypes": intermediate_dir / "celltypes.tsv",
+        "samplenames": intermediate_dir / "samplenames.tsv",
+        "arrays": intermediate_dir / "processed_arrays.npz",
+    }
+
+    if OVERWRITE or not files["genes"].exists():
+        atomic_series_to_csv(
+            pd.Series(genes),
+            files["genes"],
+            sep="\t",
+            index=False,
+            header=False,
+        )
+    else:
+        print("Keeping existing intermediate file:", files["genes"])
+
+    if OVERWRITE or not files["celltypes"].exists():
+        atomic_series_to_csv(
+            pd.Series(celltypes),
+            files["celltypes"],
+            sep="\t",
+            index=False,
+            header=False,
+        )
+    else:
+        print("Keeping existing intermediate file:", files["celltypes"])
+
+    if OVERWRITE or not files["samplenames"].exists():
+        atomic_series_to_csv(
+            pd.Series(samplenames),
+            files["samplenames"],
+            sep="\t",
+            index=False,
+            header=False,
+        )
+    else:
+        print("Keeping existing intermediate file:", files["samplenames"])
+
+    if OVERWRITE or not files["arrays"].exists():
+        atomic_save_npz(
+            files["arrays"],
+            train_x=train_x,
+            train_y=train_y,
+            test_x=test_x,
+        )
+    else:
+        print("Keeping existing intermediate file:", files["arrays"])
+
+
+def load_existing_summary():
+    if OVERWRITE or not SUMMARY_FILE.exists() or SUMMARY_FILE.stat().st_size == 0:
+        return []
+
+    try:
+        summary = pd.read_csv(SUMMARY_FILE, sep="\t")
+        print("Loaded existing summary rows:", len(summary))
+        return summary.to_dict("records")
+    except Exception as error:
+        print("Existing summary could not be read; starting a new in-memory summary.")
+        print("Summary read error:", error)
+        return []
+
+
+def upsert_summary(summaries, record):
+    key = (
+        str(record["run_id"]),
+        int(record["seed"]),
+        str(record["adaptation_mode"]),
     )
 
-    pd.Series(celltypes).to_csv(
-        intermediate_dir / "celltypes.tsv",
-        sep="\t",
-        index=False,
-        header=False,
-    )
+    for index, existing in enumerate(summaries):
+        try:
+            existing_key = (
+                str(existing["run_id"]),
+                int(existing["seed"]),
+                str(existing["adaptation_mode"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
 
-    pd.Series(samplenames).to_csv(
-        intermediate_dir / "samplenames.tsv",
-        sep="\t",
-        index=False,
-        header=False,
-    )
+        if existing_key == key:
+            summaries[index] = record
+            return
 
-    np.savez_compressed(
-        intermediate_dir / "processed_arrays.npz",
-        train_x=train_x,
-        train_y=train_y,
-        test_x=test_x,
-    )
+    summaries.append(record)
 
 
 def update_summary(summaries):
-    """Write completed runs immediately so progress survives interruptions."""
-    summary_file = OUT_LOG / "run_summary.tsv"
-    pd.DataFrame(summaries).to_csv(summary_file, sep="\t", index=False)
-    return summary_file
+    summary = pd.DataFrame(summaries)
 
+    if not summary.empty and {
+        "run_id",
+        "seed",
+        "adaptation_mode",
+    }.issubset(summary.columns):
+        summary = summary.drop_duplicates(
+            subset=["run_id", "seed", "adaptation_mode"],
+            keep="last",
+        )
+        summary = summary.sort_values(
+            by=["run_id", "seed", "adaptation_mode"],
+            kind="stable",
+        )
+
+    atomic_dataframe_to_csv(
+        summary,
+        SUMMARY_FILE,
+        sep="\t",
+        index=False,
+    )
+
+    return SUMMARY_FILE
+
+
+def summary_record(
+    *,
+    seed,
+    test_path,
+    run_id,
+    pred_file,
+    model_file,
+    train_x,
+    train_y,
+    test_x,
+    status,
+    prediction_elapsed_seconds,
+    seed_total_elapsed_seconds,
+    error="",
+):
+    return {
+        "seed": int(seed),
+        "test_file": str(test_path),
+        "run_id": str(run_id),
+        "adaptation_mode": RUN_MODE,
+        "prediction_file": str(pred_file),
+        "model_file": str(model_file),
+        "n_train_samples": int(train_x.shape[0]),
+        "n_test_samples": int(test_x.shape[0]),
+        "n_genes": int(train_x.shape[1]),
+        "n_celltypes": int(train_y.shape[1]),
+        "variance_threshold": VARIANCE_THRESHOLD,
+        "scaler": SCALER,
+        "batch_size": BATCH_SIZE,
+        "epochs": EPOCHS,
+        "adaptation_step": 300,
+        "adaptation_max_iter": 3,
+        "status": status,
+        "prediction_elapsed_seconds": prediction_elapsed_seconds,
+        "seed_total_elapsed_seconds": seed_total_elapsed_seconds,
+        "error": error,
+    }
+
+
+# =============================================================================
+# 7) Main dataset/seed loop
+# =============================================================================
 
 def run_one_test_file(train_adata, test_path, summaries):
     test_path = Path(test_path)
@@ -526,11 +778,14 @@ def run_one_test_file(train_adata, test_path, summaries):
     print("Processing:", test_path)
     print("=" * 80)
 
-    intermediate_dir = OUT_INTERMEDIATE / run_id
-
-    # Preprocessing is deterministic and independent of training seed, so it is
-    # performed only once for each target dataset.
-    train_x, train_y, test_x, genes, celltypes, samplenames = process_train_and_test(
+    (
+        train_x,
+        train_y,
+        test_x,
+        genes,
+        celltypes,
+        samplenames,
+    ) = process_train_and_test(
         train_adata=train_adata,
         test_path=test_path,
     )
@@ -539,8 +794,8 @@ def run_one_test_file(train_adata, test_path, summaries):
     print("Test shape:", test_x.shape)
     print("Cell types:", celltypes)
 
-    save_processed_data(
-        intermediate_dir=intermediate_dir,
+    save_processed_data_if_missing(
+        intermediate_dir=OUT_INTERMEDIATE / run_id,
         train_x=train_x,
         train_y=train_y,
         test_x=test_x,
@@ -550,36 +805,90 @@ def run_one_test_file(train_adata, test_path, summaries):
     )
 
     for seed in SEEDS:
+        pred_file = prediction_path(run_id, seed)
+        model_file = model_path(run_id, seed)
+        pred_file.parent.mkdir(parents=True, exist_ok=True)
+        model_file.parent.mkdir(parents=True, exist_ok=True)
+
+        if not OVERWRITE and pred_file.exists():
+            if prediction_is_complete(
+                pred_file,
+                samplenames=samplenames,
+                celltypes=celltypes,
+            ):
+                print(
+                    f"SKIP | dataset={run_id} | seed={seed} | mode={RUN_MODE} | "
+                    "valid prediction already exists"
+                )
+                status = "skipped_existing_prediction"
+                error_message = ""
+            else:
+                # Never replace an existing prediction while OVERWRITE is False,
+                # even when the existing file appears incomplete or incompatible.
+                print(
+                    f"PRESERVE | dataset={run_id} | seed={seed} | mode={RUN_MODE} | "
+                    f"existing prediction is invalid but will not be overwritten: {pred_file}"
+                )
+                status = "invalid_existing_prediction_preserved"
+                error_message = (
+                    "Existing prediction failed validation and was preserved because "
+                    "OVERWRITE=False. Move or delete it manually, or set OVERWRITE=True, "
+                    "to regenerate it."
+                )
+
+            upsert_summary(
+                summaries,
+                summary_record(
+                    seed=seed,
+                    test_path=test_path,
+                    run_id=run_id,
+                    pred_file=pred_file,
+                    model_file=model_file,
+                    train_x=train_x,
+                    train_y=train_y,
+                    test_x=test_x,
+                    status=status,
+                    prediction_elapsed_seconds=0.0,
+                    seed_total_elapsed_seconds=0.0,
+                    error=error_message,
+                ),
+            )
+            update_summary(summaries)
+            continue
+
         print("\n" + "-" * 80)
-        print(f"Dataset: {run_id} | seed: {seed}")
+        print(f"Dataset: {run_id} | seed: {seed} | mode: {RUN_MODE}")
         print("-" * 80)
 
         seed_start = time.perf_counter()
-        reproducibility(seed)
+        model = None
+        pred = None
 
-        model = train_model(
-            train_x=train_x,
-            train_y=train_y,
-            batch_size=BATCH_SIZE,
-            epochs=EPOCHS,
-        )
+        try:
+            reproducibility(seed)
 
-        model_dir = OUT_MODEL / f"seed_{seed}"
-        model_dir.mkdir(parents=True, exist_ok=True)
+            if not OVERWRITE:
+                model = load_model_if_valid(
+                    model_file,
+                    input_dim=train_x.shape[1],
+                    output_dim=train_y.shape[1],
+                )
 
-        model_file = model_dir / f"{run_id}_model_state_dict.pt"
-        torch.save(model.state_dict(), model_file)
-        print("Saved model:", model_file)
+            if model is None:
+                model = train_model(
+                    train_x=train_x,
+                    train_y=train_y,
+                    batch_size=BATCH_SIZE,
+                    epochs=EPOCHS,
+                )
 
-        # Both modes start from the exact same trained model. The prediction
-        # function deep-copies it, and per-sample mode creates a fresh copy for
-        # every target sample, matching TAPE's model reload behavior.
-        for adaptation_mode in ADAPTATION_MODES:
+                atomic_save_model(model.state_dict(), model_file)
+                print("Saved model:", model_file)
+
             mode_start = time.perf_counter()
-
             print(
                 f"Adaptive prediction | dataset={run_id} | "
-                f"seed={seed} | mode={adaptation_mode}"
+                f"seed={seed} | mode={RUN_MODE}"
             )
 
             pred = predict_adaptive_proportions_only(
@@ -587,63 +896,95 @@ def run_one_test_file(train_adata, test_path, summaries):
                 test_x=test_x,
                 celltypes=celltypes,
                 samplenames=samplenames,
-                mode=adaptation_mode,
+                mode=RUN_MODE,
             )
 
-            prediction_dir = (
-                OUT_PRED / adaptation_mode / f"seed_{seed}"
+            atomic_dataframe_to_csv(
+                pred,
+                pred_file,
+                sep="\t",
+                index=True,
             )
-            prediction_dir.mkdir(parents=True, exist_ok=True)
-
-            pred_file = (
-                prediction_dir /
-                f"{run_id}_{adaptation_mode}_adapted_proportions.tsv"
-            )
-            pred.to_csv(pred_file, sep="\t")
             print("Saved adapted proportions:", pred_file)
 
-            summaries.append(
-                {
-                    "seed": seed,
-                    "test_file": str(test_path),
-                    "run_id": run_id,
-                    "adaptation_mode": adaptation_mode,
-                    "prediction_file": str(pred_file),
-                    "model_file": str(model_file),
-                    "n_train_samples": train_x.shape[0],
-                    "n_test_samples": test_x.shape[0],
-                    "n_genes": train_x.shape[1],
-                    "n_celltypes": train_y.shape[1],
-                    "variance_threshold": VARIANCE_THRESHOLD,
-                    "scaler": SCALER,
-                    "batch_size": BATCH_SIZE,
-                    "epochs": EPOCHS,
-                    "adaptation_step": 300,
-                    "adaptation_max_iter": 3,
-                    "prediction_elapsed_seconds": (
+            if not prediction_is_complete(
+                pred_file,
+                samplenames=samplenames,
+                celltypes=celltypes,
+            ):
+                raise RuntimeError(
+                    f"Prediction validation failed after writing: {pred_file}"
+                )
+
+            upsert_summary(
+                summaries,
+                summary_record(
+                    seed=seed,
+                    test_path=test_path,
+                    run_id=run_id,
+                    pred_file=pred_file,
+                    model_file=model_file,
+                    train_x=train_x,
+                    train_y=train_y,
+                    test_x=test_x,
+                    status="complete",
+                    prediction_elapsed_seconds=(
                         time.perf_counter() - mode_start
                     ),
-                    "seed_total_elapsed_seconds": (
+                    seed_total_elapsed_seconds=(
                         time.perf_counter() - seed_start
                     ),
-                }
+                ),
             )
-
             update_summary(summaries)
 
-            del pred
+        except Exception as error:
+            print(
+                f"FAILED | dataset={run_id} | seed={seed} | "
+                f"mode={RUN_MODE} | {error}",
+                flush=True,
+            )
+            traceback.print_exc()
+
+            upsert_summary(
+                summaries,
+                summary_record(
+                    seed=seed,
+                    test_path=test_path,
+                    run_id=run_id,
+                    pred_file=pred_file,
+                    model_file=model_file,
+                    train_x=train_x,
+                    train_y=train_y,
+                    test_x=test_x,
+                    status="failed",
+                    prediction_elapsed_seconds=np.nan,
+                    seed_total_elapsed_seconds=(
+                        time.perf_counter() - seed_start
+                    ),
+                    error=str(error),
+                ),
+            )
+            update_summary(summaries)
+
+            if not CONTINUE_ON_ERROR:
+                raise
+
+        finally:
+            if pred is not None:
+                del pred
+            if model is not None:
+                del model
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-
-        del model
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
 
     return summaries
 
 
 def main():
     print("Device:", DEVICE)
+    print("Run mode:", RUN_MODE)
+    print("Overwrite:", OVERWRITE)
 
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
@@ -653,19 +994,22 @@ def main():
 
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
 
-    if len(test_files) == 0:
+    if not test_files:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
 
     print("Training file:", TRAIN_PATH)
     print("Number of test files:", len(test_files))
     print("Seeds:", SEEDS)
-    print("Adaptation modes:", ADAPTATION_MODES)
     print("Output root:", OUTPUT_ROOT)
+    print("Prediction directory:", OUT_PRED / RUN_MODE)
+    print("Model directory:", OUT_MODEL)
+    print("Intermediate directory:", OUT_INTERMEDIATE)
+    print("Summary:", SUMMARY_FILE)
 
     train_adata = anndata.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()
 
-    summaries = []
+    summaries = load_existing_summary()
 
     for test_path in test_files:
         run_one_test_file(
@@ -676,8 +1020,8 @@ def main():
 
     summary_file = update_summary(summaries)
 
-    print("\nFinished all test files, seeds, and adaptation modes.")
-    print("Predictions saved in:", OUT_PRED)
+    print("\nFinished all test files and seeds.")
+    print("Predictions saved in:", OUT_PRED / RUN_MODE)
     print("Intermediate files saved in:", OUT_INTERMEDIATE)
     print("Models saved in:", OUT_MODEL)
     print("Summary saved in:", summary_file)

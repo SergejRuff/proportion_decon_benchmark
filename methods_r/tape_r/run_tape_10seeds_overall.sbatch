@@ -1,10 +1,10 @@
 #!/bin/bash
-#SBATCH --job-name=tape_10seeds
+#SBATCH --job-name=tape_overall
 #SBATCH --partition=grete:shared
-#SBATCH --gpus=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=72:00:00
+#SBATCH --gpus=A100:1
+#SBATCH --time=48:00:00
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -15,7 +15,7 @@ CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_r/tape_r
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 
 OUTPUT_ROOT=${PROJ}/bulk_deconvolution/output/tape_cov_10seeds
-LOG_DIR=${OUTPUT_ROOT}/slurm_logs
+LOG_DIR=${OUTPUT_ROOT}/slurm_logs/overall
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 
