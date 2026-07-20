@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=tape_r_10seeds
+#SBATCH --job-name=tape_r_10seeds_overall
 #SBATCH --partition=grete:shared
 #SBATCH --gpus=1
 #SBATCH --ntasks=1
@@ -15,7 +15,7 @@ CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_r/tape_r
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
 
 OUTPUT_ROOT=${PROJ}/bulk_deconvolution/output/r_implementations/tape_10seeds
-LOG_DIR=${OUTPUT_ROOT}/slurm_logs
+LOG_DIR=${OUTPUT_ROOT}/slurm_logs/overall
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 
@@ -56,7 +56,7 @@ echo "Container libnvrtc:"
 find "${CUDA_HOME}" -name "libnvrtc.so.12*" 2>/dev/null | head || true
 
 Rscript -e 'library(torch); cat("CUDA available:", cuda_is_available(), "\n"); x <- torch_tensor(c(1,2,3), device="cuda"); print(x)'
-Rscript run_tape_r_10seeds_both_modes.R
+Rscript run_tape_r_10seeds_overall.R
 CONTAINER_SCRIPT
 
 echo "Finished: $(date)"

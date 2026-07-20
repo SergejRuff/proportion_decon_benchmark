@@ -31,10 +31,30 @@ OUTPUT_ROOT <- file.path(
   "bulk_deconvolution/output/r_implementations/tape_10seeds"
 )
 
-OUT_PRED         <- file.path(OUTPUT_ROOT, "predictions")
-OUT_MODEL        <- file.path(OUTPUT_ROOT, "models")
-OUT_INTERMEDIATE <- file.path(OUTPUT_ROOT, "intermediate")
-OUT_LOG          <- file.path(OUTPUT_ROOT, "logs")
+RUN_MODE <- "per_sample"
+
+OUT_PRED <- file.path(
+  OUTPUT_ROOT,
+  "predictions"
+)
+
+OUT_MODEL <- file.path(
+  OUTPUT_ROOT,
+  "models",
+  RUN_MODE
+)
+
+OUT_INTERMEDIATE <- file.path(
+  OUTPUT_ROOT,
+  "intermediate",
+  RUN_MODE
+)
+
+OUT_LOG <- file.path(
+  OUTPUT_ROOT,
+  "logs",
+  RUN_MODE
+)
 
 dir.create(OUTPUT_ROOT, recursive = TRUE, showWarnings = FALSE)
 dir.create(OUT_PRED, recursive = TRUE, showWarnings = FALSE)
@@ -54,7 +74,7 @@ EPOCHS              <- 128L
 SEEDS               <- 0:9
 ADAPT_STEP          <- 300L
 ADAPT_MAX_ITER      <- 3L
-MODES               <- c("overall", "per_sample")
+MODES               <- RUN_MODE
 
 # FALSE makes reruns skip predictions that already exist.
 OVERWRITE <- FALSE
