@@ -2,7 +2,7 @@
 
 import os
 
-# Set before importing TensorFlow through DISSECT.
+
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 
 import ast
@@ -13,6 +13,7 @@ import random
 import re
 import shutil
 import textwrap
+import time
 import traceback
 import warnings
 from pathlib import Path
@@ -23,9 +24,6 @@ import pandas as pd
 import tensorflow as tf
 
 
-# =============================================================================
-# 0) Import DISSECT
-# =============================================================================
 
 _dataset = None
 _run_dissect_frac = None
@@ -74,9 +72,6 @@ run_dissect_frac_original = _run_dissect_frac
 warnings.filterwarnings("ignore")
 
 
-# =============================================================================
-# 1) Paths
-# =============================================================================
 
 DATA_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
@@ -87,11 +82,9 @@ DATA_ROOT = Path(
 TRAIN_PATH = DATA_ROOT / "train_bulk.h5ad"
 TEST_DIR = DATA_ROOT / "test"
 
-# Deliberately use a new output directory. This prevents outputs from the
-# previous incorrect 10-internal-model run from being mixed with these runs.
 OUTPUT_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
-    "bulk_deconvolution/output/dissect_cov_10seeds_default5"
+    "bulk_deconvolution/output/dissect_cov_10seeds"
 )
 
 RUNS_ROOT = OUTPUT_ROOT / "runs"
@@ -111,12 +104,22 @@ for directory in (
     directory.mkdir(parents=True, exist_ok=True)
 
 SUMMARY_FILE = OUT_LOG / "run_summary.tsv"
+TIMINGS_FILE = OUT_LOG / "run_timings.tsv"
 STAGED_REFERENCE = SHARED_ROOT / "simulated.h5ad"
 
+# Columns exported to the dedicated timing dataset (all durations in ms).
+TIMING_COLUMNS = [
+    "dataset",
+    "outer_seed",
+    "status",
+    "preprocess_ms",
+    "train_predict_ms",
+    "organize_ms",
+    "total_ms",
+    "completed_at",
+]
 
-# =============================================================================
-# 2) Experiment settings
-# =============================================================================
+
 
 # Ten independent outer DISSECT runs per test dataset.
 RUN_SEEDS = list(range(10))
@@ -129,13 +132,6 @@ OVERWRITE = False
 CONTINUE_ON_ERROR = True
 
 
-# =============================================================================
-# 3) Default DISSECT configuration
-# =============================================================================
-#
-# These are the default arguments supplied in the official configuration.
-# Only data paths, experiment paths, the h5ad input format, and the reference
-# path are resolved for the current benchmark.
 
 DEFAULT_CONFIG = {
     "experiment_folder": None,
@@ -196,23 +192,6 @@ DEFAULT_CONFIG = {
 }
 
 
-# =============================================================================
-# 4) Create a seed-offset version of the installed DISSECT function
-# =============================================================================
-#
-# The original Python implementation uses:
-#
-#     for seed in range(len(config["deconv_params"]["models"])):
-#         np.random.seed(seed)
-#         tf.random.set_seed(seed)
-#
-# Therefore, calling the unmodified function ten times would repeat internal
-# seeds 0, 1, 2, 3, 4 every time. The helper below copies the installed
-# function and changes only the loop seed:
-#
-#     actual_seed = seed_offset + member_index
-#
-# All model, preprocessing, and optimization arguments remain unchanged.
 
 def make_seed_offset_runner(original_function):
     """Copy run_dissect_frac and add a validated internal seed offset."""
@@ -322,9 +301,6 @@ run_dissect_frac_seeded = make_seed_offset_runner(
 )
 
 
-# =============================================================================
-# 5) Reproducibility helpers
-# =============================================================================
 
 def set_outer_seed(seed):
     """Seed Python, NumPy, and TensorFlow before each outer run."""
@@ -351,9 +327,16 @@ def internal_member_seeds(run_seed):
     ]
 
 
-# =============================================================================
-# 6) Input and configuration helpers
-# =============================================================================
+def timestamp():
+    """Human-readable local timestamp for the summary rows."""
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def elapsed_ms(start_perf):
+    """Milliseconds elapsed since a time.perf_counter() reading."""
+    return round((time.perf_counter() - start_perf) * 1000.0, 1)
+
+
 
 def extract_run_number(path):
     match = re.search(
@@ -489,8 +472,7 @@ def build_config(
     deconv["reference"] = str(simulated_path)
     deconv["simulated"] = True
 
-    # Defensive verification: every run must remain the default five-member
-    # ensemble requested by the user.
+ 
     if deconv["models"] != [1, 2, 3, 4, 5]:
         raise RuntimeError(
             "The resolved configuration no longer contains the "
@@ -515,10 +497,6 @@ def dump_json(value, path):
             default=str,
         )
 
-
-# =============================================================================
-# 7) Output helpers
-# =============================================================================
 
 def read_fraction_table(path):
     return pd.read_csv(
@@ -665,8 +643,7 @@ def organize_outputs(
             sep="\t",
         )
 
-    # Preserve original trained model folders in the run directory. Count only
-    # folders such as model_0 through model_4.
+  
     model_directories = sorted(
         path
         for path in experiment_folder.iterdir()
@@ -715,15 +692,13 @@ def run_complete(run_seed, run_id):
     )
 
 
-# =============================================================================
-# 8) Run one test dataset with one outer seed
-# =============================================================================
-
 def run_one_seed(
     test_path,
     run_seed,
     simulated_path,
 ):
+    run_start = time.perf_counter()
+
     test_path = Path(test_path)
     run_seed = int(run_seed)
     run_id = test_path.stem
@@ -761,8 +736,14 @@ def run_one_seed(
             ),
             "n_saved_model_directories": np.nan,
             "ensemble_reconstruction_max_error": np.nan,
+            # Nothing was executed for a skipped run.
+            "preprocess_ms": np.nan,
+            "train_predict_ms": np.nan,
+            "organize_ms": np.nan,
+            "total_ms": elapsed_ms(run_start),
             "status": "skipped_complete",
             "error": "",
+            "completed_at": timestamp(),
         }
 
     experiment_folder = (
@@ -775,6 +756,12 @@ def run_one_seed(
         shutil.rmtree(experiment_folder)
 
     experiment_folder.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+  
+    (experiment_folder / "simulation").mkdir(
         parents=True,
         exist_ok=True,
     )
@@ -826,25 +813,30 @@ def run_one_seed(
     set_outer_seed(seed_offset)
 
     print("Preprocessing datasets with the default DISSECT configuration")
+    preprocess_start = time.perf_counter()
     dataset(config)
+    preprocess_ms = elapsed_ms(preprocess_start)
 
     print(
         "Estimating cell-type fractions with "
         "5 default internal models"
     )
 
-    # The function retains the original default configuration. The only
-    # behavioral change is the validated seed offset.
+ 
+    train_predict_start = time.perf_counter()
     run_dissect_frac_seeded(
         config,
         seed_offset=seed_offset,
     )
+    train_predict_ms = elapsed_ms(train_predict_start)
 
+    organize_start = time.perf_counter()
     output_info = organize_outputs(
         experiment_folder=experiment_folder,
         run_seed=run_seed,
         run_id=run_id,
     )
+    organize_ms = elapsed_ms(organize_start)
 
     if (
         output_info["n_internal_models"]
@@ -875,14 +867,15 @@ def run_one_seed(
             output_info[
                 "ensemble_reconstruction_max_error"
             ],
+        "preprocess_ms": preprocess_ms,
+        "train_predict_ms": train_predict_ms,
+        "organize_ms": organize_ms,
+        "total_ms": elapsed_ms(run_start),
         "status": "complete",
         "error": "",
+        "completed_at": timestamp(),
     }
 
-
-# =============================================================================
-# 9) Main workflow
-# =============================================================================
 
 def main():
     if not TRAIN_PATH.exists():
@@ -923,10 +916,12 @@ def main():
 
     summaries = []
 
-    # Dataset-major order: run all ten seeds for one test dataset before
-    # continuing to the next test dataset.
+    
     for test_path in test_files:
         for run_seed in RUN_SEEDS:
+            call_start = time.perf_counter()
+
+           
             try:
                 result = run_one_seed(
                     test_path=test_path,
@@ -934,7 +929,7 @@ def main():
                     simulated_path=simulated_path,
                 )
 
-            except Exception as error:  # noqa: BLE001
+            except (Exception, SystemExit) as error:  # noqa: BLE001
                 run_id = Path(test_path).stem
                 member_seeds = internal_member_seeds(
                     run_seed
@@ -962,8 +957,14 @@ def main():
                         np.nan,
                     "ensemble_reconstruction_max_error":
                         np.nan,
+                    
+                    "preprocess_ms": np.nan,
+                    "train_predict_ms": np.nan,
+                    "organize_ms": np.nan,
+                    "total_ms": elapsed_ms(call_start),
                     "status": "failed",
                     "error": str(error),
+                    "completed_at": timestamp(),
                 }
 
                 if not CONTINUE_ON_ERROR:
@@ -978,6 +979,15 @@ def main():
                 index=False,
             )
 
+ 
+            summary_df.reindex(
+                columns=TIMING_COLUMNS
+            ).to_csv(
+                TIMINGS_FILE,
+                sep="\t",
+                index=False,
+            )
+
             tf.keras.backend.clear_session()
 
     print("\nFinished all datasets and outer seeds.")
@@ -985,6 +995,7 @@ def main():
     print("Per-model predictions:", OUT_PER_MODEL)
     print("Full DISSECT run folders:", RUNS_ROOT)
     print("Summary:", SUMMARY_FILE)
+    print("Timings:", TIMINGS_FILE)
 
 
 if __name__ == "__main__":

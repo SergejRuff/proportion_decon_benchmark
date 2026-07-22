@@ -44,6 +44,7 @@ export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
+export PYTHONUNBUFFERED=1
 
 echo "Job:         ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
 echo "Node:        $(hostname)"
@@ -62,7 +63,8 @@ echo "-----------------------------------------------------------------------"
 cd "${CODE}"
 
 set +e
-srun python -u run_dissect_10seeds.py
+# srun python -u run_dissect_10seeds.py
+srun stdbuf -oL -eL python -u run_dissect_10seeds.py
 status=$?
 set -e
 
