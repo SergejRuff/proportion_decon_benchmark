@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=dissect_10seeds
-#SBATCH --partition=standard96:shared
+#SBATCH --partition=grete:shared
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
