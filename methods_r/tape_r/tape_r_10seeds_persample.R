@@ -363,7 +363,8 @@ predict_overall_proportions <- function(model, processed) {
     model = adapted_model,
     data_np = processed$test_x,
     step = ADAPT_STEP,
-    max_iter = ADAPT_MAX_ITER
+    max_iter = ADAPT_MAX_ITER,
+  verbose = FALSE
   )
 
   pred <- as.data.frame(
@@ -411,7 +412,8 @@ predict_per_sample_proportions <- function(model, processed) {
       model = adapted_model,
       data_np = processed$test_x[i, , drop = FALSE],
       step = ADAPT_STEP,
-      max_iter = ADAPT_MAX_ITER
+      max_iter = ADAPT_MAX_ITER,
+  verbose = FALSE
     )
 
     pred[i, ] <- result$pred[1, ]
