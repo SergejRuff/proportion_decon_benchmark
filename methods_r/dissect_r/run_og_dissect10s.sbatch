@@ -4,8 +4,9 @@
 #SBATCH --ntasks=1
 #SBATCH --gpus=A100:1
 #SBATCH --time=48:00:00
-#SBATCH --output=/dev/null
-#SBATCH --error=/dev/null
+#SBATCH --cpus-per-task=16
+#SBATCH --output=%x-%j.out
+#SBATCH --error=%x-%j.err
 # Optional:
 ##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
@@ -35,8 +36,7 @@ exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
 # ---------------------------------------------------------------------------
 source "${VENV}/bin/activate"
 
-# Force CPU execution.
-export CUDA_VISIBLE_DEVICES=""
+
 
 # Restrict numerical libraries to the allocated CPU count.
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
