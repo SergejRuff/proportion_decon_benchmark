@@ -1,9 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=dissect_10seeds
 #SBATCH --partition=grete:shared
-#SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
+#SBATCH --gpus=A100:1
 #SBATCH --time=48:00:00
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
