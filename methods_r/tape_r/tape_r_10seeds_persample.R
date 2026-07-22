@@ -11,11 +11,6 @@ quasar <- list.files(
 )
 lapply(quasar, source)
 
-
-# =============================================================================
-# 0) Paths
-# =============================================================================
-
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854"
 
 DATA_ROOT <- file.path(
@@ -62,11 +57,6 @@ dir.create(OUT_MODEL, recursive = TRUE, showWarnings = FALSE)
 dir.create(OUT_INTERMEDIATE, recursive = TRUE, showWarnings = FALSE)
 dir.create(OUT_LOG, recursive = TRUE, showWarnings = FALSE)
 
-
-# =============================================================================
-# 1) Settings matching the Python workflow
-# =============================================================================
-
 VARIANCE_THRESHOLD <- 0.98
 SCALER              <- "mms"
 BATCH_SIZE          <- 128L
@@ -76,25 +66,19 @@ ADAPT_STEP          <- 300L
 ADAPT_MAX_ITER      <- 3L
 MODES               <- RUN_MODE
 
-# FALSE makes reruns skip predictions that already exist.
 OVERWRITE <- FALSE
 
 SUMMARY_FILE <- file.path(OUT_LOG, "run_summary.tsv")
 
-
-# =============================================================================
-# 2) General helpers
-# =============================================================================
+TIMINGS_FILE <- file.path(OUT_LOG, "run_timings.tsv")
 
 timestamp <- function() {
   format(Sys.time(), "%Y-%m-%d %H:%M:%S")
 }
 
-
 elapsed_seconds <- function(start_time) {
   as.numeric(difftime(Sys.time(), start_time, units = "secs"))
 }
-
 
 extract_run_number <- function(path) {
   x <- sub(
@@ -104,7 +88,6 @@ extract_run_number <- function(path) {
   )
   suppressWarnings(as.integer(x))
 }
-
 
 write_prediction <- function(pred, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
@@ -118,7 +101,6 @@ write_prediction <- function(pred, path) {
     col.names = NA
   )
 }
-
 
 empty_summary <- function() {
   data.frame(
@@ -141,7 +123,6 @@ empty_summary <- function() {
   )
 }
 
-
 if (file.exists(SUMMARY_FILE)) {
   run_summary <- tryCatch(
     read.delim(
@@ -154,7 +135,6 @@ if (file.exists(SUMMARY_FILE)) {
 } else {
   run_summary <- empty_summary()
 }
-
 
 update_summary <- function(row) {
   key <- (
@@ -188,10 +168,62 @@ update_summary <- function(row) {
   )
 }
 
+empty_timings <- function() {
+  data.frame(
+    dataset = character(),
+    seed = integer(),
+    mode = character(),
+    training_seconds = numeric(),
+    inference_seconds = numeric(),
+    completed_at = character(),
+    stringsAsFactors = FALSE
+  )
+}
 
-# =============================================================================
-# 3) RDS import and orientation helpers
-# =============================================================================
+if (file.exists(TIMINGS_FILE)) {
+  run_timings <- tryCatch(
+    read.delim(
+      TIMINGS_FILE,
+      stringsAsFactors = FALSE,
+      check.names = FALSE
+    ),
+    error = function(e) empty_timings()
+  )
+} else {
+  run_timings <- empty_timings()
+}
+
+update_timings <- function(row) {
+  key <- (
+    run_timings$dataset == row$dataset &
+      run_timings$seed == row$seed &
+      run_timings$mode == row$mode
+  )
+
+  if (any(key)) {
+    run_timings <<- run_timings[!key, , drop = FALSE]
+  }
+
+  run_timings <<- rbind(run_timings, row)
+
+  run_timings <<- run_timings[
+    order(
+      suppressWarnings(as.integer(sub(".*?([0-9]+)$", "\\1", run_timings$dataset))),
+      run_timings$seed,
+      match(run_timings$mode, MODES)
+    ),
+    ,
+    drop = FALSE
+  ]
+
+  write.table(
+    run_timings,
+    file = TIMINGS_FILE,
+    sep = "\t",
+    quote = FALSE,
+    row.names = FALSE
+  )
+}
 
 get_required_component <- function(x, name, path) {
   if (is.null(x[[name]])) {
@@ -203,7 +235,6 @@ get_required_component <- function(x, name, path) {
 
   x[[name]]
 }
-
 
 prepare_training_data <- function(train_object, train_path) {
   expr <- as.matrix(
@@ -223,7 +254,6 @@ prepare_training_data <- function(train_object, train_path) {
     check.names = FALSE
   )
 
-  # Match Python behavior: retain numeric proportion columns.
   numeric_columns <- vapply(prop, is.numeric, logical(1))
   prop <- prop[, numeric_columns, drop = FALSE]
 
@@ -233,7 +263,6 @@ prepare_training_data <- function(train_object, train_path) {
 
   prop_samples <- rownames(prop)
 
-  # Prefer explicit sample-name matching.
   if (
     !is.null(prop_samples) &&
       !is.null(colnames(expr)) &&
@@ -293,12 +322,11 @@ prepare_training_data <- function(train_object, train_path) {
   storage.mode(prop) <- "double"
 
   list(
-    X = expr,                    # samples x genes
-    obs = prop,                 # samples x cell types
+    X = expr,
+    obs = prop,
     var = data.frame(row.names = colnames(expr))
   )
 }
-
 
 prepare_test_bulk <- function(test_object, test_path, training_genes) {
   expr <- as.matrix(
@@ -321,7 +349,6 @@ prepare_test_bulk <- function(test_object, test_path, training_genes) {
     sum(colnames(expr) %in% training_genes)
   }
 
-  # tape_process() expects genes x samples.
   if (row_overlap > col_overlap) {
     real_bulk <- expr
   } else if (col_overlap > row_overlap) {
@@ -348,14 +375,6 @@ prepare_test_bulk <- function(test_object, test_path, training_genes) {
   real_bulk
 }
 
-
-# =============================================================================
-# 4) Proportion-only prediction helpers
-#
-# These call the sourced TAPE functions but discard signature-matrix output,
-# matching the Python 10-seed script.
-# =============================================================================
-
 predict_overall_proportions <- function(model, processed) {
   adapted_model <- tape_clone_model(model)
 
@@ -364,7 +383,7 @@ predict_overall_proportions <- function(model, processed) {
     data_np = processed$test_x,
     step = ADAPT_STEP,
     max_iter = ADAPT_MAX_ITER,
-  verbose = FALSE
+    verbose = FALSE
   )
 
   pred <- as.data.frame(
@@ -376,7 +395,6 @@ predict_overall_proportions <- function(model, processed) {
   rownames(pred) <- processed$samplename
   pred
 }
-
 
 predict_per_sample_proportions <- function(model, processed) {
   n_samples <- nrow(processed$test_x)
@@ -398,6 +416,11 @@ predict_per_sample_proportions <- function(model, processed) {
     " samples"
   )
 
+  base_encoder_state <- lapply(model$encoder$state_dict(), function(x) x$clone())
+  base_decoder_state <- lapply(model$decoder$state_dict(), function(x) x$clone())
+
+  work_model <- tape_clone_model(model)
+
   progress <- utils::txtProgressBar(
     min = 0,
     max = n_samples,
@@ -406,36 +429,30 @@ predict_per_sample_proportions <- function(model, processed) {
   on.exit(close(progress), add = TRUE)
 
   for (i in seq_len(n_samples)) {
-    adapted_model <- tape_clone_model(model)
+    work_model$encoder$load_state_dict(base_encoder_state)
+    work_model$decoder$load_state_dict(base_decoder_state)
 
     result <- tape_adaptive_stage(
-      model = adapted_model,
+      model = work_model,
       data_np = processed$test_x[i, , drop = FALSE],
       step = ADAPT_STEP,
       max_iter = ADAPT_MAX_ITER,
-  verbose = FALSE
+      verbose = FALSE
     )
 
     pred[i, ] <- result$pred[1, ]
     utils::setTxtProgressBar(progress, i)
 
-    rm(adapted_model, result)
+    rm(result)
 
-    if (i %% 25L == 0L) {
-      gc(verbose = FALSE)
-      if (cuda_is_available()) {
-        try(cuda_empty_cache(), silent = TRUE)
-      }
+    gc(verbose = FALSE)
+    if (cuda_is_available()) {
+      try(cuda_empty_cache(), silent = TRUE)
     }
   }
 
   as.data.frame(pred, check.names = FALSE)
 }
-
-
-# =============================================================================
-# 5) Save model state
-# =============================================================================
 
 save_tape_model <- function(model, processed, seed, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
@@ -457,11 +474,6 @@ save_tape_model <- function(model, processed, seed, path) {
     path
   )
 }
-
-
-# =============================================================================
-# 6) Main workflow
-# =============================================================================
 
 message("TAPE R 10-seed workflow")
 message("Started: ", timestamp())
@@ -518,7 +530,6 @@ for (test_path in test_files) {
   )
   rm(test_object)
 
-  # Process each test dataset once, exactly as in the Python workflow.
   processed <- tape_process(
     simudata = simudata,
     real_bulk = real_bulk,
@@ -634,6 +645,16 @@ for (test_path in test_files) {
             completed_at = timestamp(),
             stringsAsFactors = FALSE
           ))
+
+          update_timings(data.frame(
+            dataset = dataset_id,
+            seed = seed,
+            mode = mode,
+            training_seconds = elapsed_seconds(training_start),
+            inference_seconds = NA_real_,
+            completed_at = timestamp(),
+            stringsAsFactors = FALSE
+          ))
         }
 
         message("Training failed: ", conditionMessage(e))
@@ -727,6 +748,16 @@ for (test_path in test_files) {
         stringsAsFactors = FALSE
       ))
 
+      update_timings(data.frame(
+        dataset = dataset_id,
+        seed = seed,
+        mode = mode,
+        training_seconds = training_time,
+        inference_seconds = prediction_time,
+        completed_at = timestamp(),
+        stringsAsFactors = FALSE
+      ))
+
       rm(result)
       gc(verbose = FALSE)
 
@@ -764,4 +795,5 @@ message("Predictions: ", OUT_PRED)
 message("Models: ", OUT_MODEL)
 message("Intermediate files: ", OUT_INTERMEDIATE)
 message("Summary: ", SUMMARY_FILE)
+message("Timings: ", TIMINGS_FILE)
 message("Finished: ", timestamp())
