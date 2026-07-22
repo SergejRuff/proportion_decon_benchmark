@@ -27,9 +27,9 @@ LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 
 # Write stdout and stderr into the DISSECT output folder.
-LOG_BASE=${SLURM_JOB_NAME}-${SLURM_JOB_ID}
-exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
-     2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
+# LOG_BASE=${SLURM_JOB_NAME}-${SLURM_JOB_ID}
+# exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
+#      2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
 # ---------------------------------------------------------------------------
 # Activate DISSECT environment
