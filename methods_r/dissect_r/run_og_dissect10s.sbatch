@@ -36,7 +36,8 @@ mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 # ---------------------------------------------------------------------------
 source "${VENV}/bin/activate"
 
-
+module load cuda/11.8.0 cudnn/8.9.7.29-11
+export LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
 
 # Restrict numerical libraries to the allocated CPU count.
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
@@ -56,6 +57,7 @@ echo "Python:      $(which python)"
 python --version
 echo "-----------------------------------------------------------------------"
 
+python -c "import tensorflow as tf; print('Visible GPUs:', tf.config.list_physical_devices('GPU'))"
 # ---------------------------------------------------------------------------
 # Run 10-seed DISSECT workflow on CPU
 # ---------------------------------------------------------------------------
