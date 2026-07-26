@@ -101,3 +101,14 @@ for (i in seq_len(N)) {
 }
 cat(sprintf("ENCODER  fwd %6.2f ms | bwd %6.2f ms | adam %6.2f ms | tot %6.2f ms\n",
             1000*tf/N, 1000*tb/N, 1000*to/N, 1000*(tf+tb+to)/N))
+
+
+p1 <- torch_randn(c(4, 100, 50), device = "cuda", requires_grad = TRUE)
+p2 <- p1$detach()$clone()$requires_grad_(TRUE)
+o1 <- optim_adam(list(p1), lr = 1e-4)
+o2 <- tape_fused_adam(list(p2), lr = 1e-4)
+for (i in 1:50) {
+  o1$zero_grad(); (p1^2)$sum()$backward(); o1$step()
+  o2$zero_grad(); (p2^2)$sum()$backward(); o2$step()
+}
+print(as.numeric((p1 - p2)$abs()$max()))
