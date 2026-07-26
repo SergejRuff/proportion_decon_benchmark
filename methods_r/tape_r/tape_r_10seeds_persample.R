@@ -64,6 +64,7 @@ EPOCHS              <- 128L
 SEEDS               <- 0:9
 ADAPT_STEP          <- 300L
 ADAPT_MAX_ITER      <- 3L
+CHUNK_SIZE          <- 16L
 MODES               <- RUN_MODE
 
 OVERWRITE <- FALSE
@@ -396,56 +397,42 @@ predict_overall_proportions <- function(model, processed) {
   pred
 }
 
-predict_per_sample_proportions <- function(model, processed) {
+predict_per_sample_proportions <- function(model, processed,
+                                           chunk_size = CHUNK_SIZE) {
   n_samples <- nrow(processed$test_x)
-  n_celltypes <- length(processed$celltypes)
 
   pred <- matrix(
     NA_real_,
     nrow = n_samples,
-    ncol = n_celltypes,
-    dimnames = list(
-      processed$samplename,
-      processed$celltypes
-    )
+    ncol = length(processed$celltypes),
+    dimnames = list(processed$samplename, processed$celltypes)
   )
 
-  message(
-    "Per-sample adaptation: ",
-    n_samples,
-    " samples"
-  )
+  chunk_size <- max(1L, as.integer(chunk_size))
+  starts <- seq(1L, n_samples, by = chunk_size)
 
-  base_encoder_state <- lapply(model$encoder$state_dict(), function(x) x$clone())
-  base_decoder_state <- lapply(model$decoder$state_dict(), function(x) x$clone())
+  message("Per-sample adaptation: ", n_samples,
+          " samples | chunk size ", chunk_size)
 
-  work_model <- tape_clone_model(model)
-
-  progress <- utils::txtProgressBar(
-    min = 0,
-    max = n_samples,
-    style = 3
-  )
+  progress <- utils::txtProgressBar(min = 0, max = n_samples, style = 3)
   on.exit(close(progress), add = TRUE)
 
-  for (i in seq_len(n_samples)) {
-    work_model$encoder$load_state_dict(base_encoder_state)
-    work_model$decoder$load_state_dict(base_decoder_state)
+  for (s in starts) {
+    e <- min(s + chunk_size - 1L, n_samples)
 
-    result <- tape_adaptive_stage(
-      model = work_model,
-      data_np = processed$test_x[i, , drop = FALSE],
+    result <- tape_adaptive_chunk(
+      model = model,
+      chunk_x = processed$test_x[s:e, , drop = FALSE],
       step = ADAPT_STEP,
-      max_iter = ADAPT_MAX_ITER,
-      verbose = FALSE
+      max_iter = ADAPT_MAX_ITER
     )
 
-    pred[i, ] <- result$pred[1, ]
-    utils::setTxtProgressBar(progress, i)
+    pred[s:e, ] <- result$pred
+    utils::setTxtProgressBar(progress, e)
 
     rm(result)
-
     gc(verbose = FALSE)
+
     if (cuda_is_available()) {
       try(cuda_empty_cache(), silent = TRUE)
     }
