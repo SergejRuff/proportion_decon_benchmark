@@ -433,9 +433,6 @@ predict_per_sample_proportions <- function(model, processed,
     rm(result)
     gc(verbose = FALSE)
 
-    if (cuda_is_available()) {
-      try(cuda_empty_cache(), silent = TRUE)
-    }
   }
 
   as.data.frame(pred, check.names = FALSE)
