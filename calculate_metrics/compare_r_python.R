@@ -1,8 +1,3 @@
-## ===========================================================================
-## Level 2 (prediction concordance) and Level 3 (task-performance equivalence)
-## R vs Python implementations, 5 methods x 10 datasets x 10 seeds
-## ===========================================================================
-
 ROOT <- "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/methods_r/output/cov_seed"
 PY_ROOT <- file.path(ROOT, "python")
 R_ROOT  <- file.path(ROOT, "r_impl")
@@ -14,15 +9,15 @@ TRUTH_DIR <- paste0(
 
 METHODS <- c("scaden", "tape_overall", "tape_persample", "dissect", "omicstweezer")
 
-## Smallest difference considered capable of changing scientific
-## interpretation. Prespecify this before inspecting any R-vs-Python result.
 DELTA_PCC  <- 0.01
 DELTA_RMSE <- 0.01
 DELTA_JSD  <- 0.01
 
-## ---------------------------------------------------------------------------
-## Readers
-## ---------------------------------------------------------------------------
+COL_PY    <- "#BBBBBB"
+COL_R     <- "#E69F00"
+COL_POINT <- "#E69F00"
+COL_LINE  <- "#000000"
+COL_BOUND <- "#0072B2"
 
 extract_matrix <- function(obj, path) {
   if (is.matrix(obj) || is.data.frame(obj)) return(as.matrix(obj))
@@ -68,10 +63,6 @@ orient <- function(M, G, label) {
        "\n  pred cols: ", paste(utils::head(colnames(M), 3), collapse = ", "))
 }
 
-## ---------------------------------------------------------------------------
-## Metrics
-## ---------------------------------------------------------------------------
-
 jsd_rows <- function(P, Q) {
   P <- pmax(P, 0); Q <- pmax(Q, 0)
   P <- P / pmax(rowSums(P), .Machine$double.eps)
@@ -102,10 +93,6 @@ metrics_vs_truth <- function(M, G) {
     stringsAsFactors = FALSE
   )
 }
-
-## ---------------------------------------------------------------------------
-## File index
-## ---------------------------------------------------------------------------
 
 run_key <- function(path) {
   sub(".*(pseudobulk_run_[0-9]+).*", "\\1", basename(path))
@@ -142,7 +129,6 @@ if (is.null(idx) || nrow(idx) == 0L) stop("No prediction files found.")
 message("Files per method and implementation:")
 print(table(idx$method, idx$impl))
 
-## keep only (method, seed, run) present in both implementations
 key <- paste(idx$method, idx$seed, idx$run, sep = "|")
 both <- names(which(table(key, idx$impl)[, "Python"] > 0 &
                     table(key, idx$impl)[, "R"] > 0))
@@ -156,10 +142,6 @@ idx <- idx[key %in% both, , drop = FALSE]
 runs <- unique(idx$run)
 runs <- runs[order(as.integer(sub(".*_", "", runs)))]
 
-## ---------------------------------------------------------------------------
-## Ground truth
-## ---------------------------------------------------------------------------
-
 truths <- setNames(lapply(runs, function(r) {
   obj <- readRDS(file.path(TRUTH_DIR, paste0(r, ".rds")))
   G <- as.matrix(obj$ground_truth_proportions)
@@ -167,16 +149,12 @@ truths <- setNames(lapply(runs, function(r) {
   G
 }), runs)
 
-## ---------------------------------------------------------------------------
-## Main loop: paired predictions
-## ---------------------------------------------------------------------------
-
 pair_index <- unique(idx[, c("method", "seed", "run")])
 
 message("\nProcessing ", nrow(pair_index), " paired predictions ...")
 
-diff_list    <- vector("list", nrow(pair_index))
-metric_list  <- vector("list", nrow(pair_index))
+diff_list     <- vector("list", nrow(pair_index))
+metric_list   <- vector("list", nrow(pair_index))
 celltype_list <- vector("list", nrow(pair_index))
 
 for (i in seq_len(nrow(pair_index))) {
@@ -194,7 +172,6 @@ for (i in seq_len(nrow(pair_index))) {
   P <- orient(read_pred(p_path[1]), G, paste("Python", lab))
   R <- orient(read_pred(r_path[1]), G, paste("R", lab))
 
-  ## ---- Level 2: elementwise absolute difference --------------------------
   D <- abs(R - P)
 
   diff_list[[i]] <- data.frame(
@@ -205,14 +182,12 @@ for (i in seq_len(nrow(pair_index))) {
     stringsAsFactors = FALSE
   )
 
-  ## ---- Level 3: performance against truth --------------------------------
   mp <- metrics_vs_truth(P, G); mp$impl <- "Python"
   mr <- metrics_vs_truth(R, G); mr$impl <- "R"
 
   metric_list[[i]] <- cbind(method = mth, seed = sd_, run = run,
                             rbind(mp, mr), stringsAsFactors = FALSE)
 
-  ## ---- per cell type -----------------------------------------------------
   celltype_list[[i]] <- data.frame(
     method = mth, seed = sd_, run = run,
     celltype = colnames(G),
@@ -232,10 +207,6 @@ for (i in seq_len(nrow(pair_index))) {
 elementwise    <- do.call(rbind, diff_list)
 level3_metrics <- do.call(rbind, metric_list)
 per_celltype   <- do.call(rbind, celltype_list)
-
-## ---------------------------------------------------------------------------
-## LEVEL 2 SUMMARIES
-## ---------------------------------------------------------------------------
 
 level2_summary <- do.call(rbind, lapply(split(elementwise, elementwise$method),
   function(d) {
@@ -266,21 +237,22 @@ level2_by_celltype <- do.call(rbind, lapply(
     row.names = NULL, stringsAsFactors = FALSE
   )))
 
-## ---------------------------------------------------------------------------
-## LEVEL 3: paired deltas and TOST
-## ---------------------------------------------------------------------------
-
 wide <- stats::reshape(
-  level3_metrics[, c("method", "seed", "run", "impl", "pcc", "rmse", "jsd", "ccc", "mae")],
+  level3_metrics[, c("method", "seed", "run", "impl",
+                     "pcc", "rmse", "jsd", "ccc", "mae")],
   idvar = c("method", "seed", "run"), timevar = "impl", direction = "wide"
 )
 
 level3_deltas <- data.frame(
   method = wide$method, seed = wide$seed, run = wide$run,
-  pcc_Py = wide$pcc.Python, pcc_R = wide$pcc.R, d_pcc = wide$pcc.R - wide$pcc.Python,
-  rmse_Py = wide$rmse.Python, rmse_R = wide$rmse.R, d_rmse = wide$rmse.R - wide$rmse.Python,
-  jsd_Py = wide$jsd.Python, jsd_R = wide$jsd.R, d_jsd = wide$jsd.R - wide$jsd.Python,
-  ccc_Py = wide$ccc.Python, ccc_R = wide$ccc.R, d_ccc = wide$ccc.R - wide$ccc.Python,
+  pcc_Py = wide$pcc.Python, pcc_R = wide$pcc.R,
+  d_pcc = wide$pcc.R - wide$pcc.Python,
+  rmse_Py = wide$rmse.Python, rmse_R = wide$rmse.R,
+  d_rmse = wide$rmse.R - wide$rmse.Python,
+  jsd_Py = wide$jsd.Python, jsd_R = wide$jsd.R,
+  d_jsd = wide$jsd.R - wide$jsd.Python,
+  ccc_Py = wide$ccc.Python, ccc_R = wide$ccc.R,
+  d_ccc = wide$ccc.R - wide$ccc.Python,
   row.names = NULL, stringsAsFactors = FALSE
 )
 
@@ -303,67 +275,45 @@ level3_tost <- do.call(rbind, lapply(split(level3_deltas, level3_deltas$method),
     cbind(method = d$method[1], metric = "JSD",  tost(d$d_jsd,  DELTA_JSD))
   )))
 
-## ---------------------------------------------------------------------------
-## Console output
-## ---------------------------------------------------------------------------
-
-cat("\n", strrep("=", 76), "\nLEVEL 2  absolute prediction differences |R - Python|\n",
+cat("\n", strrep("=", 76),
+    "\nLEVEL 2  absolute prediction differences |R - Python|\n",
     strrep("=", 76), "\n", sep = "")
 print(level2_summary, row.names = FALSE, digits = 3)
 
-cat("\n", strrep("=", 76), "\nLEVEL 3  performance deltas (R - Python), mean over 100 dataset x seed\n",
+cat("\n", strrep("=", 76),
+    "\nLEVEL 3  performance deltas (R - Python)\n",
     strrep("=", 76), "\n", sep = "")
 l3 <- do.call(rbind, lapply(split(level3_deltas, level3_deltas$method), function(d)
   data.frame(method = d$method[1], n = nrow(d),
-             pcc_Py = mean(d$pcc_Py), pcc_R = mean(d$pcc_R), d_pcc = mean(d$d_pcc),
-             rmse_Py = mean(d$rmse_Py), rmse_R = mean(d$rmse_R), d_rmse = mean(d$d_rmse),
-             jsd_Py = mean(d$jsd_Py), jsd_R = mean(d$jsd_R), d_jsd = mean(d$d_jsd),
+             pcc_Py = mean(d$pcc_Py), pcc_R = mean(d$pcc_R),
+             d_pcc = mean(d$d_pcc),
+             rmse_Py = mean(d$rmse_Py), rmse_R = mean(d$rmse_R),
+             d_rmse = mean(d$d_rmse),
+             jsd_Py = mean(d$jsd_Py), jsd_R = mean(d$jsd_R),
+             d_jsd = mean(d$d_jsd),
              row.names = NULL)))
 print(l3, row.names = FALSE, digits = 4)
 
-cat("\n", strrep("=", 76), "\nTOST equivalence (bounds prespecified above)\n",
+cat("\n", strrep("=", 76), "\nTOST equivalence\n",
     strrep("=", 76), "\n", sep = "")
 print(level3_tost, row.names = FALSE, digits = 4)
 
-## ---------------------------------------------------------------------------
-## FIGURE 1 (Level 2): scatter per method + pooled boxplot
-## ---------------------------------------------------------------------------
+meths <- METHODS[METHODS %in% unique(elementwise$method)]
 
-meths <- unique(elementwise$method)
-np <- length(meths) + 1
-nc <- ceiling(sqrt(np)); nr <- ceiling(np / nc)
+elementwise$method    <- factor(elementwise$method,    levels = meths)
+level3_deltas$method  <- factor(level3_deltas$method,  levels = meths)
+level3_metrics$method <- factor(level3_metrics$method, levels = meths)
+level3_metrics$impl   <- factor(level3_metrics$impl,   levels = c("Python", "R"))
 
-op <- par(mfrow = c(nr, nc), mar = c(4, 4, 2.5, 1), mgp = c(2.3, 0.8, 0))
-
-for (k in seq_along(meths)) {
-  d <- elementwise[elementwise$method == meths[k], ]
-  lim <- range(c(d$py, d$r), finite = TRUE)
-  plot(d$py, d$r, pch = 16, cex = 0.25,
-       col = grDevices::adjustcolor("steelblue", 0.25),
-       xlim = lim, ylim = lim, asp = 1,
-       xlab = "Python prediction", ylab = "R prediction")
-  abline(0, 1, col = "red", lwd = 1.4)
-  legend("topleft", bty = "n", cex = 0.8,
-         legend = c(meths[k],
-                    sprintf("r = %.4f", stats::cor(d$py, d$r)),
-                    sprintf("MAE = %.4f", mean(d$absdiff)),
-                    sprintf("RMSE = %.4f", sqrt(mean((d$r - d$py)^2)))))
-  mtext(LETTERS[k], side = 3, adj = 0, line = 0.8, font = 2, cex = 1.1)
-}
-
-boxplot(absdiff ~ method, elementwise, las = 2, cex.axis = 0.7,
-        col = "steelblue", outline = FALSE,
-        xlab = "", ylab = "|R - Python|")
-mtext(LETTERS[length(meths) + 1], side = 3, adj = 0, line = 0.8, font = 2, cex = 1.1)
-
-par(op)
-
-## ---------------------------------------------------------------------------
-## FIGURE 2 (Level 3): paired difference plots
-## ---------------------------------------------------------------------------
+CEX_AX   <- 1.10
+CEX_LAB  <- 1.25
+CEX_BOX  <- 0.90
+CEX_NAME <- 1.05
+CEX_MET  <- 0.95
+CEX_TAG  <- 1.35
 
 paired_panel <- function(col, delta, xlab) {
-  s <- split(level3_deltas[[col]], level3_deltas$method)
+  s  <- split(level3_deltas[[col]], level3_deltas$method)
   m  <- vapply(s, mean, 0)
   ci <- vapply(s, function(x)
     stats::qt(0.975, length(x) - 1) * stats::sd(x) / sqrt(length(x)), 0)
@@ -371,41 +321,90 @@ paired_panel <- function(col, delta, xlab) {
   yy <- seq_along(m)
   xr <- range(c(m - ci, m + ci, -delta, delta)) * 1.15
 
-  plot(m, yy, pch = 19, xlim = xr, ylim = c(0.5, length(m) + 0.5),
-       yaxt = "n", xlab = xlab, ylab = "")
-  axis(2, at = yy, labels = names(m), las = 1, cex.axis = 0.8)
-  arrows(m - ci, yy, m + ci, yy, angle = 90, code = 3, length = 0.04)
-  abline(v = 0, lty = 1)
-  abline(v = c(-delta, delta), lty = 2, col = "red")
+  plot(m, yy, pch = 19, cex = 1.3, xlim = xr,
+       ylim = c(0.5, length(m) + 0.5),
+       yaxt = "n", xlab = xlab, ylab = "",
+       cex.axis = CEX_AX, cex.lab = CEX_LAB, col = COL_LINE)
+  axis(2, at = yy, labels = names(m), las = 1, cex.axis = CEX_AX)
+  suppressWarnings(
+    arrows(m - ci, yy, m + ci, yy, angle = 90, code = 3,
+           length = 0.04, col = COL_LINE))
+  abline(v = 0, col = COL_LINE)
+  abline(v = c(-delta, delta), lty = 2, lwd = 1.8, col = COL_BOUND)
 }
 
-op <- par(mfrow = c(2, 2), mar = c(4, 9, 2.5, 1), mgp = c(2.3, 0.8, 0))
+truth_panel <- function(metric, ylab) {
+  bp <- boxplot(level3_metrics[[metric]] ~ level3_metrics$impl +
+                  level3_metrics$method,
+                xaxt = "n", cex.axis = CEX_AX, cex.lab = CEX_LAB,
+                col = c(COL_PY, COL_R), xlab = "", ylab = ylab)
 
-paired_panel("d_pcc",  DELTA_PCC,  "PCC(R) - PCC(Python)")
-mtext("A", side = 3, adj = 0, line = 0.8, font = 2, cex = 1.1)
+  usr <- par("usr")
+  text(x = seq_along(bp$names),
+       y = usr[3] - 0.04 * diff(usr[3:4]),
+       labels = bp$names, srt = 45, adj = 1,
+       xpd = TRUE, cex = CEX_BOX)
+  invisible(bp)
+}
 
-paired_panel("d_rmse", DELTA_RMSE, "RMSE(R) - RMSE(Python)")
-mtext("B", side = 3, adj = 0, line = 0.8, font = 2, cex = 1.1)
+tag <- function(i) {
+  mtext(LETTERS[i], side = 3, adj = 0, line = 0.6, font = 2, cex = CEX_TAG)
+}
 
-paired_panel("d_jsd",  DELTA_JSD,  "JSD(R) - JSD(Python)")
-mtext("C", side = 3, adj = 0, line = 0.8, font = 2, cex = 1.1)
+layout(rbind(
+  c( 1, 1, 2, 2, 3, 3),
+  c( 0, 4, 4, 5, 5, 0),
+  c( 6, 6, 7, 7, 8, 8),
+  c( 9, 9,10,10,11,11)
+), heights = c(1, 1, 1.45, 1))
 
-par(mar = c(8, 4, 2.5, 1))
-boxplot(pcc ~ impl + method, level3_metrics, las = 2, cex.axis = 0.6,
-        col = c("grey80", "steelblue"), xlab = "", ylab = "PCC vs truth")
-mtext("D", side = 3, adj = 0, line = 0.8, font = 2, cex = 1.1)
+par(mgp = c(2.5, 0.8, 0))
 
-par(op)
+gl <- range(c(elementwise$py, elementwise$r), finite = TRUE)
+left_panels <- c(1, 4)
 
-## ---------------------------------------------------------------------------
-## Objects left in the workspace
-## ---------------------------------------------------------------------------
+for (k in seq_along(meths)) {
+  d <- elementwise[elementwise$method == meths[k], ]
+  on_left <- k %in% left_panels
+
+  par(mar = c(4.4, if (on_left) 4.8 else 1.8, 3.6, 0.8))
+  plot(d$py, d$r, pch = 16, cex = 0.2,
+       col = grDevices::adjustcolor(COL_POINT, 0.25),
+       xlim = gl, ylim = gl,
+       xlab = "Python prediction",
+       ylab = if (on_left) "R prediction" else "",
+       yaxt = if (on_left) "s" else "n",
+       cex.axis = CEX_AX, cex.lab = CEX_LAB)
+  abline(0, 1, col = COL_LINE, lwd = 1.8)
+
+  mtext(LETTERS[k], side = 3, adj = 0, line = 1.7, font = 2, cex = CEX_TAG)
+  mtext(as.character(meths[k]), side = 3, adj = 0, line = 1.7,
+        at = gl[1] + 0.09 * diff(gl), font = 2, cex = CEX_NAME)
+  mtext(sprintf("r = %.3f   MAE = %.3f",
+                stats::cor(d$py, d$r),
+                mean(d$absdiff)),
+        side = 3, adj = 0, line = 0.4, cex = CEX_MET)
+}
+
+par(mar = c(7.5, 4.8, 2.6, 0.8))
+
+truth_panel("pcc",  "PCC vs truth");  tag(6)
+truth_panel("rmse", "RMSE vs truth"); tag(7)
+truth_panel("jsd",  "JSD vs truth");  tag(8)
+
+par(mar = c(4.4, 8.5, 2.6, 0.8))
+
+paired_panel("d_pcc",  DELTA_PCC,  "PCC(R) - PCC(Python)");   tag(9)
+paired_panel("d_rmse", DELTA_RMSE, "RMSE(R) - RMSE(Python)"); tag(10)
+paired_panel("d_jsd",  DELTA_JSD,  "JSD(R) - JSD(Python)");   tag(11)
+
+layout(1)
 
 message("\nData frames created:")
-message("  elementwise        : sample x celltype x dataset x seed x method predictions and |diff|")
-message("  level2_summary     : median / IQR / p95 / max |diff| per method")
-message("  level2_by_celltype : same, split by cell type")
-message("  per_celltype       : per-cell-type PCC and RMSE, both implementations")
-message("  level3_metrics     : PCC / CCC / RMSE / MAE / JSD vs truth, long format")
-message("  level3_deltas      : paired R - Python deltas per method x dataset x seed")
-message("  level3_tost        : TOST equivalence result per method x metric")
+message("  elementwise")
+message("  level2_summary")
+message("  level2_by_celltype")
+message("  per_celltype")
+message("  level3_metrics")
+message("  level3_deltas")
+message("  level3_tost")
