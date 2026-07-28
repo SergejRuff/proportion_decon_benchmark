@@ -16,9 +16,9 @@ METHODS <- c("scaden", "tape_overall", "tape_persample", "dissect", "omicstweeze
 
 ## Smallest difference considered capable of changing scientific
 ## interpretation. Prespecify this before inspecting any R-vs-Python result.
-DELTA_PCC  <- 0.02
+DELTA_PCC  <- 0.01
 DELTA_RMSE <- 0.01
-DELTA_JSD  <- 0.02
+DELTA_JSD  <- 0.01
 
 ## ---------------------------------------------------------------------------
 ## Readers
