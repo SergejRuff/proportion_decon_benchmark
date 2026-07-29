@@ -312,7 +312,7 @@ CEX_NAME <- 1.05
 CEX_MET  <- 0.95
 CEX_TAG  <- 1.35
 
-paired_panel <- function(col, delta, xlab) {
+paired_panel <- function(col, delta, xlab, show_y = TRUE) {
   s  <- split(level3_deltas[[col]], level3_deltas$method)
   m  <- vapply(s, mean, 0)
   ci <- vapply(s, function(x)
@@ -325,7 +325,9 @@ paired_panel <- function(col, delta, xlab) {
        ylim = c(0.5, length(m) + 0.5),
        yaxt = "n", xlab = xlab, ylab = "",
        cex.axis = CEX_AX, cex.lab = CEX_LAB, col = COL_LINE)
-  axis(2, at = yy, labels = names(m), las = 1, cex.axis = CEX_AX)
+  if (show_y) {
+    axis(2, at = yy, labels = names(m), las = 1, cex.axis = CEX_AX)
+  }
   suppressWarnings(
     arrows(m - ci, yy, m + ci, yy, angle = 90, code = 3,
            length = 0.04, col = COL_LINE))
@@ -393,10 +395,15 @@ truth_panel("rmse", "RMSE vs truth"); tag(7)
 truth_panel("jsd",  "JSD vs truth");  tag(8)
 
 par(mar = c(4.4, 8.5, 2.6, 0.8))
+paired_panel("d_pcc", DELTA_PCC, "PCC(R) - PCC(Python)", show_y = TRUE)
+tag(9)
 
-paired_panel("d_pcc",  DELTA_PCC,  "PCC(R) - PCC(Python)");   tag(9)
-paired_panel("d_rmse", DELTA_RMSE, "RMSE(R) - RMSE(Python)"); tag(10)
-paired_panel("d_jsd",  DELTA_JSD,  "JSD(R) - JSD(Python)");   tag(11)
+par(mar = c(4.4, 1.8, 2.6, 0.8))
+paired_panel("d_rmse", DELTA_RMSE, "RMSE(R) - RMSE(Python)", show_y = FALSE)
+tag(10)
+
+paired_panel("d_jsd", DELTA_JSD, "JSD(R) - JSD(Python)", show_y = FALSE)
+tag(11)
 
 layout(1)
 
