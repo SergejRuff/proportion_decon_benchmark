@@ -14,6 +14,8 @@ FIG_W   <- 14
 FIG_H   <- 16
 FIG_DPI <- 300
 
+MAX_PTS <- 50000
+
 METHODS <- c("scaden", "tape_overall", "tape_persample", "dissect", "omicstweezer")
 
 DELTA_PCC  <- 0.01
@@ -390,6 +392,17 @@ tag <- function(i) {
 gl <- range(c(elementwise$py, elementwise$r), finite = TRUE)
 left_panels <- c(1, 4)
 
+set.seed(1)
+scatter_data <- lapply(meths, function(m) {
+  d <- elementwise[elementwise$method == m, ]
+  full <- list(r = stats::cor(d$py, d$r), mae = mean(d$absdiff))
+  if (!is.null(MAX_PTS) && nrow(d) > MAX_PTS) {
+    d <- d[sample.int(nrow(d), MAX_PTS), ]
+  }
+  list(py = d$py, rr = d$r, stats = full)
+})
+names(scatter_data) <- meths
+
 draw_figure <- function() {
   layout(rbind(
     c( 1, 1, 2, 2, 3, 3),
@@ -401,11 +414,11 @@ draw_figure <- function() {
   par(mgp = c(2.5, 0.8, 0))
 
   for (k in seq_along(meths)) {
-    d <- elementwise[elementwise$method == meths[k], ]
+    sd_k <- scatter_data[[k]]
     on_left <- k %in% left_panels
 
     par(mar = c(4.4, if (on_left) 4.8 else 1.8, 3.6, 0.8))
-    plot(d$py, d$r, pch = 16, cex = 0.2,
+    plot(sd_k$py, sd_k$rr, pch = 16, cex = 0.2,
          col = grDevices::adjustcolor(COL_POINT, 0.25),
          xlim = gl, ylim = gl,
          xlab = "Python prediction",
@@ -418,8 +431,7 @@ draw_figure <- function() {
     mtext(as.character(meths[k]), side = 3, adj = 0, line = 1.7,
           at = gl[1] + 0.09 * diff(gl), font = 2, cex = CEX_NAME)
     mtext(sprintf("r = %.3f   MAE = %.3f",
-                  stats::cor(d$py, d$r),
-                  mean(d$absdiff)),
+                  sd_k$stats$r, sd_k$stats$mae),
           side = 3, adj = 0, line = 0.4, cex = CEX_MET)
   }
 
@@ -453,6 +465,15 @@ tiff(file.path(OUT_DIR, paste0(OUT_NAME, ".tif")),
      compression = "lzw", type = "cairo")
 draw_figure()
 dev.off()
+
+if (requireNamespace("ragg", quietly = TRUE)) {
+  ragg::agg_png(file.path(OUT_DIR, paste0(OUT_NAME, ".png")),
+                width = FIG_W, height = FIG_H, units = "in", res = FIG_DPI)
+  draw_figure()
+  dev.off()
+} else {
+  message("Package 'ragg' not installed; PNG not written.")
+}
 
 message("Figures written to ", normalizePath(OUT_DIR))
 
