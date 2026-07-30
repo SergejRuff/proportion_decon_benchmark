@@ -7,6 +7,13 @@ TRUTH_DIR <- paste0(
   "analysis/data_derived/covid_immune_atlas/pseudo_bulk_all"
 )
 
+OUT_DIR  <- "calculate_metrics/output"
+OUT_NAME <- "r_python_comparison"
+
+FIG_W   <- 14
+FIG_H   <- 16
+FIG_DPI <- 300
+
 METHODS <- c("scaden", "tape_overall", "tape_persample", "dissect", "omicstweezer")
 
 DELTA_PCC  <- 0.01
@@ -18,6 +25,8 @@ COL_R     <- "#E69F00"
 COL_POINT <- "#E69F00"
 COL_LINE  <- "#000000"
 COL_BOUND <- "#0072B2"
+
+dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 
 extract_matrix <- function(obj, path) {
   if (is.matrix(obj) || is.data.frame(obj)) return(as.matrix(obj))
@@ -275,14 +284,6 @@ level3_tost <- do.call(rbind, lapply(split(level3_deltas, level3_deltas$method),
     cbind(method = d$method[1], metric = "JSD",  tost(d$d_jsd,  DELTA_JSD))
   )))
 
-cat("\n", strrep("=", 76),
-    "\nLEVEL 2  absolute prediction differences |R - Python|\n",
-    strrep("=", 76), "\n", sep = "")
-print(level2_summary, row.names = FALSE, digits = 3)
-
-cat("\n", strrep("=", 76),
-    "\nLEVEL 3  performance deltas (R - Python)\n",
-    strrep("=", 76), "\n", sep = "")
 l3 <- do.call(rbind, lapply(split(level3_deltas, level3_deltas$method), function(d)
   data.frame(method = d$method[1], n = nrow(d),
              pcc_Py = mean(d$pcc_Py), pcc_R = mean(d$pcc_R),
@@ -292,11 +293,44 @@ l3 <- do.call(rbind, lapply(split(level3_deltas, level3_deltas$method), function
              jsd_Py = mean(d$jsd_Py), jsd_R = mean(d$jsd_R),
              d_jsd = mean(d$d_jsd),
              row.names = NULL)))
+
+cat("\n", strrep("=", 76),
+    "\nLEVEL 2  absolute prediction differences |R - Python|\n",
+    strrep("=", 76), "\n", sep = "")
+print(level2_summary, row.names = FALSE, digits = 3)
+
+cat("\n", strrep("=", 76),
+    "\nLEVEL 3  performance deltas (R - Python)\n",
+    strrep("=", 76), "\n", sep = "")
 print(l3, row.names = FALSE, digits = 4)
 
 cat("\n", strrep("=", 76), "\nTOST equivalence\n",
     strrep("=", 76), "\n", sep = "")
 print(level3_tost, row.names = FALSE, digits = 4)
+
+write.csv(level2_summary,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_level2_summary.csv")),
+          row.names = FALSE)
+write.csv(level2_by_celltype,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_level2_by_celltype.csv")),
+          row.names = FALSE)
+write.csv(l3,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_level3_summary.csv")),
+          row.names = FALSE)
+write.csv(level3_metrics,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_level3_metrics.csv")),
+          row.names = FALSE)
+write.csv(level3_deltas,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_level3_deltas.csv")),
+          row.names = FALSE)
+write.csv(level3_tost,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_tost.csv")),
+          row.names = FALSE)
+write.csv(per_celltype,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_per_celltype.csv")),
+          row.names = FALSE)
+
+message("\nCSV files written to ", normalizePath(OUT_DIR))
 
 meths <- METHODS[METHODS %in% unique(elementwise$method)]
 
@@ -353,59 +387,76 @@ tag <- function(i) {
   mtext(LETTERS[i], side = 3, adj = 0, line = 0.6, font = 2, cex = CEX_TAG)
 }
 
-layout(rbind(
-  c( 1, 1, 2, 2, 3, 3),
-  c( 0, 4, 4, 5, 5, 0),
-  c( 6, 6, 7, 7, 8, 8),
-  c( 9, 9,10,10,11,11)
-), heights = c(1, 1, 1.45, 1))
-
-par(mgp = c(2.5, 0.8, 0))
-
 gl <- range(c(elementwise$py, elementwise$r), finite = TRUE)
 left_panels <- c(1, 4)
 
-for (k in seq_along(meths)) {
-  d <- elementwise[elementwise$method == meths[k], ]
-  on_left <- k %in% left_panels
+draw_figure <- function() {
+  layout(rbind(
+    c( 1, 1, 2, 2, 3, 3),
+    c( 0, 4, 4, 5, 5, 0),
+    c( 6, 6, 7, 7, 8, 8),
+    c( 9, 9,10,10,11,11)
+  ), heights = c(1, 1, 1.45, 1))
 
-  par(mar = c(4.4, if (on_left) 4.8 else 1.8, 3.6, 0.8))
-  plot(d$py, d$r, pch = 16, cex = 0.2,
-       col = grDevices::adjustcolor(COL_POINT, 0.25),
-       xlim = gl, ylim = gl,
-       xlab = "Python prediction",
-       ylab = if (on_left) "R prediction" else "",
-       yaxt = if (on_left) "s" else "n",
-       cex.axis = CEX_AX, cex.lab = CEX_LAB)
-  abline(0, 1, col = COL_LINE, lwd = 1.8)
+  par(mgp = c(2.5, 0.8, 0))
 
-  mtext(LETTERS[k], side = 3, adj = 0, line = 1.7, font = 2, cex = CEX_TAG)
-  mtext(as.character(meths[k]), side = 3, adj = 0, line = 1.7,
-        at = gl[1] + 0.09 * diff(gl), font = 2, cex = CEX_NAME)
-  mtext(sprintf("r = %.3f   MAE = %.3f",
-                stats::cor(d$py, d$r),
-                mean(d$absdiff)),
-        side = 3, adj = 0, line = 0.4, cex = CEX_MET)
+  for (k in seq_along(meths)) {
+    d <- elementwise[elementwise$method == meths[k], ]
+    on_left <- k %in% left_panels
+
+    par(mar = c(4.4, if (on_left) 4.8 else 1.8, 3.6, 0.8))
+    plot(d$py, d$r, pch = 16, cex = 0.2,
+         col = grDevices::adjustcolor(COL_POINT, 0.25),
+         xlim = gl, ylim = gl,
+         xlab = "Python prediction",
+         ylab = if (on_left) "R prediction" else "",
+         yaxt = if (on_left) "s" else "n",
+         cex.axis = CEX_AX, cex.lab = CEX_LAB)
+    abline(0, 1, col = COL_LINE, lwd = 1.8)
+
+    mtext(LETTERS[k], side = 3, adj = 0, line = 1.7, font = 2, cex = CEX_TAG)
+    mtext(as.character(meths[k]), side = 3, adj = 0, line = 1.7,
+          at = gl[1] + 0.09 * diff(gl), font = 2, cex = CEX_NAME)
+    mtext(sprintf("r = %.3f   MAE = %.3f",
+                  stats::cor(d$py, d$r),
+                  mean(d$absdiff)),
+          side = 3, adj = 0, line = 0.4, cex = CEX_MET)
+  }
+
+  par(mar = c(7.5, 4.8, 2.6, 0.8))
+
+  truth_panel("pcc",  "PCC vs truth");  tag(6)
+  truth_panel("rmse", "RMSE vs truth"); tag(7)
+  truth_panel("jsd",  "JSD vs truth");  tag(8)
+
+  par(mar = c(4.4, 8.5, 2.6, 0.8))
+  paired_panel("d_pcc", DELTA_PCC, "PCC(R) - PCC(Python)", show_y = TRUE)
+  tag(9)
+
+  par(mar = c(4.4, 1.8, 2.6, 0.8))
+  paired_panel("d_rmse", DELTA_RMSE, "RMSE(R) - RMSE(Python)", show_y = FALSE)
+  tag(10)
+
+  paired_panel("d_jsd", DELTA_JSD, "JSD(R) - JSD(Python)", show_y = FALSE)
+  tag(11)
+
+  layout(1)
 }
 
-par(mar = c(7.5, 4.8, 2.6, 0.8))
+pdf(file.path(OUT_DIR, paste0(OUT_NAME, ".pdf")),
+    width = FIG_W, height = FIG_H, useDingbats = FALSE)
+draw_figure()
+dev.off()
 
-truth_panel("pcc",  "PCC vs truth");  tag(6)
-truth_panel("rmse", "RMSE vs truth"); tag(7)
-truth_panel("jsd",  "JSD vs truth");  tag(8)
+tiff(file.path(OUT_DIR, paste0(OUT_NAME, ".tif")),
+     width = FIG_W, height = FIG_H, units = "in", res = FIG_DPI,
+     compression = "lzw", type = "cairo")
+draw_figure()
+dev.off()
 
-par(mar = c(4.4, 8.5, 2.6, 0.8))
-paired_panel("d_pcc", DELTA_PCC, "PCC(R) - PCC(Python)", show_y = TRUE)
-tag(9)
+message("Figures written to ", normalizePath(OUT_DIR))
 
-par(mar = c(4.4, 1.8, 2.6, 0.8))
-paired_panel("d_rmse", DELTA_RMSE, "RMSE(R) - RMSE(Python)", show_y = FALSE)
-tag(10)
-
-paired_panel("d_jsd", DELTA_JSD, "JSD(R) - JSD(Python)", show_y = FALSE)
-tag(11)
-
-layout(1)
+draw_figure()
 
 message("\nData frames created:")
 message("  elementwise")

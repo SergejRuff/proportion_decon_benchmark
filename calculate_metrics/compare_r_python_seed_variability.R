@@ -7,6 +7,13 @@ TRUTH_DIR <- paste0(
   "analysis/data_derived/covid_immune_atlas/pseudo_bulk_all"
 )
 
+OUT_DIR  <- "calculate_metrics/output"
+OUT_NAME <- "r_python_seed_var_plot"
+
+FIG_W   <- 12
+FIG_H   <- 7
+FIG_DPI <- 300
+
 METHODS <- c("scaden", "tape_overall", "tape_persample", "dissect", "omicstweezer")
 
 EPS <- 1e-6
@@ -14,6 +21,12 @@ EPS <- 1e-6
 COL_PY    <- "#BBBBBB"
 COL_R     <- "#E69F00"
 COL_CROSS <- "#0072B2"
+COL_A     <- "#9E7BB5"
+COL_GRID  <- "#E4E4E4"
+COL_EDGE  <- "#404040"
+COL_REF   <- "#E69F00"
+
+dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 
 extract_matrix <- function(obj, path) {
   if (is.matrix(obj) || is.data.frame(obj)) return(as.matrix(obj))
@@ -248,6 +261,21 @@ cat("\n", strrep("-", 84), "\nQ by cell type\n", strrep("-", 84), "\n", sep = ""
 print(q_by_celltype[order(q_by_celltype$method, -q_by_celltype$median_Q), ],
       row.names = FALSE, digits = 3)
 
+write.csv(q_summary,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_summary.csv")),
+          row.names = FALSE)
+write.csv(q_by_celltype,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_by_celltype.csv")),
+          row.names = FALSE)
+write.csv(q_by_run,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_by_run.csv")),
+          row.names = FALSE)
+write.csv(qtab,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_per_cell.csv")),
+          row.names = FALSE)
+
+message("\nCSV files written to ", normalizePath(OUT_DIR))
+
 CEX_AX   <- 1.05
 CEX_LAB  <- 1.20
 CEX_XLAB <- 1.15
@@ -263,19 +291,38 @@ rot_labels <- function(at, labels, cex) {
        labels = labels, srt = 45, adj = 1, xpd = TRUE, cex = cex)
 }
 
-layout(rbind(c(1, 2)), widths = c(1, 1.6))
+styled_box <- function(values, groups, fills, ylab, ref = NULL,
+                       boxwex = 0.62, vsep = NULL) {
+  bs <- boxplot(values ~ groups, plot = FALSE)
+  ylim <- range(bs$stats, na.rm = TRUE)
+  ylim <- ylim + c(-1, 1) * 0.06 * diff(ylim)
+  nb <- ncol(bs$stats)
 
-par(mgp = c(2.8, 0.8, 0), mar = c(9.5, 5.0, 2.8, 0.8))
+  plot(NA, xlim = c(0.4, nb + 0.6), ylim = ylim,
+       axes = FALSE, xlab = "", ylab = ylab, cex.lab = CEX_LAB)
 
-boxplot(log10(pmax(qtab$q_py, 1e-3)) ~ qtab$method,
-        xaxt = "n", cex.axis = CEX_AX, cex.lab = CEX_LAB,
-        col = COL_CROSS, outline = FALSE, xlab = "",
-        ylab = expression(log[10] * "(Q)"))
-abline(v = seq(1.5, by = 1, length.out = length(meths) - 1),
-       col = "grey55", lty = 2, lwd = 1.4)
-abline(h = 0, lwd = 2.2, col = "red")
-rot_labels(seq_along(meths), meths, CEX_XLAB)
-tag(1)
+  at <- pretty(ylim, 6)
+  abline(h = at, col = COL_GRID, lwd = 1.1)
+
+  if (!is.null(vsep)) {
+    abline(v = vsep, col = COL_GRID, lwd = 1.4)
+  }
+
+  boxplot(values ~ groups, add = TRUE, axes = FALSE,
+          col = fills, border = "white", medcol = "white", medlwd = 2.6,
+          whiskcol = fills, whisklty = 1, whisklwd = 1.6,
+          staplecol = fills, staplelwd = 1.6, staplewex = 0.45,
+          boxwex = boxwex, outline = FALSE)
+
+  if (!is.null(ref)) {
+    abline(h = ref, col = COL_REF, lwd = 3.5, lty = 2)
+  }
+
+  axis(2, at = at, las = 1, cex.axis = CEX_AX,
+       col = NA, col.ticks = COL_EDGE, tcl = -0.3)
+  box(col = COL_EDGE)
+  invisible(bs)
+}
 
 dl <- rbind(
   data.frame(method = qtab$method, kind = "Py-Py", d = qtab$d_py),
@@ -284,19 +331,45 @@ dl <- rbind(
 )
 dl$kind <- factor(dl$kind, levels = c("Py-Py", "R-R", "R-Py"))
 
-boxplot(d ~ kind + method, dl, xaxt = "n",
-        cex.axis = CEX_AX, cex.lab = CEX_LAB,
-        col = c(COL_PY, COL_R, COL_CROSS), outline = FALSE,
-        xlab = "", ylab = "median pairwise |difference|")
+draw_figure <- function() {
+  layout(rbind(c(1, 2)), widths = c(1, 1.6))
+  par(mgp = c(3.0, 0.7, 0), mar = c(9.5, 5.2, 2.8, 1.0))
 
-sep <- seq(3.5, by = 3, length.out = length(meths) - 1)
-abline(v = sep, col = "grey55", lty = 2, lwd = 1.4)
-rot_labels(seq(2, by = 3, length.out = length(meths)), meths, CEX_XLAB)
-legend("topleft", c("Py-Py", "R-R", "R-Py"),
-       fill = c(COL_PY, COL_R, COL_CROSS), bty = "n", cex = 1.0)
-tag(2)
+  styled_box(log10(pmax(qtab$q_py, 1e-3)), qtab$method,
+             fills = COL_A,
+             ylab = expression(log[10] * "(Q)"),
+             ref = 0)
+  rot_labels(seq_along(meths), meths, CEX_XLAB)
+  tag(1)
 
-layout(1)
+  styled_box(dl$d, interaction(dl$kind, dl$method, drop = TRUE),
+             fills = rep(c(COL_PY, COL_R, COL_CROSS), length(meths)),
+             ylab = "median pairwise |difference|",
+             boxwex = 0.68,
+             vsep = seq(3.5, by = 3, length.out = length(meths) - 1))
+  rot_labels(seq(2, by = 3, length.out = length(meths)), meths, CEX_XLAB)
+  legend("topleft", c("Py-Py", "R-R", "R-Py"),
+         fill = c(COL_PY, COL_R, COL_CROSS), border = NA,
+         bty = "n", cex = 1.0)
+  tag(2)
+
+  layout(1)
+}
+
+pdf(file.path(OUT_DIR, paste0(OUT_NAME, ".pdf")),
+    width = FIG_W, height = FIG_H, useDingbats = FALSE)
+draw_figure()
+dev.off()
+
+tiff(file.path(OUT_DIR, paste0(OUT_NAME, ".tif")),
+     width = FIG_W, height = FIG_H, units = "in", res = FIG_DPI,
+     compression = "lzw", type = "cairo")
+draw_figure()
+dev.off()
+
+message("Figures written to ", normalizePath(OUT_DIR))
+
+draw_figure()
 
 message("\nData frames created:")
 message("  qtab          : per method x run x sample x celltype, d_py / d_r / d_cross / Q")
