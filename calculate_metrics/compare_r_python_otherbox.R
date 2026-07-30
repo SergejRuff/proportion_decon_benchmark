@@ -30,6 +30,26 @@ COL_BOUND <- "#0072B2"
 COL_GRID  <- "#E4E4E4"
 COL_EDGE  <- "#404040"
 
+
+
+panel_background <- function(xgrid = NULL, ygrid = NULL) {
+  if (!is.null(ygrid)) {
+    abline(
+      h = ygrid,
+      col = COL_GRID,
+      lwd = 1.1
+    )
+  }
+
+  if (!is.null(xgrid)) {
+    abline(
+      v = xgrid,
+      col = COL_GRID,
+      lwd = 1.1
+    )
+  }
+}
+
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 
 extract_matrix <- function(obj, path) {
@@ -353,59 +373,158 @@ CEX_TAG  <- 1.35
 paired_panel <- function(col, delta, xlab, show_y = TRUE) {
   s  <- split(level3_deltas[[col]], level3_deltas$method)
   m  <- vapply(s, mean, 0)
-  ci <- vapply(s, function(x)
-    stats::qt(0.975, length(x) - 1) * stats::sd(x) / sqrt(length(x)), 0)
+  ci <- vapply(
+    s,
+    function(x) {
+      stats::qt(0.975, length(x) - 1) *
+        stats::sd(x) / sqrt(length(x))
+    },
+    0
+  )
 
   yy <- seq_along(m)
   xr <- range(c(m - ci, m + ci, -delta, delta)) * 1.15
 
-  plot(m, yy, pch = 19, cex = 1.3, xlim = xr,
-       ylim = c(0.5, length(m) + 0.5),
-       yaxt = "n", xlab = xlab, ylab = "",
-       cex.axis = CEX_AX, cex.lab = CEX_LAB, col = COL_LINE)
+  plot(
+    m, yy,
+    type = "n",
+    xlim = xr,
+    ylim = c(0.5, length(m) + 0.5),
+    yaxt = "n",
+    xlab = xlab,
+    ylab = "",
+    cex.axis = CEX_AX,
+    cex.lab = CEX_LAB
+  )
+
+  panel_background(
+    xgrid = pretty(xr, 6),
+    ygrid = yy
+  )
+
+  points(
+    m, yy,
+    pch = 19,
+    cex = 1.3,
+    col = COL_LINE
+  )
+
   if (show_y) {
-    axis(2, at = yy, labels = names(m), las = 1, cex.axis = CEX_AX)
+    axis(
+      2,
+      at = yy,
+      labels = names(m),
+      las = 1,
+      cex.axis = CEX_AX
+    )
   }
+
   suppressWarnings(
-    arrows(m - ci, yy, m + ci, yy, angle = 90, code = 3,
-           length = 0.04, col = COL_LINE))
+    arrows(
+      m - ci, yy,
+      m + ci, yy,
+      angle = 90,
+      code = 3,
+      length = 0.04,
+      col = COL_LINE
+    )
+  )
+
   abline(v = 0, col = COL_LINE)
-  abline(v = c(-delta, delta), lty = 2, lwd = 1.8, col = COL_BOUND)
+
+  abline(
+    v = c(-delta, delta),
+    lty = 2,
+    lwd = 1.8,
+    col = COL_BOUND
+  )
+
+  box(col = COL_EDGE)
 }
 
-truth_panel <- function(metric, ylab) {
+ truth_panel <- function(metric, ylab) {
   values <- level3_metrics[[metric]]
-  groups <- interaction(level3_metrics$impl, level3_metrics$method, drop = TRUE)
-  fills  <- rep(c(COL_PY, COL_R), length(meths))
+
+  groups <- interaction(
+    level3_metrics$impl,
+    level3_metrics$method,
+    drop = TRUE
+  )
+
+  fills <- rep(c(COL_PY, COL_R), length(meths))
 
   bs <- boxplot(values ~ groups, plot = FALSE)
+
   ylim <- range(c(bs$stats, bs$out), na.rm = TRUE)
   ylim <- ylim + c(-1, 1) * 0.06 * diff(ylim)
+
   nb <- ncol(bs$stats)
 
-  plot(NA, xlim = c(0.4, nb + 0.6), ylim = ylim,
-       axes = FALSE, xlab = "", ylab = ylab, cex.lab = CEX_LAB)
+  plot(
+    NA,
+    xlim = c(0.4, nb + 0.6),
+    ylim = ylim,
+    axes = FALSE,
+    xlab = "",
+    ylab = ylab,
+    cex.lab = CEX_LAB
+  )
 
   at <- pretty(ylim, 6)
-  abline(h = at, col = COL_GRID, lwd = 1.1)
-  abline(v = seq(2.5, by = 2, length.out = length(meths) - 1),
-         col = COL_GRID, lwd = 1.4)
 
-  boxplot(values ~ groups, add = TRUE, axes = FALSE,
-          col = fills, border = "white", medcol = "white", medlwd = 2.6,
-          whiskcol = fills, whisklty = 1, whisklwd = 1.6,
-          staplecol = fills, staplelwd = 1.6, staplewex = 0.45,
-          outpch = 21, outbg = fills, outcol = "white", outcex = 0.7,
-          boxwex = 0.68)
+  panel_background(
+    xgrid = seq(
+      2.5,
+      by = 2,
+      length.out = length(meths) - 1
+    ),
+    ygrid = at
+  )
 
-  axis(2, at = at, las = 1, cex.axis = CEX_AX,
-       col = NA, col.ticks = COL_EDGE, tcl = -0.3)
+  boxplot(
+    values ~ groups,
+    add = TRUE,
+    axes = FALSE,
+    col = fills,
+    border = "white",
+    medcol = "white",
+    medlwd = 2.6,
+    whiskcol = fills,
+    whisklty = 1,
+    whisklwd = 1.6,
+    staplecol = fills,
+    staplelwd = 1.6,
+    staplewex = 0.45,
+    outpch = 21,
+    outbg = fills,
+    outcol = "white",
+    outcex = 0.7,
+    boxwex = 0.68
+  )
+
+  axis(
+    2,
+    at = at,
+    las = 1,
+    cex.axis = CEX_AX,
+    col = NA,
+    col.ticks = COL_EDGE,
+    tcl = -0.3
+  )
+
   box(col = COL_EDGE)
 
   usr <- par("usr")
-  text(x = seq(1.5, by = 2, length.out = length(meths)),
-       y = usr[3] - 0.045 * diff(usr[3:4]),
-       labels = meths, srt = 45, adj = 1, xpd = TRUE, cex = CEX_BOX)
+
+  text(
+    x = seq(1.5, by = 2, length.out = length(meths)),
+    y = usr[3] - 0.045 * diff(usr[3:4]),
+    labels = meths,
+    srt = 45,
+    adj = 1,
+    xpd = TRUE,
+    cex = CEX_BOX
+  )
 
   invisible(bs)
 }
@@ -443,14 +562,38 @@ draw_figure <- function() {
     on_left <- k %in% left_panels
 
     par(mar = c(4.4, if (on_left) 4.8 else 1.8, 3.6, 0.8))
-    plot(sd_k$py, sd_k$rr, pch = 16, cex = 0.2,
-         col = grDevices::adjustcolor(COL_POINT, 0.25),
-         xlim = gl, ylim = gl,
-         xlab = "Python prediction",
-         ylab = if (on_left) "R prediction" else "",
-         yaxt = if (on_left) "s" else "n",
-         cex.axis = CEX_AX, cex.lab = CEX_LAB)
-    abline(0, 1, col = COL_LINE, lwd = 1.8)
+    plot(
+  sd_k$py, sd_k$rr,
+  type = "n",
+  xlim = gl,
+  ylim = gl,
+  xlab = "Python prediction",
+  ylab = if (on_left) "R prediction" else "",
+  yaxt = if (on_left) "s" else "n",
+  cex.axis = CEX_AX,
+  cex.lab = CEX_LAB
+)
+
+panel_background(
+  xgrid = pretty(gl, 6),
+  ygrid = pretty(gl, 6)
+)
+
+points(
+  sd_k$py,
+  sd_k$rr,
+  pch = 16,
+  cex = 0.2,
+  col = grDevices::adjustcolor(COL_POINT, 0.25)
+)
+
+abline(
+  0, 1,
+  col = COL_LINE,
+  lwd = 1.8
+)
+
+box(col = COL_EDGE)
 
     mtext(LETTERS[k], side = 3, adj = 0, line = 1.7, font = 2, cex = CEX_TAG)
     mtext(as.character(meths[k]), side = 3, adj = 0, line = 1.7,
