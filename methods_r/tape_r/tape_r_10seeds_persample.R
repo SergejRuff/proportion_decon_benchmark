@@ -23,7 +23,7 @@ TEST_DIR   <- file.path(DATA_ROOT, "test")
 
 OUTPUT_ROOT <- file.path(
   PROJ,
-  "bulk_deconvolution/output/r_implementations/tape_10seeds"
+  "bulk_deconvolution/output/r_implementations/tape_10seeds_expr_prop"
 )
 
 RUN_MODE <- "per_sample"
@@ -31,6 +31,12 @@ RUN_MODE <- "per_sample"
 OUT_PRED <- file.path(
   OUTPUT_ROOT,
   "predictions"
+)
+
+OUT_SIGM <- file.path(
+  OUTPUT_ROOT,
+  "expression",
+  RUN_MODE
 )
 
 OUT_MODEL <- file.path(
@@ -53,6 +59,7 @@ OUT_LOG <- file.path(
 
 dir.create(OUTPUT_ROOT, recursive = TRUE, showWarnings = FALSE)
 dir.create(OUT_PRED, recursive = TRUE, showWarnings = FALSE)
+dir.create(OUT_SIGM, recursive = TRUE, showWarnings = FALSE)
 dir.create(OUT_MODEL, recursive = TRUE, showWarnings = FALSE)
 dir.create(OUT_INTERMEDIATE, recursive = TRUE, showWarnings = FALSE)
 dir.create(OUT_LOG, recursive = TRUE, showWarnings = FALSE)
@@ -69,9 +76,12 @@ MODES               <- RUN_MODE
 
 OVERWRITE <- FALSE
 
-SUMMARY_FILE <- file.path(OUT_LOG, "run_summary.tsv")
+ARRAY_TASK_ID <- Sys.getenv("SLURM_ARRAY_TASK_ID", unset = "")
+SHARD_SUFFIX <- if (nzchar(ARRAY_TASK_ID)) paste0("_task", ARRAY_TASK_ID) else ""
 
-TIMINGS_FILE <- file.path(OUT_LOG, "run_timings.tsv")
+SUMMARY_FILE <- file.path(OUT_LOG, paste0("run_summary", SHARD_SUFFIX, ".tsv"))
+
+TIMINGS_FILE <- file.path(OUT_LOG, paste0("run_timings", SHARD_SUFFIX, ".tsv"))
 
 timestamp <- function() {
   format(Sys.time(), "%Y-%m-%d %H:%M:%S")
@@ -89,6 +99,35 @@ extract_run_number <- function(path) {
   )
   suppressWarnings(as.integer(x))
 }
+
+write_signatures <- function(sigm, dataset_id, seed, mode, celltypes) {
+  target <- file.path(OUT_SIGM, paste0("seed_", seed), dataset_id)
+  dir.create(target, recursive = TRUE, showWarnings = FALSE)
+
+  written <- character(0)
+
+  for (nm in names(sigm)) {
+    safe <- gsub("[/ ]", "_", nm)
+    path <- file.path(
+      target,
+      paste0(dataset_id, "_", mode, "_expression_", safe, ".tsv")
+    )
+
+    write.table(
+      sigm[[nm]],
+      file = path,
+      sep = "\t",
+      quote = FALSE,
+      row.names = TRUE,
+      col.names = NA
+    )
+
+    written <- c(written, path)
+  }
+
+  written
+}
+
 
 write_prediction <- function(pred, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
@@ -394,7 +433,12 @@ predict_overall_proportions <- function(model, processed) {
 
   colnames(pred) <- processed$celltypes
   rownames(pred) <- processed$samplename
-  pred
+
+  sigm <- as.data.frame(result$sigm, check.names = FALSE)
+  colnames(sigm) <- processed$genename
+  rownames(sigm) <- processed$celltypes
+
+  list(pred = pred, sigm = list(overall = sigm))
 }
 
 predict_per_sample_proportions <- function(model, processed,
@@ -406,6 +450,14 @@ predict_per_sample_proportions <- function(model, processed,
     nrow = n_samples,
     ncol = length(processed$celltypes),
     dimnames = list(processed$samplename, processed$celltypes)
+  )
+
+  n_celltypes <- length(processed$celltypes)
+  n_genes <- length(processed$genename)
+
+  sigm_stack <- array(
+    NA_real_,
+    dim = c(n_samples, n_celltypes, n_genes)
   )
 
   chunk_size <- max(1L, as.integer(chunk_size))
@@ -428,6 +480,8 @@ predict_per_sample_proportions <- function(model, processed,
     )
 
     pred[s:e, ] <- result$pred
+    sigm_stack[s:e, , ] <- result$sigm
+
     utils::setTxtProgressBar(progress, e)
 
     rm(result)
@@ -435,7 +489,18 @@ predict_per_sample_proportions <- function(model, processed,
 
   }
 
-  as.data.frame(pred, check.names = FALSE)
+  sigm <- lapply(seq_len(n_celltypes), function(j) {
+    frame <- as.data.frame(sigm_stack[, j, ], check.names = FALSE)
+    colnames(frame) <- processed$genename
+    rownames(frame) <- processed$samplename
+    frame
+  })
+  names(sigm) <- processed$celltypes
+
+  list(
+    pred = as.data.frame(pred, check.names = FALSE),
+    sigm = sigm
+  )
 }
 
 save_tape_model <- function(model, processed, seed, path) {
@@ -484,8 +549,24 @@ if (length(test_files) == 0L) {
 run_numbers <- vapply(test_files, extract_run_number, integer(1))
 test_files <- test_files[order(run_numbers)]
 
+if (nzchar(ARRAY_TASK_ID)) {
+  task_index <- as.integer(ARRAY_TASK_ID)
+
+  if (is.na(task_index) || task_index < 0L || task_index >= length(test_files)) {
+    stop(
+      "Array index ", ARRAY_TASK_ID, " is out of range for ",
+      length(test_files), " test files."
+    )
+  }
+
+  test_files <- test_files[task_index + 1L]
+  message("Array task ", task_index, ": ", basename(test_files))
+} else {
+  message("No array index set, processing all test files sequentially")
+}
+
 message("Training file: ", TRAIN_PATH)
-message("Number of test files: ", length(test_files))
+message("Number of test files to process: ", length(test_files))
 message("Seeds: ", paste(SEEDS, collapse = ", "))
 message("Modes: ", paste(MODES, collapse = ", "))
 
@@ -705,12 +786,23 @@ for (test_path in test_files) {
         )
       } else {
         prediction_file <- requested_files[[mode]]
-        write_prediction(result, prediction_file)
+        write_prediction(result$pred, prediction_file)
+
+        sigm_files <- write_signatures(
+          sigm = result$sigm,
+          dataset_id = dataset_id,
+          seed = seed,
+          mode = mode,
+          celltypes = processed$celltypes
+        )
 
         status <- "complete"
         error_message <- ""
 
         message("Saved: ", prediction_file)
+        message("Saved cell-type expression: ", length(sigm_files),
+                " file(s) in ",
+                file.path(OUT_SIGM, paste0("seed_", seed), dataset_id))
       }
 
       update_summary(data.frame(
@@ -776,6 +868,7 @@ for (test_path in test_files) {
 
 message("\nFinished all datasets.")
 message("Predictions: ", OUT_PRED)
+message("Expression: ", OUT_SIGM)
 message("Models: ", OUT_MODEL)
 message("Intermediate files: ", OUT_INTERMEDIATE)
 message("Summary: ", SUMMARY_FILE)
