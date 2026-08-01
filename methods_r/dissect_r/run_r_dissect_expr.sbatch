@@ -62,7 +62,7 @@ echo "Container libnvrtc:"
 find "${CUDA_HOME}" -name "libnvrtc.so.12*" 2>/dev/null | head || true
 
 Rscript -e 'library(torch); cat("CUDA available:", cuda_is_available(), "\n"); x <- torch_tensor(c(1,2,3), device="cuda"); print(x)'
-Rscript run_dissect_expr_r_10seeds.R
+Rscript dissect_expr_r_seed.R
 CONTAINER_SCRIPT
 
 echo "Finished: $(date)"
