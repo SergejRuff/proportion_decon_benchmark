@@ -1,4 +1,5 @@
 import os
+import sys
 import copy
 import random
 import warnings
@@ -36,7 +37,7 @@ OUTPUT_ROOT = Path(
     "bulk_deconvolution/output"
 )
 
-RUN_NAME = "tape_adaptive_proportions_only"
+RUN_NAME = "tape_cov_results"
 
 OUT_RUN = OUTPUT_ROOT / RUN_NAME
 OUT_PRED = OUT_RUN / "predictions"
@@ -60,7 +61,10 @@ SEED = 1
 
 # "overall" = adaptive training on all samples in one test file together
 # "per_sample" = adaptive training separately for every test sample
-ADAPTATION_MODE = "overall"
+ADAPTATION_MODES = ["overall", "per_sample"]
+
+# Skip a (test file, mode) pair when its prediction already exists
+OVERWRITE = False
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 warnings.filterwarnings("ignore")
@@ -522,29 +526,52 @@ def run_one_test_file(train_adata, test_path):
     model_file = OUT_MODEL / f"{run_id}_model_state_dict.pt"
     torch.save(model.state_dict(), model_file)
 
-    pred = predict_adaptive_proportions_only(
-        model=model,
-        test_x=test_x,
-        celltypes=celltypes,
-        samplenames=samplenames,
-        mode=ADAPTATION_MODE
-    )
+    summaries = []
 
-    pred_file = OUT_PRED / f"{run_id}_adapted_proportions.tsv"
-    pred.to_csv(pred_file, sep="\t")
+    for mode in ADAPTATION_MODES:
+        pred_dir = OUT_PRED / mode
+        pred_dir.mkdir(parents=True, exist_ok=True)
+        pred_file = pred_dir / f"{run_id}_{mode}_adapted_proportions.tsv"
 
-    print("Saved adapted proportions:", pred_file)
+        if pred_file.exists() and not OVERWRITE:
+            print(f"Skipping {run_id} [{mode}], prediction exists")
+            summaries.append({
+                "test_file": str(test_path),
+                "prediction_file": str(pred_file),
+                "model_file": str(model_file),
+                "n_train_samples": train_x.shape[0],
+                "n_test_samples": test_x.shape[0],
+                "n_genes": train_x.shape[1],
+                "n_celltypes": train_y.shape[1],
+                "adaptation_mode": mode,
+                "status": "skipped",
+            })
+            continue
 
-    return {
-        "test_file": str(test_path),
-        "prediction_file": str(pred_file),
-        "model_file": str(model_file),
-        "n_train_samples": train_x.shape[0],
-        "n_test_samples": test_x.shape[0],
-        "n_genes": train_x.shape[1],
-        "n_celltypes": train_y.shape[1],
-        "adaptation_mode": ADAPTATION_MODE,
-    }
+        pred = predict_adaptive_proportions_only(
+            model=model,
+            test_x=test_x,
+            celltypes=celltypes,
+            samplenames=samplenames,
+            mode=mode
+        )
+
+        pred.to_csv(pred_file, sep="\t")
+        print("Saved adapted proportions:", pred_file)
+
+        summaries.append({
+            "test_file": str(test_path),
+            "prediction_file": str(pred_file),
+            "model_file": str(model_file),
+            "n_train_samples": train_x.shape[0],
+            "n_test_samples": test_x.shape[0],
+            "n_genes": train_x.shape[1],
+            "n_celltypes": train_y.shape[1],
+            "adaptation_mode": mode,
+            "status": "complete",
+        })
+
+    return summaries
 
 
 def main():
@@ -561,8 +588,30 @@ def main():
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
 
+    task_id = os.environ.get("SLURM_ARRAY_TASK_ID")
+
+    if task_id is None and len(sys.argv) > 1:
+        task_id = sys.argv[1]
+
+    if task_id is not None:
+        task_id = int(task_id)
+
+        if task_id < 0 or task_id >= len(test_files):
+            raise IndexError(
+                f"Array index {task_id} out of range for "
+                f"{len(test_files)} test files"
+            )
+
+        test_files = [test_files[task_id]]
+        shard = f"_task{task_id}"
+        print(f"Array task {task_id}: {test_files[0].name}")
+    else:
+        shard = ""
+        print("No array index set, processing all test files sequentially")
+
     print("Training file:", TRAIN_PATH)
-    print("Number of test files:", len(test_files))
+    print("Number of test files to process:", len(test_files))
+    print("Adaptation modes:", ADAPTATION_MODES)
 
     train_adata = anndata.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()
@@ -570,15 +619,14 @@ def main():
     summaries = []
 
     for test_path in test_files:
-        summary = run_one_test_file(train_adata, test_path)
-        summaries.append(summary)
+        summaries.extend(run_one_test_file(train_adata, test_path))
 
     summary_df = pd.DataFrame(summaries)
 
-    summary_file = OUT_LOG / "run_summary.tsv"
+    summary_file = OUT_LOG / f"run_summary{shard}.tsv"
     summary_df.to_csv(summary_file, sep="\t", index=False)
 
-    print("\nFinished all test files.")
+    print("\nFinished.")
     print("Predictions saved in:", OUT_PRED)
     print("Intermediate files saved in:", OUT_INTERMEDIATE)
     print("Models saved in:", OUT_MODEL)
