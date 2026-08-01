@@ -3,6 +3,7 @@
 import copy
 import os
 import random
+import sys
 import time
 import traceback
 import warnings
@@ -41,22 +42,30 @@ if RUN_MODE not in {"overall", "per_sample"}:
 
 OUTPUT_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
-    "bulk_deconvolution/output/tape_cov_10seeds"
+    "bulk_deconvolution/output/tape_cov_10seeds_expr_prop"
 )
 
 # Predictions are separated by RUN_MODE below.
 OUT_PRED = OUTPUT_ROOT / "predictions"
+
+# Cell-type specific expression (signature matrices), separated by RUN_MODE.
+OUT_SIGM = OUTPUT_ROOT / "expression"
 
 # These outputs are separated so the overall and per-sample jobs can run safely
 # at the same time without writing the same files.
 OUT_MODEL = OUTPUT_ROOT / "models" / RUN_MODE
 OUT_INTERMEDIATE = OUTPUT_ROOT / "intermediate" / RUN_MODE
 OUT_LOG = OUTPUT_ROOT / "logs" / RUN_MODE
-SUMMARY_FILE = OUT_LOG / "run_summary.tsv"
+# Array tasks each write their own summary so concurrent jobs never collide.
+_TASK_ID = os.environ.get("SLURM_ARRAY_TASK_ID")
+_SHARD = f"_task{_TASK_ID}" if _TASK_ID is not None else ""
+
+SUMMARY_FILE = OUT_LOG / f"run_summary{_SHARD}.tsv"
 
 for directory in [
     OUTPUT_ROOT,
     OUT_PRED,
+    OUT_SIGM,
     OUT_MODEL,
     OUT_INTERMEDIATE,
     OUT_LOG,
@@ -396,7 +405,7 @@ def train_model(train_x, train_y, batch_size=128, epochs=128):
     return model
 
 
-def adaptive_stage_proportions_only(model, data, step=300, max_iter=3):
+def adaptive_stage(model, data, step=300, max_iter=3):
     data = torch.from_numpy(data).float().to(DEVICE)
 
     model.eval()
@@ -458,24 +467,40 @@ def adaptive_stage_proportions_only(model, data, step=300, max_iter=3):
     model.state = "test"
 
     with torch.no_grad():
-        _, pred, _ = model(data)
+        _, pred, sigm = model(data)
 
-    return pred.detach().cpu().numpy()
+    return (
+        pred.detach().cpu().numpy(),
+        sigm.detach().cpu().numpy(),
+    )
 
 
-def predict_adaptive_proportions_only(
+def predict_adaptive(
     model,
     test_x,
+    genes,
     celltypes,
     samplenames,
     mode,
 ):
+    """Run adaptive refinement and return proportions and signature matrices.
+
+    Returns
+    -------
+    pred : DataFrame
+        Samples by cell types.
+    sigm : dict of DataFrame
+        In overall mode a single entry "overall" holding one cell types by
+        genes matrix. In per-sample mode one entry per cell type, each a
+        samples by genes matrix, matching the layout of the reference
+        implementation.
+    """
     if mode == "overall":
         print("Adaptive prediction: overall mode")
         adapted_model = copy.deepcopy(model).to(DEVICE)
 
         try:
-            pred = adaptive_stage_proportions_only(
+            pred, sigm_array = adaptive_stage(
                 adapted_model,
                 test_x,
                 step=300,
@@ -484,10 +509,22 @@ def predict_adaptive_proportions_only(
         finally:
             del adapted_model
 
+        sigm = {
+            "overall": pd.DataFrame(
+                sigm_array,
+                index=celltypes,
+                columns=genes,
+            )
+        }
+
     elif mode == "per_sample":
         print("Adaptive prediction: per-sample mode")
         pred = np.zeros(
             (test_x.shape[0], len(celltypes)),
+            dtype=np.float32,
+        )
+        sigm_stack = np.zeros(
+            (test_x.shape[0], len(celltypes), len(genes)),
             dtype=np.float32,
         )
 
@@ -496,26 +533,39 @@ def predict_adaptive_proportions_only(
             x_i = test_x[index, :].reshape(1, -1)
 
             try:
-                pred_i = adaptive_stage_proportions_only(
+                pred_i, sigm_i = adaptive_stage(
                     adapted_model,
                     x_i,
                     step=300,
                     max_iter=3,
                 )
                 pred[index, :] = pred_i[0, :]
+                sigm_stack[index, :, :] = sigm_i
             finally:
                 del adapted_model
 
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
+        sigm = {
+            celltype: pd.DataFrame(
+                sigm_stack[:, position, :],
+                index=samplenames,
+                columns=genes,
+            )
+            for position, celltype in enumerate(celltypes)
+        }
+
     else:
         raise ValueError("mode must be 'overall' or 'per_sample'")
 
-    return pd.DataFrame(
-        pred,
-        columns=celltypes,
-        index=samplenames,
+    return (
+        pd.DataFrame(
+            pred,
+            columns=celltypes,
+            index=samplenames,
+        ),
+        sigm,
     )
 
 
@@ -534,6 +584,26 @@ def prediction_path(run_id, seed):
 
 def model_path(run_id, seed):
     return OUT_MODEL / f"seed_{seed}" / f"{run_id}_model_state_dict.pt"
+
+
+def signature_dir(run_id, seed):
+    return OUT_SIGM / RUN_MODE / f"seed_{seed}" / run_id
+
+
+def write_signatures(sigm, run_id, seed):
+    """Write one TSV per key of the signature dictionary."""
+    target = signature_dir(run_id, seed)
+    target.mkdir(parents=True, exist_ok=True)
+
+    written = []
+
+    for name, frame in sigm.items():
+        safe = str(name).replace("/", "_").replace(" ", "_")
+        path = target / f"{run_id}_{RUN_MODE}_expression_{safe}.tsv"
+        atomic_dataframe_to_csv(frame, path, sep="\t", index=True)
+        written.append(path)
+
+    return written
 
 
 def prediction_is_complete(path, samplenames, celltypes):
@@ -891,9 +961,10 @@ def run_one_test_file(train_adata, test_path, summaries):
                 f"seed={seed} | mode={RUN_MODE}"
             )
 
-            pred = predict_adaptive_proportions_only(
+            pred, sigm = predict_adaptive(
                 model=model,
                 test_x=test_x,
+                genes=genes,
                 celltypes=celltypes,
                 samplenames=samplenames,
                 mode=RUN_MODE,
@@ -906,6 +977,14 @@ def run_one_test_file(train_adata, test_path, summaries):
                 index=True,
             )
             print("Saved adapted proportions:", pred_file)
+
+            written = write_signatures(sigm, run_id, seed)
+            print(
+                f"Saved cell-type expression: {len(written)} file(s) in "
+                f"{signature_dir(run_id, seed)}"
+            )
+
+            del sigm
 
             if not prediction_is_complete(
                 pred_file,
@@ -997,11 +1076,31 @@ def main():
     if not test_files:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
 
+    task_id = os.environ.get("SLURM_ARRAY_TASK_ID")
+
+    if task_id is None and len(sys.argv) > 1:
+        task_id = sys.argv[1]
+
+    if task_id is not None:
+        task_id = int(task_id)
+
+        if task_id < 0 or task_id >= len(test_files):
+            raise IndexError(
+                f"Array index {task_id} is out of range for "
+                f"{len(test_files)} test files"
+            )
+
+        test_files = [test_files[task_id]]
+        print(f"Array task {task_id}: {test_files[0].name}")
+    else:
+        print("No array index set, processing all test files sequentially")
+
     print("Training file:", TRAIN_PATH)
-    print("Number of test files:", len(test_files))
+    print("Number of test files to process:", len(test_files))
     print("Seeds:", SEEDS)
     print("Output root:", OUTPUT_ROOT)
     print("Prediction directory:", OUT_PRED / RUN_MODE)
+    print("Expression directory:", OUT_SIGM / RUN_MODE)
     print("Model directory:", OUT_MODEL)
     print("Intermediate directory:", OUT_INTERMEDIATE)
     print("Summary:", SUMMARY_FILE)
@@ -1023,6 +1122,7 @@ def main():
     print("\nFinished all test files and seeds.")
     print("Predictions saved in:", OUT_PRED / RUN_MODE)
     print("Intermediate files saved in:", OUT_INTERMEDIATE)
+    print("Expression saved in:", OUT_SIGM / RUN_MODE)
     print("Models saved in:", OUT_MODEL)
     print("Summary saved in:", summary_file)
 
