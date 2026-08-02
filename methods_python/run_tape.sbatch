@@ -33,7 +33,7 @@ echo "Container:  ${SIF}"
 echo "Output:     ${OUTPUT_ROOT}"
 echo "CUDA:       ${CUDA_VISIBLE_DEVICES:-not set}"
 
-module load cuda apptainer
+module load cuda/12.6.2 apptainer
 
 apptainer exec --nv \
     --bind "${PROJ}:${PROJ}" \
