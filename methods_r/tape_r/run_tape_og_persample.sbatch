@@ -12,7 +12,7 @@
 set -euo pipefail
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
-CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_r
+CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_r/tape_r
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 
 OUTPUT_ROOT=${PROJ}/bulk_deconvolution/output/tape_cov_10seeds_expr_prop
