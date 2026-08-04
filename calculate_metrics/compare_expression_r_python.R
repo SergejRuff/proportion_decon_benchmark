@@ -15,7 +15,6 @@ SOURCES <- list(
   tape_overall = list(
     label = "tape_overall",
     layout = "overall",
-    pattern = "_overall_expression_.*\\.tsv$",
     python = file.path(
       PROJ,
       "bulk_deconvolution/output/tape_cov_10seeds_expr_prop/expression/overall"
@@ -28,7 +27,6 @@ SOURCES <- list(
   tape_persample = list(
     label = "tape_persample",
     layout = "per_sample",
-    pattern = "_per_sample_expression_.*\\.tsv$",
     python = file.path(
       PROJ,
       "bulk_deconvolution/output/tape_cov_10seeds_expr_prop/expression/per_sample"
@@ -41,7 +39,6 @@ SOURCES <- list(
   dissect = list(
     label = "dissect",
     layout = "per_sample",
-    pattern = "_expression_(?!combined).*\\.tsv$",
     python = file.path(
       PROJ,
       "bulk_deconvolution/output/dissect_cov_10seeds_expr/expression"
@@ -58,23 +55,27 @@ SEEDS_VARIABILITY <- 0:2
 
 MAX_ROWS <- 300L
 MAX_GENES <- 4000L
-MAX_SCATTER <- 30000L
+MAX_SCATTER_PER_METHOD <- 40000L
 
-FIG_W <- 14
-FIG_H <- 12
+FIG_W <- 15
+FIG_H <- 11
 FIG_DPI <- 300
 
 COL_PY <- "#BBBBBB"
 COL_R <- "#E69F00"
 COL_CROSS <- "#0072B2"
+COL_CT <- "#f24d71"
+COL_POINT <- "#E69F00"
 COL_GRID <- "#E4E4E4"
 COL_EDGE <- "#404040"
 COL_REF <- "#000000"
+COL_SEP <- "#555555"
 
 CEX_AX <- 1.00
 CEX_LAB <- 1.15
-CEX_XLAB <- 1.00
+CEX_XLAB <- 0.95
 CEX_TAG <- 1.30
+CEX_ANN <- 1.00
 
 set.seed(1)
 
@@ -85,12 +86,11 @@ log_msg <- function(fmt, ...) {
 }
 
 celltype_from_file <- function(path) {
-  base <- basename(path)
-  base <- sub("\\.tsv$", "", base)
+  base <- sub("\\.tsv$", "", basename(path))
   sub(".*_expression_", "", base)
 }
 
-list_expression_files <- function(root, pattern) {
+list_expression_files <- function(root) {
   if (!dir.exists(root)) return(NULL)
 
   seed_dirs <- list.files(root, pattern = "^seed_", full.names = TRUE)
@@ -104,8 +104,7 @@ list_expression_files <- function(root, pattern) {
     if (length(ds_dirs) == 0L) return(NULL)
 
     do.call(rbind, lapply(ds_dirs, function(dd) {
-      files <- list.files(dd, full.names = TRUE)
-      files <- files[grepl("\\.tsv$", files)]
+      files <- list.files(dd, full.names = TRUE, pattern = "\\.tsv$")
       files <- files[!grepl("_expression_combined\\.tsv$", files)]
       files <- files[grepl("_expression_", basename(files))]
 
@@ -142,12 +141,7 @@ align_pair <- function(A, B) {
 
   if (length(rows) == 0L || length(cols) == 0L) return(NULL)
 
-  list(
-    A = A[rows, cols, drop = FALSE],
-    B = B[rows, cols, drop = FALSE],
-    rows = rows,
-    cols = cols
-  )
+  list(A = A[rows, cols, drop = FALSE], B = B[rows, cols, drop = FALSE])
 }
 
 subsample_pair <- function(pair, max_rows, max_genes) {
@@ -176,37 +170,16 @@ paired_metrics <- function(A, B, method, layout, dataset, seed, celltype) {
     numeric(1)
   )
 
-  gene_cor <- if (nrow(A) >= 3L) {
-    vapply(
-      seq_len(ncol(A)),
-      function(j) safe_cor(A[, j], B[, j]),
-      numeric(1)
-    )
-  } else {
-    numeric(0)
-  }
-
   mae <- rowMeans(abs(A - B))
   rmse <- sqrt(rowMeans((A - B)^2))
+  nmae <- mae / pmax(rowMeans(abs(B)), 1e-8)
 
-  row_label <- if (identical(layout, "overall")) "celltype" else "sample"
-
-  list(
-    rowwise = data.frame(
-      method = method, dataset = dataset, seed = seed, celltype = celltype,
-      row_id = rownames(A), row_type = row_label,
-      cor = row_cor, mae = mae, rmse = rmse,
-      row.names = NULL, stringsAsFactors = FALSE
-    ),
-    genewise = if (length(gene_cor)) {
-      data.frame(
-        method = method, dataset = dataset, seed = seed, celltype = celltype,
-        gene = colnames(A), cor = gene_cor,
-        row.names = NULL, stringsAsFactors = FALSE
-      )
-    } else {
-      NULL
-    }
+  data.frame(
+    method = method, dataset = dataset, seed = seed, celltype = celltype,
+    row_id = rownames(A),
+    row_type = if (identical(layout, "overall")) "celltype" else "sample",
+    cor = row_cor, mae = mae, rmse = rmse, nmae = nmae,
+    row.names = NULL, stringsAsFactors = FALSE
   )
 }
 
@@ -247,8 +220,8 @@ available <- list()
 for (key in names(SOURCES)) {
   src <- SOURCES[[key]]
 
-  py_index <- list_expression_files(src$python, src$pattern)
-  r_index <- list_expression_files(src$r, src$pattern)
+  py_index <- list_expression_files(src$python)
+  r_index <- list_expression_files(src$r)
 
   n_py <- if (is.null(py_index)) 0L else nrow(py_index)
   n_r <- if (is.null(r_index)) 0L else nrow(r_index)
@@ -270,21 +243,18 @@ for (key in names(SOURCES)) {
     next
   }
 
-  py_index <- py_index[match(shared, key_py), , drop = FALSE]
-  r_index <- r_index[match(shared, key_r), , drop = FALSE]
-
   available[[key]] <- list(
     label = src$label,
     layout = src$layout,
-    python = py_index,
-    r = r_index
+    python = py_index[match(shared, key_py), , drop = FALSE],
+    r = r_index[match(shared, key_r), , drop = FALSE]
   )
 
-  log_msg("  %d paired files across %d datasets, %d seeds, %d cell types",
+  log_msg("  %d paired files | %d datasets | %d seeds | %d cell types",
           length(shared),
-          length(unique(py_index$dataset)),
-          length(unique(py_index$seed)),
-          length(unique(py_index$celltype)))
+          length(unique(available[[key]]$python$dataset)),
+          length(unique(available[[key]]$python$seed)),
+          length(unique(available[[key]]$python$celltype)))
 }
 
 if (length(available) == 0L) {
@@ -294,7 +264,6 @@ if (length(available) == 0L) {
 log_msg("Methods available: %s", paste(names(available), collapse = ", "))
 
 rowwise_list <- list()
-genewise_list <- list()
 scatter_list <- list()
 
 for (key in names(available)) {
@@ -307,8 +276,13 @@ for (key in names(available)) {
   py_sel <- src$python[sel, , drop = FALSE]
   r_sel <- src$r[sel, , drop = FALSE]
 
-  log_msg("Paired metrics for %s (%d file pairs, seed(s) %s)",
+  log_msg("Paired metrics for %s (%d file pairs, seed %s)",
           src$label, nrow(py_sel), paste(seeds_here, collapse = ", "))
+
+  per_file_scatter <- max(
+    500L,
+    as.integer(MAX_SCATTER_PER_METHOD / max(1L, nrow(py_sel)))
+  )
 
   progress <- utils::txtProgressBar(min = 0, max = nrow(py_sel), style = 3)
 
@@ -327,20 +301,19 @@ for (key in names(available)) {
     sub <- subsample_pair(pair, MAX_ROWS, MAX_GENES)
     rm(pair)
 
-    res <- paired_metrics(
+    rowwise_list[[length(rowwise_list) + 1L]] <- paired_metrics(
       A = sub$A, B = sub$B,
       method = src$label, layout = src$layout,
       dataset = py_sel$dataset[i], seed = py_sel$seed[i],
       celltype = py_sel$celltype[i]
     )
 
-    rowwise_list[[length(rowwise_list) + 1L]] <- res$rowwise
-    if (!is.null(res$genewise)) {
-      genewise_list[[length(genewise_list) + 1L]] <- res$genewise
-    }
-
     n_cells <- length(sub$A)
-    take <- if (n_cells > 2000L) sample.int(n_cells, 2000L) else seq_len(n_cells)
+    take <- if (n_cells > per_file_scatter) {
+      sample.int(n_cells, per_file_scatter)
+    } else {
+      seq_len(n_cells)
+    }
 
     scatter_list[[length(scatter_list) + 1L]] <- data.frame(
       method = src$label,
@@ -349,7 +322,7 @@ for (key in names(available)) {
       row.names = NULL, stringsAsFactors = FALSE
     )
 
-    rm(sub, res)
+    rm(sub)
     utils::setTxtProgressBar(progress, i)
   }
 
@@ -358,16 +331,7 @@ for (key in names(available)) {
 }
 
 rowwise <- do.call(rbind, rowwise_list)
-genewise <- do.call(rbind, genewise_list)
 scatter <- do.call(rbind, scatter_list)
-
-if (nrow(scatter) > MAX_SCATTER) {
-  keep <- unlist(lapply(split(seq_len(nrow(scatter)), scatter$method), function(idx) {
-    n <- max(1L, floor(MAX_SCATTER / length(unique(scatter$method))))
-    if (length(idx) > n) sample(idx, n) else idx
-  }))
-  scatter <- scatter[sort(keep), , drop = FALSE]
-}
 
 log_msg("Variability analysis")
 
@@ -383,26 +347,24 @@ for (key in names(available)) {
     next
   }
 
-  combos <- unique(src$python[, c("dataset", "celltype")])
-  combos <- combos[combos$dataset == sort(unique(combos$dataset))[1], , drop = FALSE]
+  first_ds <- sort(unique(src$python$dataset))[1]
+  cts <- sort(unique(src$python$celltype[src$python$dataset == first_ds]))
 
-  log_msg("  %s: %d cell types, seeds %s",
-          src$label, nrow(combos), paste(seeds_here, collapse = ", "))
+  log_msg("  %s: %s, %d cell types, seeds %s",
+          src$label, first_ds, length(cts), paste(seeds_here, collapse = ", "))
 
-  for (j in seq_len(nrow(combos))) {
-    ds <- combos$dataset[j]
-    ct <- combos$celltype[j]
-
+  for (ct in cts) {
     py_paths <- vapply(seeds_here, function(s) {
       hit <- src$python$path[
-        src$python$seed == s & src$python$dataset == ds & src$python$celltype == ct
+        src$python$seed == s & src$python$dataset == first_ds &
+          src$python$celltype == ct
       ]
       if (length(hit) == 0L) NA_character_ else hit[1]
     }, character(1))
 
     r_paths <- vapply(seeds_here, function(s) {
       hit <- src$r$path[
-        src$r$seed == s & src$r$dataset == ds & src$r$celltype == ct
+        src$r$seed == s & src$r$dataset == first_ds & src$r$celltype == ct
       ]
       if (length(hit) == 0L) NA_character_ else hit[1]
     }, character(1))
@@ -413,15 +375,13 @@ for (key in names(available)) {
     RR <- NULL
     ref_rows <- NULL
     ref_cols <- NULL
-
     ok <- TRUE
 
     for (s in seq_along(seeds_here)) {
-      Pm <- read_expression(py_paths[s])
-      Rm <- read_expression(r_paths[s])
-
-      pair <- align_pair(Pm, Rm)
-      rm(Pm, Rm)
+      pair <- align_pair(
+        read_expression(py_paths[s]),
+        read_expression(r_paths[s])
+      )
 
       if (is.null(pair)) { ok <- FALSE; break }
 
@@ -432,11 +392,13 @@ for (key in names(available)) {
         if (length(cols) > MAX_GENES) cols <- sort(sample(cols, MAX_GENES))
         ref_rows <- rownames(pair$A)[rows]
         ref_cols <- colnames(pair$A)[cols]
-        PY <- matrix(NA_real_, length(ref_rows) * length(ref_cols), length(seeds_here))
-        RR <- matrix(NA_real_, length(ref_rows) * length(ref_cols), length(seeds_here))
+        n_cells <- length(ref_rows) * length(ref_cols)
+        PY <- matrix(NA_real_, n_cells, length(seeds_here))
+        RR <- matrix(NA_real_, n_cells, length(seeds_here))
       }
 
-      if (!all(ref_rows %in% rownames(pair$A)) || !all(ref_cols %in% colnames(pair$A))) {
+      if (!all(ref_rows %in% rownames(pair$A)) ||
+          !all(ref_cols %in% colnames(pair$A))) {
         ok <- FALSE
         break
       }
@@ -454,7 +416,7 @@ for (key in names(available)) {
     d_cross <- cross_pairs(RR, PY)
 
     var_list[[length(var_list) + 1L]] <- data.frame(
-      method = src$label, dataset = ds, celltype = ct,
+      method = src$label, dataset = first_ds, celltype = ct,
       d_py = d_py, d_r = d_r, d_cross = d_cross,
       q = d_cross / (d_py + 1e-8),
       row.names = NULL, stringsAsFactors = FALSE
@@ -483,27 +445,26 @@ summarise_by <- function(d, value, group_cols) {
     out$median <- stats::median(x)
     out$q25 <- stats::quantile(x, 0.25, names = FALSE)
     out$q75 <- stats::quantile(x, 0.75, names = FALSE)
-    out$min <- min(x)
     out
   }))
 }
 
-summary_rowwise_method <- summarise_by(rowwise, "cor", "method")
-summary_rowwise_ct <- summarise_by(rowwise, "cor", c("method", "celltype"))
-summary_mae_method <- summarise_by(rowwise, "mae", "method")
-summary_mae_ct <- summarise_by(rowwise, "mae", c("method", "celltype"))
+method_stats <- do.call(rbind, lapply(split(rowwise, rowwise$method), function(d) {
+  data.frame(
+    method = d$method[1],
+    n_rows = nrow(d),
+    cor_mean = mean(d$cor, na.rm = TRUE),
+    cor_median = stats::median(d$cor, na.rm = TRUE),
+    nmae_mean = mean(d$nmae, na.rm = TRUE),
+    nmae_median = stats::median(d$nmae, na.rm = TRUE),
+    mae_median = stats::median(d$mae, na.rm = TRUE),
+    rmse_median = stats::median(d$rmse, na.rm = TRUE),
+    row.names = NULL, stringsAsFactors = FALSE
+  )
+}))
 
-summary_genewise_method <- if (!is.null(genewise)) {
-  summarise_by(genewise, "cor", "method")
-} else {
-  NULL
-}
-
-summary_genewise_ct <- if (!is.null(genewise)) {
-  summarise_by(genewise, "cor", c("method", "celltype"))
-} else {
-  NULL
-}
+summary_cor_ct <- summarise_by(rowwise, "cor", c("method", "celltype"))
+summary_nmae_ct <- summarise_by(rowwise, "nmae", c("method", "celltype"))
 
 summary_variability <- if (!is.null(variability)) {
   do.call(rbind, lapply(split(variability, variability$method), function(d) {
@@ -522,19 +483,13 @@ summary_variability <- if (!is.null(variability)) {
   NULL
 }
 
-cat("\n", strrep("=", 78), "\nROW-WISE CORRELATION (across genes)\n",
+cat("\n", strrep("=", 78), "\nAGREEMENT BETWEEN IMPLEMENTATIONS\n",
     strrep("=", 78), "\n", sep = "")
-print(summary_rowwise_method, row.names = FALSE, digits = 4)
+print(method_stats, row.names = FALSE, digits = 4)
 
-if (!is.null(summary_genewise_method)) {
-  cat("\n", strrep("=", 78), "\nGENE-WISE CORRELATION (across rows)\n",
-      strrep("=", 78), "\n", sep = "")
-  print(summary_genewise_method, row.names = FALSE, digits = 4)
-}
-
-cat("\n", strrep("=", 78), "\nMEAN ABSOLUTE ERROR\n",
+cat("\n", strrep("=", 78), "\nCORRELATION BY CELL TYPE\n",
     strrep("=", 78), "\n", sep = "")
-print(summary_mae_method, row.names = FALSE, digits = 4)
+print(summary_cor_ct, row.names = FALSE, digits = 4)
 
 if (!is.null(summary_variability)) {
   cat("\n", strrep("=", 78), "\nSEED VARIABILITY\n",
@@ -544,27 +499,15 @@ if (!is.null(summary_variability)) {
 
 write.csv(rowwise, file.path(OUT_DIR, paste0(OUT_NAME, "_rowwise.csv")),
           row.names = FALSE)
-write.csv(summary_rowwise_method,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_rowwise_summary.csv")),
+write.csv(method_stats,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_method_summary.csv")),
           row.names = FALSE)
-write.csv(summary_rowwise_ct,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_rowwise_by_celltype.csv")),
+write.csv(summary_cor_ct,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_cor_by_celltype.csv")),
           row.names = FALSE)
-write.csv(summary_mae_method,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_mae_summary.csv")),
+write.csv(summary_nmae_ct,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_nmae_by_celltype.csv")),
           row.names = FALSE)
-write.csv(summary_mae_ct,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_mae_by_celltype.csv")),
-          row.names = FALSE)
-
-if (!is.null(summary_genewise_method)) {
-  write.csv(summary_genewise_method,
-            file.path(OUT_DIR, paste0(OUT_NAME, "_genewise_summary.csv")),
-            row.names = FALSE)
-  write.csv(summary_genewise_ct,
-            file.path(OUT_DIR, paste0(OUT_NAME, "_genewise_by_celltype.csv")),
-            row.names = FALSE)
-}
 
 if (!is.null(variability)) {
   write.csv(summary_variability,
@@ -574,11 +517,16 @@ if (!is.null(variability)) {
 
 log_msg("CSV files written to %s", normalizePath(OUT_DIR))
 
-meths <- unique(rowwise$method)
+meths <- names(available)
+meths <- meths[meths %in% unique(rowwise$method)]
+
 rowwise$method <- factor(rowwise$method, levels = meths)
 scatter$method <- factor(scatter$method, levels = meths)
-if (!is.null(genewise)) genewise$method <- factor(genewise$method, levels = meths)
-if (!is.null(variability)) variability$method <- factor(variability$method, levels = meths)
+if (!is.null(variability)) {
+  variability$method <- factor(variability$method, levels = meths)
+}
+
+has_variability <- !is.null(variability) && nrow(variability) > 0L
 
 tag <- function(i) {
   mtext(LETTERS[i], side = 3, adj = 0, line = 0.6, font = 2, cex = CEX_TAG)
@@ -591,14 +539,15 @@ rot_labels <- function(at, labels, cex) {
 }
 
 styled_box <- function(values, groups, fills, ylab, ref = NULL,
-                       boxwex = 0.62, vsep = NULL, labels = NULL) {
+                       boxwex = 0.62, vsep = NULL, labels = NULL,
+                       label_at = NULL) {
   keep <- is.finite(values)
   values <- values[keep]
   groups <- droplevels(as.factor(groups[keep]))
 
   bs <- boxplot(values ~ groups, plot = FALSE)
   ylim <- range(bs$stats, na.rm = TRUE)
-  if (!all(is.finite(ylim)) || diff(ylim) == 0) ylim <- ylim + c(-1, 1) * 0.01
+  if (!all(is.finite(ylim)) || diff(ylim) == 0) ylim <- ylim + c(-0.01, 0.01)
   ylim <- ylim + c(-1, 1) * 0.06 * diff(ylim)
   nb <- ncol(bs$stats)
 
@@ -608,8 +557,6 @@ styled_box <- function(values, groups, fills, ylab, ref = NULL,
   at <- pretty(ylim, 6)
   abline(h = at, col = COL_GRID, lwd = 1.1)
 
-  if (!is.null(vsep)) abline(v = vsep, col = COL_GRID, lwd = 1.4)
-
   boxplot(values ~ groups, add = TRUE, axes = FALSE,
           col = fills, border = "white", medcol = "white", medlwd = 2.4,
           whiskcol = fills, whisklty = 1, whisklwd = 1.5,
@@ -618,95 +565,123 @@ styled_box <- function(values, groups, fills, ylab, ref = NULL,
 
   if (!is.null(ref)) abline(h = ref, col = COL_REF, lwd = 2, lty = 2)
 
+  if (!is.null(vsep)) {
+    abline(v = vsep, col = COL_SEP, lwd = 1.8, lty = 2)
+  }
+
   axis(2, at = at, las = 1, cex.axis = CEX_AX,
        col = NA, col.ticks = COL_EDGE, tcl = -0.3)
   box(col = COL_EDGE)
 
-  rot_labels(seq_len(nb), if (is.null(labels)) bs$names else labels, CEX_XLAB)
+  rot_labels(
+    if (is.null(label_at)) seq_len(nb) else label_at,
+    if (is.null(labels)) bs$names else labels,
+    CEX_XLAB
+  )
+
   invisible(bs)
 }
 
-has_genewise <- !is.null(genewise) && nrow(genewise) > 0L
-has_variability <- !is.null(variability) && nrow(variability) > 0L
+ct_levels <- sort(unique(rowwise$celltype))
+rowwise$ct_group <- factor(
+  paste(rowwise$method, rowwise$celltype, sep = "|"),
+  levels = unlist(lapply(meths, function(m) paste(m, ct_levels, sep = "|")))
+)
+rowwise$ct_group <- droplevels(rowwise$ct_group)
+
+ct_labels <- sub(".*\\|", "", levels(rowwise$ct_group))
+ct_method <- sub("\\|.*", "", levels(rowwise$ct_group))
+ct_counts <- as.integer(table(factor(ct_method, levels = meths)))
+ct_counts <- ct_counts[ct_counts > 0]
+ct_sep <- if (length(ct_counts) > 1L) {
+  utils::head(cumsum(ct_counts), -1) + 0.5
+} else {
+  NULL
+}
+ct_mid <- cumsum(ct_counts) - ct_counts / 2 + 0.5
 
 draw_figure <- function() {
-  n_panels <- 4L + as.integer(has_genewise) + 2L * as.integer(has_variability)
-  n_col <- 3L
-  n_row <- ceiling(n_panels / n_col)
+  layout_matrix <- if (has_variability) {
+    rbind(
+      c(1, 1, 2, 2, 3, 3),
+      c(0, 4, 4, 5, 5, 0)
+    )
+  } else {
+    rbind(
+      c(1, 1, 2, 2, 3, 3),
+      c(0, 0, 4, 4, 0, 0)
+    )
+  }
 
-  layout(matrix(seq_len(n_row * n_col), nrow = n_row, byrow = TRUE))
+  layout(layout_matrix, heights = c(1, 1.3))
 
-  par(mgp = c(2.8, 0.8, 0), mar = c(8.5, 4.8, 2.8, 0.8))
+  par(mgp = c(2.7, 0.8, 0))
 
   panel <- 1L
 
-  styled_box(rowwise$cor, rowwise$method,
-             fills = COL_CROSS,
-             ylab = "correlation across genes",
-             ref = 1)
-  tag(panel); panel <- panel + 1L
+  for (m in meths) {
+    d <- scatter[scatter$method == m, ]
+    st <- method_stats[method_stats$method == m, ]
 
-  if (has_genewise) {
-    styled_box(genewise$cor, genewise$method,
-               fills = COL_CROSS,
-               ylab = "correlation across rows",
-               ref = 1)
-    tag(panel); panel <- panel + 1L
+    lim <- range(c(d$py, d$r), finite = TRUE)
+
+    par(mar = c(4.6, 4.8, 3.0, 0.8))
+    plot(d$py, d$r, pch = 16, cex = 0.25,
+         col = grDevices::adjustcolor(COL_POINT, 0.22),
+         xlim = lim, ylim = lim, xlab = "Python estimate",
+         ylab = "R estimate", cex.axis = CEX_AX, cex.lab = CEX_LAB)
+    abline(0, 1, col = COL_REF, lwd = 1.8)
+
+    usr <- par("usr")
+    text(usr[1] + 0.04 * diff(usr[1:2]), usr[4] - 0.05 * diff(usr[3:4]),
+         paste0(m, "\nr = ", sprintf("%.4f", st$cor_mean),
+                "\nNMAE = ", sprintf("%.4f", st$nmae_mean)),
+         adj = c(0, 1), font = 2, cex = CEX_ANN)
+
+    tag(panel)
+    panel <- panel + 1L
   }
 
-  styled_box(rowwise$mae, rowwise$method,
-             fills = COL_CROSS,
-             ylab = "MAE (R vs Python)")
-  tag(panel); panel <- panel + 1L
+  par(mar = c(10.5, 5.0, 3.0, 0.8))
 
-  ct_groups <- interaction(rowwise$method, rowwise$celltype, drop = TRUE)
-  n_ct <- length(unique(rowwise$celltype))
-  styled_box(rowwise$cor, ct_groups,
-             fills = COL_CROSS,
+  styled_box(rowwise$cor, rowwise$ct_group,
+             fills = COL_CT,
              ylab = "correlation across genes",
-             boxwex = 0.7)
-  tag(panel); panel <- panel + 1L
+             boxwex = 0.68,
+             vsep = ct_sep,
+             labels = ct_labels)
 
-  par(mar = c(4.6, 4.8, 2.8, 0.8))
+  usr <- par("usr")
+  text(x = ct_mid, y = usr[4] + 0.02 * diff(usr[3:4]),
+       labels = meths[seq_along(ct_mid)], font = 2, cex = 0.95, xpd = TRUE)
 
-  lim <- range(c(scatter$py, scatter$r), finite = TRUE)
-  plot(scatter$py, scatter$r, pch = 16, cex = 0.2,
-       col = grDevices::adjustcolor(COL_R, 0.2),
-       xlim = lim, ylim = lim,
-       xlab = "Python estimate", ylab = "R estimate",
-       cex.axis = CEX_AX, cex.lab = CEX_LAB)
-  abline(0, 1, col = COL_REF, lwd = 1.6)
-  legend("topleft", bty = "n", cex = 0.85,
-         legend = sprintf("r = %.4f",
-                          stats::cor(scatter$py, scatter$r, use = "complete.obs")))
-  tag(panel); panel <- panel + 1L
+  tag(panel)
+  panel <- panel + 1L
 
   if (has_variability) {
-    par(mar = c(8.5, 4.8, 2.8, 0.8))
-
     dl <- rbind(
       data.frame(method = variability$method, kind = "Py-Py", d = variability$d_py),
       data.frame(method = variability$method, kind = "R-R", d = variability$d_r),
       data.frame(method = variability$method, kind = "R-Py", d = variability$d_cross)
     )
     dl$kind <- factor(dl$kind, levels = c("Py-Py", "R-R", "R-Py"))
+    dl$method <- droplevels(dl$method)
 
-    nm <- length(levels(droplevels(variability$method)))
+    nm <- nlevels(dl$method)
 
     styled_box(dl$d, interaction(dl$kind, dl$method, drop = TRUE),
                fills = rep(c(COL_PY, COL_R, COL_CROSS), nm),
                ylab = "median pairwise |difference|",
                boxwex = 0.68,
-               vsep = if (nm > 1) seq(3.5, by = 3, length.out = nm - 1) else NULL)
-    legend("topleft", c("Py-Py", "R-R", "R-Py"),
-           fill = c(COL_PY, COL_R, COL_CROSS), border = NA, bty = "n", cex = 0.85)
-    tag(panel); panel <- panel + 1L
+               vsep = if (nm > 1) seq(3.5, by = 3, length.out = nm - 1) else NULL,
+               labels = levels(dl$method),
+               label_at = seq(2, by = 3, length.out = nm))
 
-    styled_box(log10(pmax(variability$q, 1e-3)), variability$method,
-               fills = COL_CROSS,
-               ylab = expression(log[10] * "(Q)"),
-               ref = 0)
-    tag(panel); panel <- panel + 1L
+    legend("topleft", c("Py-Py", "R-R", "R-Py"),
+           fill = c(COL_PY, COL_R, COL_CROSS), border = NA,
+           bty = "n", cex = 0.9)
+
+    tag(panel)
   }
 
   layout(1)
