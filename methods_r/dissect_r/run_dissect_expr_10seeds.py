@@ -8,6 +8,7 @@ the comparison isolates the expression model.
 """
 
 import copy
+import gc
 import os
 import random
 import shutil
@@ -408,6 +409,23 @@ def main():
             f"Test bulk: {test_adata.n_obs} samples x {test_adata.n_vars} genes"
         )
 
+        # The reference and the test matrix are identical across seeds, so they
+        # are serialised once per dataset. Writing them inside the seed loop
+        # repeated a multi-gigabyte allocation ten times over.
+        shared = OUT_WORK / f"{dataset_id}_shared"
+        shared.mkdir(parents=True, exist_ok=True)
+
+        reference_path = shared / "reference.h5ad"
+        test_path = shared / "test.h5ad"
+
+        if not reference_path.exists():
+            log("Writing shared reference h5ad")
+            reference.write(reference_path)
+
+        if not test_path.exists():
+            log("Writing shared test h5ad")
+            test_adata.write(test_path)
+
         for seed in SEEDS:
             target = output_dir(dataset_id, seed)
 
@@ -447,12 +465,6 @@ def main():
 
             try:
                 set_all_seeds(seed)
-
-                reference_path = work / "reference.h5ad"
-                test_path = work / "test.h5ad"
-
-                reference.write(reference_path)
-                test_adata.write(test_path)
 
                 # dissect_expr reads the real-data fractions from this file.
                 # Supplying ground truth here replaces the predicted
@@ -531,6 +543,11 @@ def main():
 
                 if work.exists():
                     shutil.rmtree(work, ignore_errors=True)
+
+        shutil.rmtree(shared, ignore_errors=True)
+
+        del test_adata, fractions
+        gc.collect()
 
     log("Finished.")
     log(f"Expression: {OUT_EXPR}")
