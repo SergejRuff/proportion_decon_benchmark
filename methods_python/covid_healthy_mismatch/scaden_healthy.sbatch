@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python
+CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python/covid_healthy_mismatch
 SIF=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/code/container/deconv-gpu.sif
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 LOGDIR=${CODE}/slurm_logs

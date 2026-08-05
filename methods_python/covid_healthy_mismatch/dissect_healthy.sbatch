@@ -11,7 +11,7 @@
 
 set -uo pipefail
 
-CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python
+CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python/covid_healthy_mismatch
 VENV=/mnt/vast-nhr/home/sergej.ruff01/u25889/envs/dissect
 LOGDIR="${CODE}/slurm_logs"
 

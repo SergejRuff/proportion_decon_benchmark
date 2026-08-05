@@ -13,7 +13,7 @@
 set -euo pipefail
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
-CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python
+CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/covid_healthy_mismatch
 SCRIPT=${CODE}/rna_sieve_healthy.py
 LOGDIR=${CODE}/slurm_logs
 
