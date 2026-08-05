@@ -1,0 +1,42 @@
+MEAD CI export - NA report
+generated: 2026-08-05 21:45:45
+source: G:/tiergenomik/AG_bioinf/research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/output_results_exports/covid/mead_predictions
+NA values in ci_l / ci_r were replaced with the corresponding p_hat estimate.
+n_cells = n_samples * n_celltypes
+
+dataset	ci_level	n_samples	n_celltypes	n_cells	na_ci_l	na_ci_r	na_p_hat	pct_na_ci_l	pct_na_ci_r
+covid_1	95	1000	10	10000	295	295	0	2.95	2.95
+covid_1	90	1000	10	10000	295	295	0	2.95	2.95
+covid_1	80	1000	10	10000	295	295	0	2.95	2.95
+covid_2	95	1000	10	10000	279	279	0	2.79	2.79
+covid_2	90	1000	10	10000	279	279	0	2.79	2.79
+covid_2	80	1000	10	10000	279	279	0	2.79	2.79
+covid_3	95	1000	10	10000	363	363	0	3.63	3.63
+covid_3	90	1000	10	10000	363	363	0	3.63	3.63
+covid_3	80	1000	10	10000	363	363	0	3.63	3.63
+covid_4	95	1000	10	10000	253	253	0	2.53	2.53
+covid_4	90	1000	10	10000	253	253	0	2.53	2.53
+covid_4	80	1000	10	10000	253	253	0	2.53	2.53
+covid_5	95	1000	10	10000	355	355	0	3.55	3.55
+covid_5	90	1000	10	10000	355	355	0	3.55	3.55
+covid_5	80	1000	10	10000	355	355	0	3.55	3.55
+covid_6	95	1000	10	10000	369	369	0	3.69	3.69
+covid_6	90	1000	10	10000	369	369	0	3.69	3.69
+covid_6	80	1000	10	10000	369	369	0	3.69	3.69
+covid_7	95	1000	10	10000	331	331	0	3.31	3.31
+covid_7	90	1000	10	10000	331	331	0	3.31	3.31
+covid_7	80	1000	10	10000	331	331	0	3.31	3.31
+covid_8	95	1000	10	10000	275	275	0	2.75	2.75
+covid_8	90	1000	10	10000	275	275	0	2.75	2.75
+covid_8	80	1000	10	10000	275	275	0	2.75	2.75
+covid_9	95	1000	10	10000	285	285	0	2.85	2.85
+covid_9	90	1000	10	10000	285	285	0	2.85	2.85
+covid_9	80	1000	10	10000	285	285	0	2.85	2.85
+covid_10	95	1000	10	10000	324	324	0	3.24	3.24
+covid_10	90	1000	10	10000	324	324	0	3.24	3.24
+covid_10	80	1000	10	10000	324	324	0	3.24	3.24
+
+TOTAL NA ci_l: 9387
+TOTAL NA ci_r: 9387
+TOTAL NA p_hat: 0
+datasets with any NA: covid_1, covid_2, covid_3, covid_4, covid_5, covid_6, covid_7, covid_8, covid_9, covid_10
