@@ -9,7 +9,7 @@ if (.Platform$OS.type == "unix") {
 library(BayesPrism)
 library(SingleCellExperiment)
 library(Seurat)
-source(paste0(os_prefix, 'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods/helper_functions.R'))
+source(paste0(os_prefix, 'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/helper_functions.R'))
 
 date <- format(Sys.time(), "%d%b%Y")
 
