@@ -1,3 +1,5 @@
+import os
+import sys
 import warnings
 from pathlib import Path
 
@@ -29,13 +31,6 @@ def _minimize_phi_row_grad_fixed(
     parallelized=False,
     shared_array_id=None,
 ):
-    """
-    RNA-Sieve passes phi_past as shape (1, K) to scipy.optimize.minimize().
-    Newer SciPy requires x0 to be strictly 1D.
-
-    This patched version passes phi_past.ravel() as x0 and reshapes inside
-    the likelihood function, preserving RNA-Sieve's original logic.
-    """
     phi_past = np.asarray(phi_past, dtype=np.float64).reshape(1, -1)
 
     bnds = tuple((0, None) for _ in range(phi_past.shape[1]))
@@ -70,7 +65,6 @@ def _minimize_phi_row_grad_fixed(
     return phi_row_clipped
 
 
-# Apply patch at runtime
 rna_algo._minimize_phi_row_grad = _minimize_phi_row_grad_fixed
 
 
@@ -105,11 +99,7 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_CI, OUT_INTERMEDIATE, OUT_LOG):
 # =============================================================================
 
 CELLTYPE_UNS_KEY = "cell_types"
-
-# RNA-Sieve CI settings requested
 CI_SIG_LEVELS = [0.95, 0.90, 0.80]
-
-# Keep all pseudo-reference components
 MIN_COMPONENT_SUM = 0.0
 
 
@@ -124,9 +114,6 @@ def _densify(x):
 
 
 def adata_to_df(adata):
-    """
-    Convert AnnData X to samples x genes DataFrame.
-    """
     x = _densify(adata.X).astype(np.float32)
 
     return pd.DataFrame(
@@ -137,12 +124,6 @@ def adata_to_df(adata):
 
 
 def get_celltypes(train_adata):
-    """
-    Get cell-type columns from train_bulk.h5ad.
-
-    If train_adata.uns['cell_types'] exists, use that.
-    Otherwise use numeric columns in train_adata.obs.
-    """
     uns_ct = train_adata.uns.get(CELLTYPE_UNS_KEY, None)
 
     if uns_ct is not None and len(list(uns_ct)) > 0:
@@ -160,10 +141,6 @@ def get_celltypes(train_adata):
 
 
 def intersect_genes(train_adata, test_adata):
-    """
-    Subset training and test AnnData to common genes.
-    Preserves training gene order.
-    """
     test_genes = set(map(str, test_adata.var_names))
 
     common_genes = [
@@ -181,20 +158,6 @@ def intersect_genes(train_adata, test_adata):
 
 
 def build_counts_by_celltype_from_training_pseudobulk(train_sub, celltypes):
-    """
-    Build RNA-Sieve reference dictionary.
-
-    RNA-Sieve expects:
-        counts_by_celltype[celltype] = genes x reference_observations matrix
-
-    Since your reference is pseudobulk + known proportions, this creates a
-    weighted pseudo-reference:
-
-        pseudo_counts_ct[sample, gene] =
-            train_counts[sample, gene] * prop[sample, ct]
-
-    Then it transposes to genes x samples.
-    """
     train_x = adata_to_df(train_sub)
 
     props = train_sub.obs.loc[:, celltypes].copy()
@@ -226,10 +189,6 @@ def build_counts_by_celltype_from_training_pseudobulk(train_sub, celltypes):
 
 
 def make_bulk_psi(test_sub):
-    """
-    RNA-Sieve expects:
-        psis = genes x bulk_samples
-    """
     test_x = adata_to_df(test_sub)
 
     psis = test_x.values.T.astype(np.float32)
@@ -239,9 +198,6 @@ def make_bulk_psi(test_sub):
 
 
 def prediction_to_df(pred, sample_names, celltypes):
-    """
-    Convert RNA-Sieve prediction output to samples x celltypes DataFrame.
-    """
     if isinstance(pred, pd.DataFrame):
         pred_df = pred.copy()
         pred_df.index = sample_names
@@ -262,12 +218,6 @@ def prediction_to_df(pred, sample_names, celltypes):
 
 
 def save_confidence_intervals(model, sample_names, celltypes, sig, out_file):
-    """
-    Save RNA-Sieve marginal confidence intervals in long format.
-
-    Output:
-        sample, celltype, lower, upper, sig
-    """
     intervals = model.compute_marginal_confidence_intervals(sig=sig)
 
     rows = []
@@ -298,36 +248,27 @@ def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
 
-    print("\n" + "=" * 80)
-    print("Processing:", test_path)
-    print("=" * 80)
+    print("\n" + "=" * 80, flush=True)
+    print("Processing:", test_path, flush=True)
+    print("=" * 80, flush=True)
 
     test_adata = sc.read_h5ad(test_path)
     test_adata.var_names_make_unique()
 
-    # -------------------------------------------------------------------------
-    # Gene intersection
-    # -------------------------------------------------------------------------
     train_sub, test_sub, common_genes = intersect_genes(
         train_adata,
         test_adata,
     )
 
-    print("Intersected gene number:", len(common_genes))
+    print("Intersected gene number:", len(common_genes), flush=True)
 
-    # -------------------------------------------------------------------------
-    # Cell-type proportions from train obs
-    # -------------------------------------------------------------------------
     celltypes = get_celltypes(train_sub)
-    print("Cell types:", celltypes)
+    print("Cell types:", celltypes, flush=True)
 
     train_sub.obs = train_sub.obs.loc[:, celltypes].copy()
     train_sub.obs = train_sub.obs.apply(pd.to_numeric).astype(np.float32)
 
-    # -------------------------------------------------------------------------
-    # Build RNA-Sieve input
-    # -------------------------------------------------------------------------
-    print("Building RNA-Sieve pseudo-reference")
+    print("Building RNA-Sieve pseudo-reference", flush=True)
     counts_by_celltype = build_counts_by_celltype_from_training_pseudobulk(
         train_sub=train_sub,
         celltypes=celltypes,
@@ -335,22 +276,16 @@ def run_one_test_file(train_adata, test_path):
 
     psis, sample_names = make_bulk_psi(test_sub)
 
-    print("Reference cell types:", len(counts_by_celltype))
-    print("Bulk matrix shape for RNA-Sieve:", psis.shape)
+    print("Reference cell types:", len(counts_by_celltype), flush=True)
+    print("Bulk matrix shape for RNA-Sieve:", psis.shape, flush=True)
 
-    # -------------------------------------------------------------------------
-    # Fit RNA-Sieve model
-    # -------------------------------------------------------------------------
-    print("Fitting RNA-Sieve model")
+    print("Fitting RNA-Sieve model", flush=True)
     model, cleaned_psis = model_from_raw_counts(
         counts_by_celltype,
         psis,
     )
 
-    # -------------------------------------------------------------------------
-    # Predict proportions
-    # -------------------------------------------------------------------------
-    print("Predicting proportions")
+    print("Predicting proportions", flush=True)
     pred_raw = model.predict(cleaned_psis)
 
     pred = prediction_to_df(
@@ -362,11 +297,8 @@ def run_one_test_file(train_adata, test_path):
     pred_file = OUT_PRED / f"{run_id}_rnasieve_proportions.tsv"
     pred.to_csv(pred_file, sep="\t")
 
-    print("Saved predictions:", pred_file)
+    print("Saved predictions:", pred_file, flush=True)
 
-    # -------------------------------------------------------------------------
-    # Confidence intervals
-    # -------------------------------------------------------------------------
     ci_files = []
 
     for sig in CI_SIG_LEVELS:
@@ -383,17 +315,15 @@ def run_one_test_file(train_adata, test_path):
             )
 
             ci_files.append(str(ci_file))
-            print(f"Saved confidence intervals for sig={sig}:", ci_file)
+            print(f"Saved confidence intervals for sig={sig}:", ci_file, flush=True)
 
         except Exception as e:
             print(
                 f"WARNING: Could not compute confidence intervals for sig={sig}:",
                 repr(e),
+                flush=True,
             )
 
-    # -------------------------------------------------------------------------
-    # Save intermediates
-    # -------------------------------------------------------------------------
     intermediate_dir = OUT_INTERMEDIATE / run_id
     intermediate_dir.mkdir(parents=True, exist_ok=True)
 
@@ -420,6 +350,7 @@ def run_one_test_file(train_adata, test_path):
 
     return {
         "test_file": str(test_path),
+        "run_id": run_id,
         "prediction_file": str(pred_file),
         "confidence_interval_files": ";".join(ci_files),
         "ci_sig_levels": ",".join(map(str, CI_SIG_LEVELS)),
@@ -433,8 +364,17 @@ def run_one_test_file(train_adata, test_path):
 
 
 # =============================================================================
-# 5) Main loop
+# 5) Main
 # =============================================================================
+
+def list_test_files():
+    test_files = sorted(TEST_DIR.glob("*.h5ad"))
+
+    if len(test_files) == 0:
+        raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
+
+    return test_files
+
 
 def main():
     if not TRAIN_PATH.exists():
@@ -443,22 +383,37 @@ def main():
     if not TEST_DIR.exists():
         raise FileNotFoundError(f"Test directory not found: {TEST_DIR}")
 
-    test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    test_files = list_test_files()
 
-    if len(test_files) == 0:
-        raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
+    if len(sys.argv) > 1:
+        task_id = int(sys.argv[1])
+    elif "SLURM_ARRAY_TASK_ID" in os.environ:
+        task_id = int(os.environ["SLURM_ARRAY_TASK_ID"])
+    else:
+        task_id = None
 
-    print("Training file:", TRAIN_PATH)
-    print("Number of test files:", len(test_files))
-    print("Output root:", OUTPUT_ROOT)
-    print("RNA-Sieve SciPy x0 patch active:", True)
+    if task_id is None:
+        selected = test_files
+        tag = "all"
+    else:
+        if task_id < 0 or task_id >= len(test_files):
+            raise IndexError(
+                f"Task id {task_id} out of range: {len(test_files)} test files found."
+            )
+        selected = [test_files[task_id]]
+        tag = f"task{task_id}"
+
+    print("Training file:", TRAIN_PATH, flush=True)
+    print("Total test files:", len(test_files), flush=True)
+    print("This task processes:", [str(p) for p in selected], flush=True)
+    print("Output root:", OUTPUT_ROOT, flush=True)
 
     train_adata = sc.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()
 
     summaries = []
 
-    for test_path in test_files:
+    for test_path in selected:
         summaries.append(
             run_one_test_file(
                 train_adata=train_adata,
@@ -468,14 +423,11 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
 
-    summary_file = OUT_LOG / "run_summary.tsv"
+    summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
     summary_df.to_csv(summary_file, sep="\t", index=False)
 
-    print("\nFinished all test files.")
-    print("Predictions saved in:", OUT_PRED)
-    print("Confidence intervals saved in:", OUT_CI)
-    print("Intermediate files saved in:", OUT_INTERMEDIATE)
-    print("Summary saved in:", summary_file)
+    print("\nFinished.", flush=True)
+    print("Summary saved in:", summary_file, flush=True)
 
 
 if __name__ == "__main__":
