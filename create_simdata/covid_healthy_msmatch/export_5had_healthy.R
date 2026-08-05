@@ -1,13 +1,9 @@
 rm(list = ls())
 
-if (.Platform$OS.type == "unix") {
-  os_prefix <- "/home/ag_bioinf/"
-} else {
-  os_prefix <- "G:/tiergenomik/AG_bioinf/"
-}
+
 
 quasar <- list.files(
-  paste0(os_prefix, "research/Ruff_Sergej/13_QUASAR/analysis/code/quasar/quasar_workflow/R"),
+  "/home/sergej/Schreibtisch/program/quasar/R/",
   full.names = TRUE)
 invisible(lapply(quasar, source))
 
@@ -21,15 +17,11 @@ ensure_dir <- function(path) {
 }
 
 healthy_pb_path <- paste0(
-  os_prefix,
-  "research/Ruff_Sergej/10_compare_deconvolution_methods/",
-  "analysis/data_derived/covid_immune_atlas/split/train_healthy_pb.RDS"
+  "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/train_healthy_pb.RDS"
 )
 
 output_dir <- paste0(
-  os_prefix,
-  "research/Ruff_Sergej/10_compare_deconvolution_methods/",
-  "analysis/data_derived/covid_immune_atlas/h5ad_files"
+  "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/h5ad_files"
 )
 ensure_dir(output_dir)
 
