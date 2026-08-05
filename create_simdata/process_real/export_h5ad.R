@@ -40,6 +40,10 @@ message("Reading reference: ", ref_path)
 
 healthy_only <- readRDS(ref_path)
 
+healthy_only <- subset(healthy_only, subset = celltype != "Dendritics")
+healthy_only$celltype <- droplevels(healthy_only$celltype)
+
+
 message("Reference: ", nrow(healthy_only), " genes x ", ncol(healthy_only), " cells")
 print(table(healthy_only$celltype))
 print(table(healthy_only$donor_id))
