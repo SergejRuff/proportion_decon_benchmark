@@ -61,12 +61,14 @@ SOURCES <- list(
   )
 )
 
-SEEDS_PAIRED <- 0L
-SEEDS_VARIABILITY <- 0:2
-
 MAX_ROWS <- 300L
 MAX_GENES <- 4000L
 MAX_SCATTER_PER_METHOD <- 40000L
+
+# The variability block holds n_seeds^2 difference vectors in memory at once,
+# so it uses tighter caps than the paired comparison.
+VAR_MAX_ROWS <- 100L
+VAR_MAX_GENES <- 2000L
 
 FIG_W <- 16
 FIG_H <- 15
@@ -148,7 +150,7 @@ read_expression <- function(path) {
 
 # --- row-wise min-max scaling to [0, 1] -------------------------------------
 # Applied to every matrix before any metric, so R, Python and the signature
-# ground truth are on one common scale regardless of the units each produced.
+# ground truth sit on one common scale regardless of the units each produced.
 normalise01 <- function(M) {
   if (requireNamespace("matrixStats", quietly = TRUE)) {
     mn <- matrixStats::rowMins(M, na.rm = TRUE)
@@ -253,17 +255,16 @@ load_signature <- function(dataset, mode) {
   f <- file.path(SIG_PER_SAMPLE,
                  sprintf("%s_per_sample_signature.rds", dataset))
   if (!file.exists(f)) return(NULL)
-  obj <- readRDS(f)
-  list(mode = "per_sample", sig = obj)
+  list(mode = "per_sample", sig = readRDS(f))
 }
 
 #' Build the truth matrix matching a prediction matrix, row for row.
 #'
-#' global mode  : each prediction row is scored against the signature column
-#'                for its own name when the row names are cell types, otherwise
-#'                against the column for the file's cell type.
-#' per_sample   : each prediction row is a sample; the truth is that sample's
-#'                signature column for this cell type.
+#' global mode : prediction rows are matched to signature columns by name when
+#'               the rows are cell types, otherwise every row is scored against
+#'               the file's own cell-type column.
+#' per_sample  : each prediction row is a sample; the truth is that sample's
+#'               signature column for this cell type.
 truth_for_prediction <- function(pred, sigobj, celltype) {
   if (identical(sigobj$mode, "global")) {
     S <- sigobj$sig
@@ -377,7 +378,7 @@ if (length(available) == 0L) {
 log_msg("Methods available: %s", paste(names(available), collapse = ", "))
 
 # =============================================================================
-# R vs Python
+# R vs Python, all seeds
 # =============================================================================
 
 rowwise_list <- list()
@@ -386,18 +387,15 @@ scatter_list <- list()
 for (key in names(available)) {
   src <- available[[key]]
 
-  seeds_here <- intersect(SEEDS_PAIRED, unique(src$python$seed))
-  if (length(seeds_here) == 0L) seeds_here <- min(unique(src$python$seed))
+  py_sel <- src$python
+  r_sel <- src$r
 
-  sel <- src$python$seed %in% seeds_here
-  py_sel <- src$python[sel, , drop = FALSE]
-  r_sel <- src$r[sel, , drop = FALSE]
-
-  log_msg("Paired metrics for %s (%d file pairs, seed %s)",
-          src$label, nrow(py_sel), paste(seeds_here, collapse = ", "))
+  log_msg("Paired metrics for %s (%d file pairs, seeds %s)",
+          src$label, nrow(py_sel),
+          paste(sort(unique(py_sel$seed)), collapse = ", "))
 
   per_file_scatter <- max(
-    500L,
+    200L,
     as.integer(MAX_SCATTER_PER_METHOD / max(1L, nrow(py_sel)))
   )
 
@@ -444,6 +442,8 @@ for (key in names(available)) {
 
     rm(sub, An, Bn)
     utils::setTxtProgressBar(progress, i)
+
+    if (i %% 100 == 0) gc(verbose = FALSE)
   }
 
   close(progress)
@@ -452,9 +452,11 @@ for (key in names(available)) {
 
 rowwise <- do.call(rbind, rowwise_list)
 scatter <- do.call(rbind, scatter_list)
+rm(rowwise_list, scatter_list)
+gc(verbose = FALSE)
 
 # =============================================================================
-# Predictions vs signature ground truth
+# Predictions vs signature ground truth, all seeds
 # =============================================================================
 
 log_msg("Ground-truth comparison against signature matrices")
@@ -464,17 +466,13 @@ gt_list <- list()
 for (key in names(available)) {
   src <- available[[key]]
 
-  seeds_here <- intersect(SEEDS_PAIRED, unique(src$python$seed))
-  if (length(seeds_here) == 0L) seeds_here <- min(unique(src$python$seed))
+  py_sel <- src$python
+  r_sel <- src$r
 
-  sel <- src$python$seed %in% seeds_here
-  py_sel <- src$python[sel, , drop = FALSE]
-  r_sel <- src$r[sel, , drop = FALSE]
+  datasets <- sort(unique(py_sel$dataset))
 
-  datasets <- unique(py_sel$dataset)
-
-  log_msg("  %s: %s signature, %d dataset(s)",
-          src$label, src$truth_mode, length(datasets))
+  log_msg("  %s: %s signature, %d dataset(s), %d file pairs",
+          src$label, src$truth_mode, length(datasets), nrow(py_sel))
 
   for (ds in datasets) {
     sigobj <- load_signature(ds, src$truth_mode)
@@ -485,6 +483,7 @@ for (key in names(available)) {
     }
 
     idx <- which(py_sel$dataset == ds)
+    n_ok <- 0L
 
     for (i in idx) {
       ct <- py_sel$celltype[i]
@@ -511,24 +510,27 @@ for (key in names(available)) {
           seed = py_sel$seed[i], celltype = ct
         )
 
+        n_ok <- n_ok + 1L
         rm(matched)
       }
     }
 
-    log_msg("    %s done", ds)
+    log_msg("    %s: %d/%d comparisons made", ds, n_ok, 2L * length(idx))
     rm(sigobj)
     gc(verbose = FALSE)
   }
 }
 
 gt <- if (length(gt_list)) do.call(rbind, gt_list) else NULL
+rm(gt_list)
+gc(verbose = FALSE)
 
 if (is.null(gt)) {
   log_msg("WARNING: no ground-truth comparisons could be made")
 }
 
 # =============================================================================
-# Seed variability
+# Seed variability, all seeds, all datasets
 # =============================================================================
 
 log_msg("Variability analysis")
@@ -538,94 +540,109 @@ var_list <- list()
 for (key in names(available)) {
   src <- available[[key]]
 
-  seeds_here <- intersect(SEEDS_VARIABILITY, unique(src$python$seed))
+  seeds_here <- sort(unique(src$python$seed))
 
   if (length(seeds_here) < 2L) {
-    log_msg("  %s: fewer than two shared seeds, skipping", src$label)
+    log_msg("  %s: fewer than two seeds, skipping", src$label)
     next
   }
 
-  first_ds <- sort(unique(src$python$dataset))[1]
-  cts <- sort(unique(src$python$celltype[src$python$dataset == first_ds]))
+  datasets <- sort(unique(src$python$dataset))
 
-  log_msg("  %s: %s, %d cell types, seeds %s",
-          src$label, first_ds, length(cts), paste(seeds_here, collapse = ", "))
+  log_msg("  %s: %d dataset(s), seeds %s",
+          src$label, length(datasets), paste(seeds_here, collapse = ", "))
 
-  for (ct in cts) {
-    py_paths <- vapply(seeds_here, function(s) {
-      hit <- src$python$path[
-        src$python$seed == s & src$python$dataset == first_ds &
-          src$python$celltype == ct
-      ]
-      if (length(hit) == 0L) NA_character_ else hit[1]
-    }, character(1))
+  for (ds in datasets) {
+    cts <- sort(unique(src$python$celltype[src$python$dataset == ds]))
 
-    r_paths <- vapply(seeds_here, function(s) {
-      hit <- src$r$path[
-        src$r$seed == s & src$r$dataset == first_ds & src$r$celltype == ct
-      ]
-      if (length(hit) == 0L) NA_character_ else hit[1]
-    }, character(1))
+    for (ct in cts) {
+      py_paths <- vapply(seeds_here, function(s) {
+        hit <- src$python$path[
+          src$python$seed == s & src$python$dataset == ds &
+            src$python$celltype == ct
+        ]
+        if (length(hit) == 0L) NA_character_ else hit[1]
+      }, character(1))
 
-    if (anyNA(py_paths) || anyNA(r_paths)) next
+      r_paths <- vapply(seeds_here, function(s) {
+        hit <- src$r$path[
+          src$r$seed == s & src$r$dataset == ds & src$r$celltype == ct
+        ]
+        if (length(hit) == 0L) NA_character_ else hit[1]
+      }, character(1))
 
-    PY <- NULL
-    RR <- NULL
-    ref_rows <- NULL
-    ref_cols <- NULL
-    ok <- TRUE
+      if (anyNA(py_paths) || anyNA(r_paths)) next
 
-    for (s in seq_along(seeds_here)) {
-      pair <- align_pair(
-        read_expression(py_paths[s]),
-        read_expression(r_paths[s])
+      PY <- NULL
+      RR <- NULL
+      ref_rows <- NULL
+      ref_cols <- NULL
+      ok <- TRUE
+
+      for (s in seq_along(seeds_here)) {
+        pair <- align_pair(
+          read_expression(py_paths[s]),
+          read_expression(r_paths[s])
+        )
+
+        if (is.null(pair)) { ok <- FALSE; break }
+
+        if (is.null(ref_rows)) {
+          rows <- seq_len(nrow(pair$A))
+          cols <- seq_len(ncol(pair$A))
+          if (length(rows) > VAR_MAX_ROWS) {
+            rows <- sort(sample(rows, VAR_MAX_ROWS))
+          }
+          if (length(cols) > VAR_MAX_GENES) {
+            cols <- sort(sample(cols, VAR_MAX_GENES))
+          }
+          ref_rows <- rownames(pair$A)[rows]
+          ref_cols <- colnames(pair$A)[cols]
+          n_cells <- length(ref_rows) * length(ref_cols)
+          PY <- matrix(NA_real_, n_cells, length(seeds_here))
+          RR <- matrix(NA_real_, n_cells, length(seeds_here))
+        }
+
+        if (!all(ref_rows %in% rownames(pair$A)) ||
+            !all(ref_cols %in% colnames(pair$A))) {
+          ok <- FALSE
+          break
+        }
+
+        PY[, s] <- as.vector(
+          normalise01(pair$B[ref_rows, ref_cols, drop = FALSE])
+        )
+        RR[, s] <- as.vector(
+          normalise01(pair$A[ref_rows, ref_cols, drop = FALSE])
+        )
+
+        rm(pair)
+      }
+
+      if (!ok || is.null(PY)) next
+
+      d_py <- within_pairs(PY)
+      d_r <- within_pairs(RR)
+      d_cross <- cross_pairs(RR, PY)
+
+      var_list[[length(var_list) + 1L]] <- data.frame(
+        method = src$label, dataset = ds, celltype = ct,
+        d_py = d_py, d_r = d_r, d_cross = d_cross,
+        q = d_cross / (d_py + 1e-8),
+        row.names = NULL, stringsAsFactors = FALSE
       )
 
-      if (is.null(pair)) { ok <- FALSE; break }
-
-      if (is.null(ref_rows)) {
-        rows <- seq_len(nrow(pair$A))
-        cols <- seq_len(ncol(pair$A))
-        if (length(rows) > MAX_ROWS) rows <- sort(sample(rows, MAX_ROWS))
-        if (length(cols) > MAX_GENES) cols <- sort(sample(cols, MAX_GENES))
-        ref_rows <- rownames(pair$A)[rows]
-        ref_cols <- colnames(pair$A)[cols]
-        n_cells <- length(ref_rows) * length(ref_cols)
-        PY <- matrix(NA_real_, n_cells, length(seeds_here))
-        RR <- matrix(NA_real_, n_cells, length(seeds_here))
-      }
-
-      if (!all(ref_rows %in% rownames(pair$A)) ||
-          !all(ref_cols %in% colnames(pair$A))) {
-        ok <- FALSE
-        break
-      }
-
-      PY[, s] <- as.vector(normalise01(pair$B[ref_rows, ref_cols, drop = FALSE]))
-      RR[, s] <- as.vector(normalise01(pair$A[ref_rows, ref_cols, drop = FALSE]))
-
-      rm(pair)
+      rm(PY, RR)
+      gc(verbose = FALSE)
     }
 
-    if (!ok || is.null(PY)) next
-
-    d_py <- within_pairs(PY)
-    d_r <- within_pairs(RR)
-    d_cross <- cross_pairs(RR, PY)
-
-    var_list[[length(var_list) + 1L]] <- data.frame(
-      method = src$label, dataset = first_ds, celltype = ct,
-      d_py = d_py, d_r = d_r, d_cross = d_cross,
-      q = d_cross / (d_py + 1e-8),
-      row.names = NULL, stringsAsFactors = FALSE
-    )
-
-    rm(PY, RR)
-    gc(verbose = FALSE)
+    log_msg("    %s done", ds)
   }
 }
 
 variability <- if (length(var_list)) do.call(rbind, var_list) else NULL
+rm(var_list)
+gc(verbose = FALSE)
 
 # =============================================================================
 # Summaries
@@ -655,6 +672,7 @@ method_stats <- do.call(rbind, lapply(split(rowwise, rowwise$method), function(d
   data.frame(
     method = d$method[1],
     n_rows = nrow(d),
+    n_seeds = length(unique(d$seed)),
     cor_mean = mean(d$cor, na.rm = TRUE),
     cor_median = stats::median(d$cor, na.rm = TRUE),
     mae_mean = mean(d$mae, na.rm = TRUE),
@@ -666,13 +684,15 @@ method_stats <- do.call(rbind, lapply(split(rowwise, rowwise$method), function(d
 
 summary_cor_ct <- summarise_by(rowwise, "cor", c("method", "celltype"))
 summary_mae_ct <- summarise_by(rowwise, "mae", c("method", "celltype"))
+summary_cor_seed <- summarise_by(rowwise, "cor", c("method", "seed"))
 
 gt_overall <- if (!is.null(gt)) {
   do.call(rbind, lapply(
     split(gt, list(gt$method, gt$impl), drop = TRUE),
     function(d) {
       data.frame(
-        method = d$method[1], impl = d$impl[1], n_rows = nrow(d),
+        method = d$method[1], impl = d$impl[1],
+        n_rows = nrow(d), n_seeds = length(unique(d$seed)),
         cor_mean = mean(d$cor, na.rm = TRUE),
         cor_median = stats::median(d$cor, na.rm = TRUE),
         mae_mean = mean(d$mae, na.rm = TRUE),
@@ -688,6 +708,10 @@ gt_cor_ct <- if (!is.null(gt)) {
 
 gt_mae_ct <- if (!is.null(gt)) {
   summarise_by(gt, "mae", c("method", "impl", "celltype"))
+} else NULL
+
+gt_cor_seed <- if (!is.null(gt)) {
+  summarise_by(gt, "cor", c("method", "impl", "seed"))
 } else NULL
 
 summary_variability <- if (!is.null(variability)) {
@@ -723,6 +747,10 @@ if (!is.null(gt_overall)) {
   cat("\n", strrep("=", 78), "\nGROUND-TRUTH CORRELATION BY CELL TYPE\n",
       strrep("=", 78), "\n", sep = "")
   print(gt_cor_ct, row.names = FALSE, digits = 4)
+
+  cat("\n", strrep("=", 78), "\nGROUND-TRUTH MAE BY CELL TYPE\n",
+      strrep("=", 78), "\n", sep = "")
+  print(gt_mae_ct, row.names = FALSE, digits = 4)
 }
 
 if (!is.null(summary_variability)) {
@@ -742,6 +770,9 @@ write.csv(summary_cor_ct,
 write.csv(summary_mae_ct,
           file.path(OUT_DIR, paste0(OUT_NAME, "_mae_by_celltype.csv")),
           row.names = FALSE)
+write.csv(summary_cor_seed,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_cor_by_seed.csv")),
+          row.names = FALSE)
 
 if (!is.null(gt)) {
   write.csv(gt, file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_rowwise.csv")),
@@ -754,6 +785,9 @@ if (!is.null(gt)) {
             row.names = FALSE)
   write.csv(gt_mae_ct,
             file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_mae_by_celltype.csv")),
+            row.names = FALSE)
+  write.csv(gt_cor_seed,
+            file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_cor_by_seed.csv")),
             row.names = FALSE)
 }
 
@@ -911,7 +945,6 @@ draw_figure <- function() {
     panel <- panel + 1L
   }
 
-  # --- B: R vs Python correlation by cell type ------------------------------
   par(mar = c(10.5, 5.0, 3.0, 0.8))
 
   styled_box(rowwise$cor, rowwise$ct_group,
@@ -925,7 +958,6 @@ draw_figure <- function() {
 
   tag(panel); panel <- panel + 1L
 
-  # --- seed variability -----------------------------------------------------
   par(mar = c(10.5, 5.0, 3.0, 0.8))
 
   if (has_variability) {
@@ -955,7 +987,6 @@ draw_figure <- function() {
 
   tag(panel); panel <- panel + 1L
 
-  # --- ground truth: correlation by method and implementation ---------------
   par(mar = c(10.5, 5.0, 3.0, 0.8))
 
   if (has_gt) {
@@ -977,7 +1008,6 @@ draw_figure <- function() {
 
   tag(panel); panel <- panel + 1L
 
-  # --- ground truth: correlation by cell type -------------------------------
   par(mar = c(10.5, 5.0, 3.0, 0.8))
 
   if (has_gt) {
