@@ -2,6 +2,7 @@
 
 suppressPackageStartupMessages({
   library(data.table)
+  library(Matrix)
 })
 
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854"
@@ -11,10 +12,18 @@ OUT_NAME <- "expression_r_python_comparison"
 
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 
+SIG_DIR <- file.path(
+  PROJ,
+  "bulk_deconvolution/data/data_derived/covid_immune_atlas/sign_matrix"
+)
+SIG_GLOBAL     <- file.path(SIG_DIR, "global")
+SIG_PER_SAMPLE <- file.path(SIG_DIR, "per_sample")
+
 SOURCES <- list(
   tape_overall = list(
     label = "tape_overall",
     layout = "overall",
+    truth_mode = "global",
     python = file.path(
       PROJ,
       "bulk_deconvolution/output/tape_cov_10seeds_expr_prop/expression/overall"
@@ -27,6 +36,7 @@ SOURCES <- list(
   tape_persample = list(
     label = "tape_persample",
     layout = "per_sample",
+    truth_mode = "per_sample",
     python = file.path(
       PROJ,
       "bulk_deconvolution/output/tape_cov_10seeds_expr_prop/expression/per_sample"
@@ -39,6 +49,7 @@ SOURCES <- list(
   dissect = list(
     label = "dissect",
     layout = "per_sample",
+    truth_mode = "per_sample",
     python = file.path(
       PROJ,
       "bulk_deconvolution/output/dissect_cov_10seeds_expr/expression"
@@ -57,8 +68,8 @@ MAX_ROWS <- 300L
 MAX_GENES <- 4000L
 MAX_SCATTER_PER_METHOD <- 40000L
 
-FIG_W <- 15
-FIG_H <- 11
+FIG_W <- 16
+FIG_H <- 15
 FIG_DPI <- 300
 
 COL_PY <- "#BBBBBB"
@@ -135,6 +146,24 @@ read_expression <- function(path) {
   m
 }
 
+# --- row-wise min-max scaling to [0, 1] -------------------------------------
+# Applied to every matrix before any metric, so R, Python and the signature
+# ground truth are on one common scale regardless of the units each produced.
+normalise01 <- function(M) {
+  if (requireNamespace("matrixStats", quietly = TRUE)) {
+    mn <- matrixStats::rowMins(M, na.rm = TRUE)
+    mx <- matrixStats::rowMaxs(M, na.rm = TRUE)
+  } else {
+    mn <- apply(M, 1, min, na.rm = TRUE)
+    mx <- apply(M, 1, max, na.rm = TRUE)
+  }
+  d <- mx - mn
+  d[!is.finite(d) | d <= 0] <- 1
+  out <- (M - mn) / d
+  out[!is.finite(out)] <- 0
+  out
+}
+
 align_pair <- function(A, B) {
   rows <- intersect(rownames(A), rownames(B))
   cols <- intersect(colnames(A), colnames(B))
@@ -163,22 +192,18 @@ safe_cor <- function(x, y) {
   stats::cor(x, y)
 }
 
+row_cor <- function(A, B) {
+  vapply(seq_len(nrow(A)), function(i) safe_cor(A[i, ], B[i, ]), numeric(1))
+}
+
 paired_metrics <- function(A, B, method, layout, dataset, seed, celltype) {
-  row_cor <- vapply(
-    seq_len(nrow(A)),
-    function(i) safe_cor(A[i, ], B[i, ]),
-    numeric(1)
-  )
-
-  mae <- rowMeans(abs(A - B))
-  rmse <- sqrt(rowMeans((A - B)^2))
-  nmae <- mae / pmax(rowMeans(abs(B)), 1e-8)
-
   data.frame(
     method = method, dataset = dataset, seed = seed, celltype = celltype,
     row_id = rownames(A),
     row_type = if (identical(layout, "overall")) "celltype" else "sample",
-    cor = row_cor, mae = mae, rmse = rmse, nmae = nmae,
+    cor = row_cor(A, B),
+    mae = rowMeans(abs(A - B)),
+    rmse = sqrt(rowMeans((A - B)^2)),
     row.names = NULL, stringsAsFactors = FALSE
   )
 }
@@ -213,6 +238,93 @@ cross_pairs <- function(A, B) {
   row_medians(D)
 }
 
+# =============================================================================
+# Signature matrices (ground truth)
+# =============================================================================
+
+load_signature <- function(dataset, mode) {
+  if (identical(mode, "global")) {
+    f <- file.path(SIG_GLOBAL,
+                   sprintf("%s_global_signature_counts.rds", dataset))
+    if (!file.exists(f)) return(NULL)
+    return(list(mode = "global", sig = readRDS(f)))
+  }
+
+  f <- file.path(SIG_PER_SAMPLE,
+                 sprintf("%s_per_sample_signature.rds", dataset))
+  if (!file.exists(f)) return(NULL)
+  obj <- readRDS(f)
+  list(mode = "per_sample", sig = obj)
+}
+
+#' Build the truth matrix matching a prediction matrix, row for row.
+#'
+#' global mode  : each prediction row is scored against the signature column
+#'                for its own name when the row names are cell types, otherwise
+#'                against the column for the file's cell type.
+#' per_sample   : each prediction row is a sample; the truth is that sample's
+#'                signature column for this cell type.
+truth_for_prediction <- function(pred, sigobj, celltype) {
+  if (identical(sigobj$mode, "global")) {
+    S <- sigobj$sig
+
+    ct <- if (all(rownames(pred) %in% colnames(S))) {
+      rownames(pred)
+    } else if (celltype %in% colnames(S)) {
+      rep(celltype, nrow(pred))
+    } else {
+      return(NULL)
+    }
+
+    genes <- intersect(colnames(pred), rownames(S))
+    if (length(genes) < 3L) return(NULL)
+
+    Tm <- t(as.matrix(S[genes, ct, drop = FALSE]))
+    rownames(Tm) <- rownames(pred)
+    colnames(Tm) <- genes
+
+    return(list(pred = pred[, genes, drop = FALSE], truth = Tm))
+  }
+
+  sl <- sigobj$sig$signatures
+  ids <- rownames(pred)
+  keep <- ids %in% names(sl)
+  if (!any(keep)) return(NULL)
+
+  ids <- ids[keep]
+  example <- sl[[ids[1]]]
+
+  if (!(celltype %in% colnames(example))) return(NULL)
+
+  genes <- intersect(colnames(pred), rownames(example))
+  if (length(genes) < 3L) return(NULL)
+
+  Tm <- matrix(NA_real_, nrow = length(ids), ncol = length(genes),
+               dimnames = list(ids, genes))
+  for (k in seq_along(ids)) {
+    Tm[k, ] <- as.numeric(sl[[ids[k]]][genes, celltype])
+  }
+
+  list(pred = pred[ids, genes, drop = FALSE], truth = Tm)
+}
+
+truth_metrics <- function(pred, truth, method, impl, dataset, seed, celltype) {
+  P <- normalise01(pred)
+  G <- normalise01(truth)
+
+  data.frame(
+    method = method, impl = impl, dataset = dataset, seed = seed,
+    celltype = celltype, row_id = rownames(P),
+    cor = row_cor(P, G),
+    mae = rowMeans(abs(P - G)),
+    row.names = NULL, stringsAsFactors = FALSE
+  )
+}
+
+# =============================================================================
+# Index the available output
+# =============================================================================
+
 log_msg("Scanning expression outputs")
 
 available <- list()
@@ -246,6 +358,7 @@ for (key in names(SOURCES)) {
   available[[key]] <- list(
     label = src$label,
     layout = src$layout,
+    truth_mode = src$truth_mode,
     python = py_index[match(shared, key_py), , drop = FALSE],
     r = r_index[match(shared, key_r), , drop = FALSE]
   )
@@ -262,6 +375,10 @@ if (length(available) == 0L) {
 }
 
 log_msg("Methods available: %s", paste(names(available), collapse = ", "))
+
+# =============================================================================
+# R vs Python
+# =============================================================================
 
 rowwise_list <- list()
 scatter_list <- list()
@@ -301,14 +418,17 @@ for (key in names(available)) {
     sub <- subsample_pair(pair, MAX_ROWS, MAX_GENES)
     rm(pair)
 
+    An <- normalise01(sub$A)
+    Bn <- normalise01(sub$B)
+
     rowwise_list[[length(rowwise_list) + 1L]] <- paired_metrics(
-      A = sub$A, B = sub$B,
+      A = An, B = Bn,
       method = src$label, layout = src$layout,
       dataset = py_sel$dataset[i], seed = py_sel$seed[i],
       celltype = py_sel$celltype[i]
     )
 
-    n_cells <- length(sub$A)
+    n_cells <- length(An)
     take <- if (n_cells > per_file_scatter) {
       sample.int(n_cells, per_file_scatter)
     } else {
@@ -317,12 +437,12 @@ for (key in names(available)) {
 
     scatter_list[[length(scatter_list) + 1L]] <- data.frame(
       method = src$label,
-      py = as.vector(sub$B)[take],
-      r = as.vector(sub$A)[take],
+      py = as.vector(Bn)[take],
+      r = as.vector(An)[take],
       row.names = NULL, stringsAsFactors = FALSE
     )
 
-    rm(sub)
+    rm(sub, An, Bn)
     utils::setTxtProgressBar(progress, i)
   }
 
@@ -332,6 +452,84 @@ for (key in names(available)) {
 
 rowwise <- do.call(rbind, rowwise_list)
 scatter <- do.call(rbind, scatter_list)
+
+# =============================================================================
+# Predictions vs signature ground truth
+# =============================================================================
+
+log_msg("Ground-truth comparison against signature matrices")
+
+gt_list <- list()
+
+for (key in names(available)) {
+  src <- available[[key]]
+
+  seeds_here <- intersect(SEEDS_PAIRED, unique(src$python$seed))
+  if (length(seeds_here) == 0L) seeds_here <- min(unique(src$python$seed))
+
+  sel <- src$python$seed %in% seeds_here
+  py_sel <- src$python[sel, , drop = FALSE]
+  r_sel <- src$r[sel, , drop = FALSE]
+
+  datasets <- unique(py_sel$dataset)
+
+  log_msg("  %s: %s signature, %d dataset(s)",
+          src$label, src$truth_mode, length(datasets))
+
+  for (ds in datasets) {
+    sigobj <- load_signature(ds, src$truth_mode)
+
+    if (is.null(sigobj)) {
+      log_msg("    no %s signature for %s, skipping", src$truth_mode, ds)
+      next
+    }
+
+    idx <- which(py_sel$dataset == ds)
+
+    for (i in idx) {
+      ct <- py_sel$celltype[i]
+
+      for (impl in c("R", "Python")) {
+        path <- if (identical(impl, "R")) r_sel$path[i] else py_sel$path[i]
+        M <- read_expression(path)
+
+        if (nrow(M) > MAX_ROWS) {
+          M <- M[sort(sample(nrow(M), MAX_ROWS)), , drop = FALSE]
+        }
+        if (ncol(M) > MAX_GENES) {
+          M <- M[, sort(sample(ncol(M), MAX_GENES)), drop = FALSE]
+        }
+
+        matched <- truth_for_prediction(M, sigobj, ct)
+        rm(M)
+
+        if (is.null(matched)) next
+
+        gt_list[[length(gt_list) + 1L]] <- truth_metrics(
+          pred = matched$pred, truth = matched$truth,
+          method = src$label, impl = impl, dataset = ds,
+          seed = py_sel$seed[i], celltype = ct
+        )
+
+        rm(matched)
+      }
+    }
+
+    log_msg("    %s done", ds)
+    rm(sigobj)
+    gc(verbose = FALSE)
+  }
+}
+
+gt <- if (length(gt_list)) do.call(rbind, gt_list) else NULL
+
+if (is.null(gt)) {
+  log_msg("WARNING: no ground-truth comparisons could be made")
+}
+
+# =============================================================================
+# Seed variability
+# =============================================================================
 
 log_msg("Variability analysis")
 
@@ -403,8 +601,8 @@ for (key in names(available)) {
         break
       }
 
-      PY[, s] <- as.vector(pair$B[ref_rows, ref_cols, drop = FALSE])
-      RR[, s] <- as.vector(pair$A[ref_rows, ref_cols, drop = FALSE])
+      PY[, s] <- as.vector(normalise01(pair$B[ref_rows, ref_cols, drop = FALSE]))
+      RR[, s] <- as.vector(normalise01(pair$A[ref_rows, ref_cols, drop = FALSE]))
 
       rm(pair)
     }
@@ -428,6 +626,10 @@ for (key in names(available)) {
 }
 
 variability <- if (length(var_list)) do.call(rbind, var_list) else NULL
+
+# =============================================================================
+# Summaries
+# =============================================================================
 
 summarise_by <- function(d, value, group_cols) {
   s <- split(d[[value]], d[group_cols], drop = TRUE)
@@ -455,8 +657,7 @@ method_stats <- do.call(rbind, lapply(split(rowwise, rowwise$method), function(d
     n_rows = nrow(d),
     cor_mean = mean(d$cor, na.rm = TRUE),
     cor_median = stats::median(d$cor, na.rm = TRUE),
-    nmae_mean = mean(d$nmae, na.rm = TRUE),
-    nmae_median = stats::median(d$nmae, na.rm = TRUE),
+    mae_mean = mean(d$mae, na.rm = TRUE),
     mae_median = stats::median(d$mae, na.rm = TRUE),
     rmse_median = stats::median(d$rmse, na.rm = TRUE),
     row.names = NULL, stringsAsFactors = FALSE
@@ -464,7 +665,30 @@ method_stats <- do.call(rbind, lapply(split(rowwise, rowwise$method), function(d
 }))
 
 summary_cor_ct <- summarise_by(rowwise, "cor", c("method", "celltype"))
-summary_nmae_ct <- summarise_by(rowwise, "nmae", c("method", "celltype"))
+summary_mae_ct <- summarise_by(rowwise, "mae", c("method", "celltype"))
+
+gt_overall <- if (!is.null(gt)) {
+  do.call(rbind, lapply(
+    split(gt, list(gt$method, gt$impl), drop = TRUE),
+    function(d) {
+      data.frame(
+        method = d$method[1], impl = d$impl[1], n_rows = nrow(d),
+        cor_mean = mean(d$cor, na.rm = TRUE),
+        cor_median = stats::median(d$cor, na.rm = TRUE),
+        mae_mean = mean(d$mae, na.rm = TRUE),
+        mae_median = stats::median(d$mae, na.rm = TRUE),
+        row.names = NULL, stringsAsFactors = FALSE
+      )
+    }))
+} else NULL
+
+gt_cor_ct <- if (!is.null(gt)) {
+  summarise_by(gt, "cor", c("method", "impl", "celltype"))
+} else NULL
+
+gt_mae_ct <- if (!is.null(gt)) {
+  summarise_by(gt, "mae", c("method", "impl", "celltype"))
+} else NULL
 
 summary_variability <- if (!is.null(variability)) {
   do.call(rbind, lapply(split(variability, variability$method), function(d) {
@@ -483,13 +707,23 @@ summary_variability <- if (!is.null(variability)) {
   NULL
 }
 
-cat("\n", strrep("=", 78), "\nAGREEMENT BETWEEN IMPLEMENTATIONS\n",
+cat("\n", strrep("=", 78), "\nAGREEMENT BETWEEN IMPLEMENTATIONS (0-1 scaled)\n",
     strrep("=", 78), "\n", sep = "")
 print(method_stats, row.names = FALSE, digits = 4)
 
-cat("\n", strrep("=", 78), "\nCORRELATION BY CELL TYPE\n",
+cat("\n", strrep("=", 78), "\nR vs PYTHON CORRELATION BY CELL TYPE\n",
     strrep("=", 78), "\n", sep = "")
 print(summary_cor_ct, row.names = FALSE, digits = 4)
+
+if (!is.null(gt_overall)) {
+  cat("\n", strrep("=", 78), "\nAGREEMENT WITH SIGNATURE GROUND TRUTH\n",
+      strrep("=", 78), "\n", sep = "")
+  print(gt_overall, row.names = FALSE, digits = 4)
+
+  cat("\n", strrep("=", 78), "\nGROUND-TRUTH CORRELATION BY CELL TYPE\n",
+      strrep("=", 78), "\n", sep = "")
+  print(gt_cor_ct, row.names = FALSE, digits = 4)
+}
 
 if (!is.null(summary_variability)) {
   cat("\n", strrep("=", 78), "\nSEED VARIABILITY\n",
@@ -505,9 +739,23 @@ write.csv(method_stats,
 write.csv(summary_cor_ct,
           file.path(OUT_DIR, paste0(OUT_NAME, "_cor_by_celltype.csv")),
           row.names = FALSE)
-write.csv(summary_nmae_ct,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_nmae_by_celltype.csv")),
+write.csv(summary_mae_ct,
+          file.path(OUT_DIR, paste0(OUT_NAME, "_mae_by_celltype.csv")),
           row.names = FALSE)
+
+if (!is.null(gt)) {
+  write.csv(gt, file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_rowwise.csv")),
+            row.names = FALSE)
+  write.csv(gt_overall,
+            file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_summary.csv")),
+            row.names = FALSE)
+  write.csv(gt_cor_ct,
+            file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_cor_by_celltype.csv")),
+            row.names = FALSE)
+  write.csv(gt_mae_ct,
+            file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_mae_by_celltype.csv")),
+            row.names = FALSE)
+}
 
 if (!is.null(variability)) {
   write.csv(summary_variability,
@@ -517,6 +765,10 @@ if (!is.null(variability)) {
 
 log_msg("CSV files written to %s", normalizePath(OUT_DIR))
 
+# =============================================================================
+# Figure
+# =============================================================================
+
 meths <- names(available)
 meths <- meths[meths %in% unique(rowwise$method)]
 
@@ -525,8 +777,13 @@ scatter$method <- factor(scatter$method, levels = meths)
 if (!is.null(variability)) {
   variability$method <- factor(variability$method, levels = meths)
 }
+if (!is.null(gt)) {
+  gt$method <- factor(gt$method, levels = meths)
+  gt$impl <- factor(gt$impl, levels = c("R", "Python"))
+}
 
 has_variability <- !is.null(variability) && nrow(variability) > 0L
+has_gt <- !is.null(gt) && nrow(gt) > 0L
 
 tag <- function(i) {
   mtext(LETTERS[i], side = 3, adj = 0, line = 0.6, font = 2, cex = CEX_TAG)
@@ -600,20 +857,32 @@ ct_sep <- if (length(ct_counts) > 1L) {
 }
 ct_mid <- cumsum(ct_counts) - ct_counts / 2 + 0.5
 
-draw_figure <- function() {
-  layout_matrix <- if (has_variability) {
-    rbind(
-      c(1, 1, 2, 2, 3, 3),
-      c(0, 4, 4, 5, 5, 0)
-    )
-  } else {
-    rbind(
-      c(1, 1, 2, 2, 3, 3),
-      c(0, 0, 4, 4, 0, 0)
-    )
-  }
+if (has_gt) {
+  gt_ct_levels <- sort(unique(gt$celltype))
+  gt$ct_group <- factor(
+    paste(gt$method, gt$celltype, sep = "|"),
+    levels = unlist(lapply(meths, function(m) paste(m, gt_ct_levels, sep = "|")))
+  )
+  gt$ct_group <- droplevels(gt$ct_group)
 
-  layout(layout_matrix, heights = c(1, 1.3))
+  gtct_labels <- sub(".*\\|", "", levels(gt$ct_group))
+  gtct_method <- sub("\\|.*", "", levels(gt$ct_group))
+  gtct_counts <- as.integer(table(factor(gtct_method, levels = meths)))
+  gtct_counts <- gtct_counts[gtct_counts > 0]
+  gtct_sep <- if (length(gtct_counts) > 1L) {
+    utils::head(cumsum(gtct_counts), -1) + 0.5
+  } else NULL
+  gtct_mid <- cumsum(gtct_counts) - gtct_counts / 2 + 0.5
+}
+
+draw_figure <- function() {
+  layout_matrix <- rbind(
+    c(1, 1, 2, 2, 3, 3),
+    c(4, 4, 4, 5, 5, 5),
+    c(6, 6, 6, 7, 7, 7)
+  )
+
+  layout(layout_matrix, heights = c(1, 1.25, 1.25))
 
   par(mgp = c(2.7, 0.8, 0))
 
@@ -628,35 +897,36 @@ draw_figure <- function() {
     par(mar = c(4.6, 4.8, 3.0, 0.8))
     plot(d$py, d$r, pch = 16, cex = 0.25,
          col = grDevices::adjustcolor(COL_POINT, 0.22),
-         xlim = lim, ylim = lim, xlab = "Python estimate",
-         ylab = "R estimate", cex.axis = CEX_AX, cex.lab = CEX_LAB)
+         xlim = lim, ylim = lim, xlab = "Python estimate (0-1)",
+         ylab = "R estimate (0-1)", cex.axis = CEX_AX, cex.lab = CEX_LAB)
     abline(0, 1, col = COL_REF, lwd = 1.8)
 
     usr <- par("usr")
     text(usr[1] + 0.04 * diff(usr[1:2]), usr[4] - 0.05 * diff(usr[3:4]),
          paste0(m, "\nr = ", sprintf("%.4f", st$cor_mean),
-                "\nNMAE = ", sprintf("%.4f", st$nmae_mean)),
+                "\nMAE = ", sprintf("%.4f", st$mae_mean)),
          adj = c(0, 1), font = 2, cex = CEX_ANN)
 
     tag(panel)
     panel <- panel + 1L
   }
 
+  # --- B: R vs Python correlation by cell type ------------------------------
   par(mar = c(10.5, 5.0, 3.0, 0.8))
 
   styled_box(rowwise$cor, rowwise$ct_group,
              fills = COL_CT,
-             ylab = "correlation across genes",
-             boxwex = 0.68,
-             vsep = ct_sep,
-             labels = ct_labels)
+             ylab = "R vs Python correlation",
+             boxwex = 0.68, vsep = ct_sep, labels = ct_labels)
 
   usr <- par("usr")
   text(x = ct_mid, y = usr[4] + 0.02 * diff(usr[3:4]),
        labels = meths[seq_along(ct_mid)], font = 2, cex = 0.95, xpd = TRUE)
 
-  tag(panel)
-  panel <- panel + 1L
+  tag(panel); panel <- panel + 1L
+
+  # --- seed variability -----------------------------------------------------
+  par(mar = c(10.5, 5.0, 3.0, 0.8))
 
   if (has_variability) {
     dl <- rbind(
@@ -678,11 +948,52 @@ draw_figure <- function() {
                label_at = seq(2, by = 3, length.out = nm))
 
     legend("topleft", c("Py-Py", "R-R", "R-Py"),
-           fill = c(COL_PY, COL_R, COL_CROSS), border = NA,
-           bty = "n", cex = 0.9)
-
-    tag(panel)
+           fill = c(COL_PY, COL_R, COL_CROSS), border = NA, bty = "n", cex = 0.9)
+  } else {
+    plot.new()
   }
+
+  tag(panel); panel <- panel + 1L
+
+  # --- ground truth: correlation by method and implementation ---------------
+  par(mar = c(10.5, 5.0, 3.0, 0.8))
+
+  if (has_gt) {
+    nm <- nlevels(droplevels(gt$method))
+
+    styled_box(gt$cor, interaction(gt$impl, gt$method, drop = TRUE),
+               fills = rep(c(COL_R, COL_PY), nm),
+               ylab = "correlation with signature truth",
+               boxwex = 0.68,
+               vsep = if (nm > 1) seq(2.5, by = 2, length.out = nm - 1) else NULL,
+               labels = levels(droplevels(gt$method)),
+               label_at = seq(1.5, by = 2, length.out = nm))
+
+    legend("bottomleft", c("R", "Python"),
+           fill = c(COL_R, COL_PY), border = NA, bty = "n", cex = 0.9)
+  } else {
+    plot.new()
+  }
+
+  tag(panel); panel <- panel + 1L
+
+  # --- ground truth: correlation by cell type -------------------------------
+  par(mar = c(10.5, 5.0, 3.0, 0.8))
+
+  if (has_gt) {
+    styled_box(gt$cor, gt$ct_group,
+               fills = COL_CROSS,
+               ylab = "correlation with signature truth",
+               boxwex = 0.68, vsep = gtct_sep, labels = gtct_labels)
+
+    usr <- par("usr")
+    text(x = gtct_mid, y = usr[4] + 0.02 * diff(usr[3:4]),
+         labels = meths[seq_along(gtct_mid)], font = 2, cex = 0.95, xpd = TRUE)
+  } else {
+    plot.new()
+  }
+
+  tag(panel)
 
   layout(1)
 }
@@ -699,8 +1010,6 @@ draw_figure()
 dev.off()
 
 log_msg("Figures written to %s", normalizePath(OUT_DIR))
-
-draw_figure()
 
 log_msg("Methods compared: %s", paste(meths, collapse = ", "))
 log_msg("Done.")
