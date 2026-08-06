@@ -25,7 +25,7 @@ DATA_ROOT = Path(
 )
 
 TRAIN_PATH = DATA_ROOT / "train_bulk.h5ad"
-TEST_DIR = DATA_ROOT / "test"
+TEST_DIR = DATA_ROOT / "old_test_nogenenames"
 
 RUN_LABEL = "otsweep"
 
