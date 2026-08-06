@@ -57,17 +57,97 @@ print(table(sc_celltype))
 rm(sc); gc(verbose = FALSE)
 
 # ---------------------------------------------------------------------------
+# Discover pseudo-bulk files
+# ---------------------------------------------------------------------------
+
+pb_files <- list.files(PBULK_DIR, pattern = "\\.rds$", full.names = TRUE)
+
+if (length(pb_files) == 0L) stop("No .rds files found in: ", PBULK_DIR)
+
+run_num <- suppressWarnings(as.integer(gsub("\\D", "", basename(pb_files))))
+pb_files <- pb_files[order(run_num, na.last = TRUE)]
+
+log_msg("Found %d pseudo-bulk file(s)", length(pb_files))
+
+# ---------------------------------------------------------------------------
+# Cell-type vocabulary
+#
+# The ground-truth proportions define the authoritative set of cell types.
+# Any cell type appearing only in `used_samples_by_ct` is dropped: those cells
+# were drawn by the simulator but are not part of the benchmark's ground truth,
+# so a signature column for them would have nothing to be scored against.
+# ---------------------------------------------------------------------------
+
+log_msg("Scanning for the cell-type vocabulary")
+
+gt_levels    <- character(0)
+usage_levels <- character(0)
+
+for (f in pb_files) {
+  bulk <- readRDS(f)
+
+  if (is.null(bulk$used_samples_by_ct)) {
+    stop("No 'used_samples_by_ct' in: ", f)
+  }
+  if (is.null(bulk$ground_truth_proportions)) {
+    stop("No 'ground_truth_proportions' in: ", f)
+  }
+
+  gt_cols <- colnames(bulk$ground_truth_proportions)
+  if (is.null(gt_cols)) {
+    stop("'ground_truth_proportions' has no column names in: ", f)
+  }
+
+  gt_levels    <- union(gt_levels, gt_cols)
+  usage_levels <- union(
+    usage_levels,
+    unique(unlist(lapply(bulk$used_samples_by_ct, names), use.names = FALSE))
+  )
+
+  rm(bulk); gc(verbose = FALSE)
+}
+
+celltype_levels <- gt_levels
+
+dropped <- setdiff(usage_levels, celltype_levels)
+if (length(dropped)) {
+  log_msg("Dropping %d cell type(s) present in usage records but absent from ground truth: %s",
+          length(dropped), paste(dropped, collapse = ", "))
+}
+
+missing_from_usage <- setdiff(celltype_levels, usage_levels)
+if (length(missing_from_usage)) {
+  warning("cell types in ground truth but never drawn in usage records: ",
+          paste(missing_from_usage, collapse = ", "), call. = FALSE)
+}
+
+log_msg("Cell types retained (%d): %s",
+        length(celltype_levels), paste(celltype_levels, collapse = ", "))
+
+not_in_ref <- setdiff(celltype_levels, unique(sc_celltype))
+if (length(not_in_ref)) {
+  warning("retained cell types not present in the reference metadata: ",
+          paste(not_in_ref, collapse = ", "), call. = FALSE)
+}
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 flatten_usage <- function(entry) {
+  entry <- entry[names(entry) %in% celltype_levels]
+
+  if (!length(entry)) {
+    return(list(idx = integer(0), grp = character(0)))
+  }
+
   cts <- names(entry)
   idx <- unlist(entry, use.names = FALSE)
   grp <- rep(cts, times = vapply(entry, length, integer(1)))
 
   keep <- !is.na(idx) & idx >= 1L & idx <= ncol(counts)
   if (!all(keep)) {
-    warning("dropping ", sum(!keep), " out-of-range cell indices")
+    warning("dropping ", sum(!keep), " out-of-range cell indices", call. = FALSE)
   }
 
   list(idx = as.integer(idx[keep]), grp = grp[keep])
@@ -106,44 +186,6 @@ cpm_normalise <- function(m) {
 }
 
 # ---------------------------------------------------------------------------
-# Discover pseudo-bulk files and the full cell-type vocabulary
-# ---------------------------------------------------------------------------
-
-pb_files <- list.files(PBULK_DIR, pattern = "\\.rds$", full.names = TRUE)
-
-if (length(pb_files) == 0L) stop("No .rds files found in: ", PBULK_DIR)
-
-run_num <- suppressWarnings(as.integer(gsub("\\D", "", basename(pb_files))))
-pb_files <- pb_files[order(run_num, na.last = TRUE)]
-
-log_msg("Found %d pseudo-bulk file(s)", length(pb_files))
-
-log_msg("Scanning for the full cell-type vocabulary")
-celltype_levels <- character(0)
-
-for (f in pb_files) {
-  bulk <- readRDS(f)
-  if (is.null(bulk$used_samples_by_ct)) {
-    stop("No 'used_samples_by_ct' in: ", f)
-  }
-  celltype_levels <- union(
-    celltype_levels,
-    unique(unlist(lapply(bulk$used_samples_by_ct, names), use.names = FALSE))
-  )
-  rm(bulk); gc(verbose = FALSE)
-}
-
-celltype_levels <- sort(celltype_levels)
-log_msg("Cell types (%d): %s", length(celltype_levels),
-        paste(celltype_levels, collapse = ", "))
-
-extra <- setdiff(celltype_levels, unique(sc_celltype))
-if (length(extra)) {
-  warning("cell types in usage records but not in the reference metadata: ",
-          paste(extra, collapse = ", "))
-}
-
-# ---------------------------------------------------------------------------
 # Per-file: per-sample signatures + one global signature per file
 # ---------------------------------------------------------------------------
 
@@ -151,6 +193,7 @@ pooled_sum   <- matrix(0, nrow = length(genes), ncol = length(celltype_levels),
                        dimnames = list(genes, celltype_levels))
 pooled_count <- setNames(numeric(length(celltype_levels)), celltype_levels)
 n_samples_total <- 0L
+n_dropped_cells_total <- 0
 
 file_summary <- list()
 
@@ -169,7 +212,19 @@ for (f in pb_files) {
          length(usage), " usage records")
   }
 
+  gt_cols_here <- colnames(bulk$ground_truth_proportions)
+
   rm(bulk); gc(verbose = FALSE)
+
+  n_dropped_cells <- sum(vapply(usage, function(u) {
+    off <- u[!(names(u) %in% celltype_levels)]
+    if (!length(off)) 0L else sum(vapply(off, length, integer(1)))
+  }, integer(1)))
+
+  if (n_dropped_cells > 0) {
+    log_msg("  ignoring %d cell draw(s) from non-ground-truth cell types",
+            n_dropped_cells)
+  }
 
   per_sample <- vector("list", length(usage))
   names(per_sample) <- sample_names
@@ -250,11 +305,13 @@ for (f in pb_files) {
           length(per_sample), run_id)
 
   file_summary[[length(file_summary) + 1L]] <- data.frame(
-    run_id      = run_id,
-    n_samples   = length(usage),
-    n_celltypes = sum(run_count > 0),
-    source_file = f,
-    stringsAsFactors = FALSE
+    run_id            = run_id,
+    n_samples         = length(usage),
+    n_celltypes_gt    = length(gt_cols_here),
+    n_celltypes_used  = sum(run_count > 0),
+    n_cells_ignored   = n_dropped_cells,
+    source_file       = f,
+    stringsAsFactors  = FALSE
   )
 
   # ---- accumulate into the pooled global ----------------------------------
@@ -262,6 +319,7 @@ for (f in pb_files) {
   pooled_sum      <- pooled_sum + run_sum
   pooled_count    <- pooled_count + run_count
   n_samples_total <- n_samples_total + length(usage)
+  n_dropped_cells_total <- n_dropped_cells_total + n_dropped_cells
 
   rm(usage, per_sample, n_cells_mat, run_sum, run_mean, run_cpm)
   gc(verbose = FALSE)
@@ -278,6 +336,10 @@ pooled_mean[, !nz] <- 0
 
 log_msg("Pooled global signature: %d genes x %d cell types (from %d samples)",
         nrow(pooled_mean), ncol(pooled_mean), n_samples_total)
+if (n_dropped_cells_total > 0) {
+  log_msg("Ignored %d cell draw(s) in total from non-ground-truth cell types",
+          n_dropped_cells_total)
+}
 print(pooled_count)
 
 saveRDS(pooled_mean, file.path(OUT_GLOBAL, "pooled_global_signature_counts.rds"))
@@ -297,6 +359,11 @@ log_msg("Building reference-wide signature from all %d cells", ncol(counts))
 
 f_all <- factor(sc_celltype, levels = celltype_levels)
 keep_all <- !is.na(f_all)
+
+if (!all(keep_all)) {
+  log_msg("  %d reference cell(s) excluded: label not in ground truth",
+          sum(!keep_all))
+}
 
 n_all <- as.vector(table(f_all))
 w_all <- ifelse(n_all[as.integer(f_all[keep_all])] > 0,
@@ -336,5 +403,9 @@ write.table(
   file = file.path(OUT_DIR, "run_summary.tsv"),
   sep = "\t", quote = FALSE, row.names = FALSE
 )
+
+if (length(dropped)) {
+  writeLines(dropped, file.path(OUT_DIR, "ignored_celltypes.txt"))
+}
 
 log_msg("Done. Output in %s", OUT_DIR)
