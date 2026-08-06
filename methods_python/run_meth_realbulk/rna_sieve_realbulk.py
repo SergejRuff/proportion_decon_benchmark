@@ -104,9 +104,14 @@ CELLTYPE_UNS_KEY = "cell_types"
 CI_SIG_LEVELS = [0.95, 0.90, 0.80]
 MIN_COMPONENT_SUM = 0.0
 
-# Datasets on a log/intensity scale rather than counts. RNA-Sieve assumes
-# count-like input, so these are exponentiated back to a linear scale first.
-LOG_SCALE_DATASETS = {"GSE65133"}
+# When False, any dataset whose prediction file already exists is skipped, so a
+# rerun only fills in what failed previously.
+OVERWRITE = False
+
+# Datasets stored on a log scale. GSE65133 is NOT one of them: its values run
+# from 66 to 16267, i.e. linear Illumina intensity. Exponentiating it overflowed
+# float32 to inf, which reached cvxpy as NaN and raised a DCPError.
+LOG_SCALE_DATASETS = set()
 
 
 # =============================================================================
@@ -169,7 +174,11 @@ def intersect_genes(train_adata, test_adata):
     ]
 
     if len(common_genes) == 0:
-        raise ValueError("No intersecting genes between train and test.")
+        raise ValueError(
+            "No intersecting genes between train and test. "
+            f"train e.g. {list(train_adata.var_names[:3])}, "
+            f"test e.g. {list(test_adata.var_names[:3])}"
+        )
 
     train_sub = train_adata[:, common_genes].copy()
     test_sub = test_adata[:, common_genes].copy()
@@ -209,14 +218,40 @@ def build_counts_by_celltype_from_training_pseudobulk(train_sub, celltypes):
 
 
 def make_bulk_psi(test_sub, run_id):
-    test_x = adata_to_df(test_sub)
+    """
+    Bulk matrix as genes x samples, on a linear scale and free of non-finite
+    values. Any log-scale correction is guarded by an empirical range check, so
+    a mislabelled dataset is left alone rather than exponentiated to inf.
+    """
+    test_x = adata_to_df(test_sub).astype(np.float64)
+
+    mx = float(np.nanmax(test_x.values))
 
     if run_id in LOG_SCALE_DATASETS:
-        print(f"{run_id} is log-scale: applying expm1 before fitting", flush=True)
-        test_x = np.expm1(test_x)
-        test_x[test_x < 0] = 0.0
+        if mx <= 30:
+            print(f"{run_id}: log-scale (max {mx:.2f}), applying expm1",
+                  flush=True)
+            test_x = np.expm1(test_x)
+        else:
+            print(f"{run_id}: max {mx:.2f} is not log-scale, leaving unchanged",
+                  flush=True)
 
-    psis = test_x.values.T.astype(np.float32)
+    v = test_x.values
+
+    n_bad = int((~np.isfinite(v)).sum())
+    if n_bad:
+        print(f"zeroing {n_bad} non-finite value(s)", flush=True)
+        v[~np.isfinite(v)] = 0.0
+
+    n_neg = int((v < 0).sum())
+    if n_neg:
+        print(f"clipping {n_neg} negative value(s) to zero", flush=True)
+        v[v < 0] = 0.0
+
+    print(f"psi range: {v.min():.3f} to {v.max():.3f}, "
+          f"median {np.median(v):.3f}", flush=True)
+
+    psis = v.T.astype(np.float32)
     sample_names = list(test_x.index)
 
     return psis, sample_names
@@ -273,6 +308,22 @@ def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
 
+    pred_file = OUT_PRED / f"{run_id}_rnasieve_{RUN_LABEL}_proportions.tsv"
+
+    if pred_file.exists() and not OVERWRITE:
+        print("\n" + "=" * 80, flush=True)
+        print(f"Skipping {run_id}: prediction already exists", flush=True)
+        print(" ", pred_file, flush=True)
+        print("=" * 80, flush=True)
+        return {
+            "run_label": RUN_LABEL,
+            "train_file": str(TRAIN_PATH),
+            "test_file": str(test_path),
+            "run_id": run_id,
+            "prediction_file": str(pred_file),
+            "status": "skipped",
+        }
+
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
     print("=" * 80, flush=True)
@@ -300,9 +351,11 @@ def run_one_test_file(train_adata, test_path):
         missing = [c for c in test_truth.columns if c not in celltypes]
         extra = [c for c in celltypes if c not in test_truth.columns]
         if missing:
-            print("WARNING: truth cell types absent from reference:", missing, flush=True)
+            print("WARNING: truth cell types absent from reference:", missing,
+                  flush=True)
         if extra:
-            print("NOTE: reference cell types absent from truth:", extra, flush=True)
+            print("NOTE: reference cell types absent from truth:", extra,
+                  flush=True)
         test_truth.to_csv(intermediate_dir / "cytometry_truth.tsv", sep="\t")
     else:
         print("No numeric truth columns found in test .obs", flush=True)
@@ -336,7 +389,6 @@ def run_one_test_file(train_adata, test_path):
         celltypes=celltypes,
     )
 
-    pred_file = OUT_PRED / f"{run_id}_rnasieve_{RUN_LABEL}_proportions.tsv"
     pred.to_csv(pred_file, sep="\t")
 
     print("Saved predictions:", pred_file, flush=True)
@@ -357,7 +409,8 @@ def run_one_test_file(train_adata, test_path):
             )
 
             ci_files.append(str(ci_file))
-            print(f"Saved confidence intervals for sig={sig}:", ci_file, flush=True)
+            print(f"Saved confidence intervals for sig={sig}:", ci_file,
+                  flush=True)
 
         except Exception as e:
             print(
@@ -403,6 +456,7 @@ def run_one_test_file(train_adata, test_path):
         "log_scale_corrected": run_id in LOG_SCALE_DATASETS,
         "used_pseudobulk_weighted_reference": True,
         "rnasieve_scipy_x0_patch": True,
+        "status": "complete",
     }
 
 
@@ -447,8 +501,11 @@ def main():
         tag = f"task{task_id}"
 
     print("Run label:", RUN_LABEL, flush=True)
+    print("Overwrite existing:", OVERWRITE, flush=True)
     print("Training file:", TRAIN_PATH, flush=True)
     print("Total test files:", len(test_files), flush=True)
+    for i, p in enumerate(test_files):
+        print(f"  [{i}] {p.name}", flush=True)
     print("This task processes:", [str(p) for p in selected], flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
 
@@ -467,7 +524,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
 
-    summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
+    summary_file = OUT_LOG / f"run_summary_{tag}_rerun.tsv"
     summary_df.to_csv(summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
