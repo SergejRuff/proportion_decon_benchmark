@@ -21,24 +21,25 @@ warnings.filterwarnings("ignore")
 
 DATA_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
-    "bulk_deconvolution/data/data_derived/covid_immune_atlas/train_test_data"
+    "bulk_deconvolution/data/data_derived/real_bulk/h5ad_files"
 )
 
-TRAIN_PATH = DATA_ROOT / "train_bulk.h5ad"
-TEST_DIR = DATA_ROOT / "old_test_nogenenames"
+TRAIN_PATH = DATA_ROOT / "train_data" / "pbmc_healthy_pb.h5ad"
+TEST_DIR = DATA_ROOT / "test_data"
 
-RUN_LABEL = "otsweep"
+RUN_LABEL = "realdata_otsweep"
 
 OUTPUT_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
-    "bulk_deconvolution/output/omics_cov_otsweep"
+    "bulk_deconvolution/output/omics_realdata_otsweep"
 )
 
 OUT_PRED = OUTPUT_ROOT / "predictions"
 OUT_PER_MODEL = OUTPUT_ROOT / "per_model"
+OUT_INTERMEDIATE = OUTPUT_ROOT / "intermediate"
 OUT_LOG = OUTPUT_ROOT / "logs"
 
-for d in (OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_LOG):
+for d in (OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_INTERMEDIATE, OUT_LOG):
     d.mkdir(parents=True, exist_ok=True)
 
 
@@ -85,13 +86,31 @@ def get_celltypes(train_adata):
     return list(numeric.columns)
 
 
+def get_test_truth(test_adata):
+    """
+    Cytometry ground truth from the test .obs, if present. Captured before the
+    dummy obs is attached; never used for fitting.
+    """
+    truth = test_adata.obs.select_dtypes(include=[np.number]).copy()
+
+    if truth.shape[1] == 0:
+        return None
+
+    truth.index = test_adata.obs_names.astype(str)
+    return truth
+
+
 def intersect_genes(train_adata, test_adata):
     """Subset both to shared genes, preserving the training gene order."""
     test_genes = set(map(str, test_adata.var_names))
     common = [g for g in map(str, train_adata.var_names) if g in test_genes]
 
     if len(common) == 0:
-        raise ValueError("No intersecting genes between train and test.")
+        raise ValueError(
+            "No intersecting genes between train and test. "
+            f"train e.g. {list(train_adata.var_names[:3])}, "
+            f"test e.g. {list(test_adata.var_names[:3])}"
+        )
 
     train_sub = train_adata[:, common].copy()
     test_sub = test_adata[:, common].copy()
@@ -156,12 +175,35 @@ def run_one_test_file(train_adata, test_path, ot_weight):
     test_adata = sc.read_h5ad(test_path)
     test_adata.var_names_make_unique()
 
+    test_truth = get_test_truth(test_adata)
+
     train_sub, test_sub, common = intersect_genes(train_adata, test_adata)
     print("Intersected gene number:", len(common), flush=True)
 
     celltypes = get_celltypes(train_sub)
     train_sub.uns[CELLTYPE_UNS_KEY] = list(celltypes)
     print("Cell types:", celltypes, flush=True)
+
+    intermediate_dir = OUT_INTERMEDIATE / run_id
+    intermediate_dir.mkdir(parents=True, exist_ok=True)
+
+    truth_file = intermediate_dir / "cytometry_truth.tsv"
+
+    if test_truth is not None:
+        print("Cytometry truth columns:", list(test_truth.columns), flush=True)
+        missing = [c for c in test_truth.columns if c not in celltypes]
+        extra = [c for c in celltypes if c not in test_truth.columns]
+        if missing:
+            print("WARNING: truth cell types absent from reference:", missing,
+                  flush=True)
+        if extra:
+            print("NOTE: reference cell types absent from truth:", extra,
+                  flush=True)
+        if not truth_file.exists():
+            test_truth.to_csv(truth_file, sep="\t")
+    else:
+        print("No numeric truth columns found in test .obs", flush=True)
+
     train_sub.obs = train_sub.obs.loc[:, celltypes].copy()
     train_sub.obs = train_sub.obs.apply(pd.to_numeric).astype(np.float32)
 
@@ -215,6 +257,7 @@ def run_one_test_file(train_adata, test_path, ot_weight):
         "n_genes": len(common),
         "n_celltypes": len(celltypes),
         "n_ensemble_models": len(per_model_frames),
+        "has_truth": test_truth is not None,
         "scaled": SCALE,
         "batch_size": BATCH_SIZE,
         "epochs": EPOCHS,
@@ -260,13 +303,17 @@ def main():
 
     print("Run label:", RUN_LABEL, flush=True)
     print("Training file:", TRAIN_PATH, flush=True)
-    print("Test files:", len(test_files), flush=True)
+    print("Test directory:", TEST_DIR, flush=True)
+    print("Test files:", [p.name for p in test_files], flush=True)
     print("All OT weights:", OT_WEIGHTS, flush=True)
     print("This task runs OT weight(s):", weights, flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
 
     train_adata = sc.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()
+
+    print("Train shape:", train_adata.shape, flush=True)
+    print("Train genes e.g.:", list(train_adata.var_names[:5]), flush=True)
 
     summaries = []
 
