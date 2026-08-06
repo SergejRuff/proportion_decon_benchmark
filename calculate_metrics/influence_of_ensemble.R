@@ -2,6 +2,7 @@
 
 suppressPackageStartupMessages({
   library(data.table)
+  library(ragg)
 })
 
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
@@ -16,7 +17,8 @@ for (d in c(OUT_DIR, OUT_FIG, OUT_TAB)) {
 
 OUT_NAME <- "ensemble_influence"
 
-
+# Only ensemble methods. TAPE trains a single model and has no per-model
+# output, so it cannot contribute to an ensemble-vs-single comparison.
 SOURCES <- list(
   omicstweezer = list(
     label = "omicstweezer",
@@ -36,20 +38,6 @@ SOURCES <- list(
     label = "scaden",
     ens_root = file.path(PROJ, "output/scaden_cov_10seeds/predictions"),
     ens_glob = "_scaden_predictions\\.txt$",
-    per_model_root = NULL,
-    per_model_glob = NULL
-  ),
-  tape_overall = list(
-    label = "tape_overall",
-    ens_root = file.path(PROJ, "output/tape_cov_10seeds/predictions/overall"),
-    ens_glob = "\\.tsv$",
-    per_model_root = NULL,
-    per_model_glob = NULL
-  ),
-  tape_persample = list(
-    label = "tape_persample",
-    ens_root = file.path(PROJ, "output/tape_cov_10seeds/predictions/per_sample"),
-    ens_glob = "\\.tsv$",
     per_model_root = NULL,
     per_model_glob = NULL
   )
@@ -196,8 +184,7 @@ stack_across_members <- function(paths) {
 
 row_range <- function(M) {
   if (ncol(M) < 2L) return(rep(NA_real_, nrow(M)))
-  matrixStats_available <- requireNamespace("matrixStats", quietly = TRUE)
-  if (matrixStats_available) {
+  if (requireNamespace("matrixStats", quietly = TRUE)) {
     matrixStats::rowMaxs(M, na.rm = TRUE) - matrixStats::rowMins(M, na.rm = TRUE)
   } else {
     apply(M, 1, function(x) diff(range(x, na.rm = TRUE)))
@@ -239,7 +226,18 @@ for (key in names(SOURCES)) {
     next
   }
 
-  k <- if (is.null(pm_idx)) 1L else length(unique(pm_idx$member))
+  k <- if (is.null(pm_idx)) NA_integer_ else length(unique(pm_idx$member))
+
+  if (!is.null(pm_idx)) {
+    per_ds <- tapply(pm_idx$member, list(pm_idx$seed, pm_idx$dataset), length)
+    if (length(unique(as.vector(per_ds[!is.na(per_ds)]))) > 1L) {
+      log_msg("  WARNING: %s has an inconsistent member count across runs",
+              src$label)
+    }
+    log_msg("  %s member files: %s", src$label,
+            paste(sort(unique(pm_idx$member_name))[seq_len(min(8L, k))],
+                  collapse = ", "))
+  }
 
   available[[key]] <- list(
     label = src$label,
@@ -249,7 +247,8 @@ for (key in names(SOURCES)) {
     has_per_model = !is.null(pm_idx)
   )
 
-  log_msg("  %s: k = %d, %d dataset(s)", src$label, k,
+  log_msg("  %s: k = %s, %d dataset(s)", src$label,
+          ifelse(is.na(k), "unknown (no per-model output)", k),
           length(unique(ens_idx$dataset)))
 }
 
@@ -327,7 +326,7 @@ t2_list <- list()
 for (key in names(available)) {
   src <- available[[key]]
 
-  if (!src$has_per_model || src$k < 2L) {
+  if (!src$has_per_model || is.na(src$k) || src$k < 2L) {
     log_msg("  %s: no per-model output, skipping Test 2", src$label)
     next
   }
@@ -470,10 +469,6 @@ log_msg("Tables written to %s", OUT_TAB)
 
 meths <- names(available)
 meths <- meths[meths %in% unique(t1$method)]
-labs <- vapply(available[meths], `[[`, character(1), "label")
-
-has_single <- vapply(meths, function(m)
-  any(is.finite(t1$range_single[t1$method == m])), logical(1))
 
 tag <- function(i) {
   mtext(LETTERS[i], side = 3, adj = 0, line = 0.6, font = 2, cex = CEX_TAG)
@@ -487,9 +482,8 @@ rot_labels <- function(at, labels, cex) {
 
 styled_box <- function(values, groups, fills, ylab, ref = NULL,
                        boxwex = 0.62, vsep = NULL, labels = NULL,
-                       label_at = NULL, log_y = FALSE) {
+                       label_at = NULL) {
   keep <- is.finite(values)
-  if (log_y) keep <- keep & values > 0
   values <- values[keep]
   groups <- droplevels(as.factor(groups[keep]))
 
@@ -502,8 +496,7 @@ styled_box <- function(values, groups, fills, ylab, ref = NULL,
   nb <- ncol(bs$stats)
 
   plot(NA, xlim = c(0.4, nb + 0.6), ylim = ylim,
-       axes = FALSE, xlab = "", ylab = ylab, cex.lab = CEX_LAB,
-       log = if (log_y) "y" else "")
+       axes = FALSE, xlab = "", ylab = ylab, cex.lab = CEX_LAB)
 
   at <- pretty(ylim, 6)
   abline(h = at, col = COL_GRID, lwd = 1.1)
@@ -528,8 +521,6 @@ styled_box <- function(values, groups, fills, ylab, ref = NULL,
 }
 
 draw_figure <- function() {
-
-  n_panels <- 4L + as.integer(!is.null(t2))
 
   layout_matrix <- if (!is.null(t2)) {
     rbind(c(1, 1, 2, 2),
@@ -557,38 +548,64 @@ draw_figure <- function() {
   dl$kind <- factor(dl$kind, levels = c("ensemble", "single"))
   dl <- dl[!is.na(dl$method), ]
 
-  grp <- droplevels(interaction(dl$kind, dl$method, drop = TRUE))
+  grp <- droplevels(interaction(dl$kind, dl$method, drop = TRUE, sep = "|"))
   present <- levels(grp)
+
   fills <- ifelse(grepl("^ensemble", present), COL_ENS, COL_SINGLE)
+
+  bl <- paste0(sub("^[^|]+\\|", "", present), "\n",
+               ifelse(grepl("^ensemble", present), "ensemble", "single"))
 
   styled_box(dl$v, grp, fills = fills,
              ylab = "seed-induced range of one prediction",
-             boxwex = 0.68, labels = sub("^[a-z]+\\.", "", present))
+             boxwex = 0.68, labels = bl)
 
   legend("topright", c("ensemble mean", "single member"),
          fill = c(COL_ENS, COL_SINGLE), border = NA, bty = "n", cex = 0.9)
 
   tag(panel); panel <- panel + 1L
 
-  
-  par(mar = c(5.0, 5.0, 3.0, 0.8))
+  # --- B: observed vs predicted variance reduction ----------------------
+  par(mar = c(6.5, 5.0, 3.0, 0.8))
 
   d <- t1_summary[is.finite(t1_summary$observed_reduction), ]
 
   if (nrow(d)) {
-    lim <- range(c(1, d$observed_reduction, d$predicted_sqrt_k), finite = TRUE)
-    lim <- lim + c(-1, 1) * 0.15 * diff(lim)
+    d <- d[order(d$method), ]
+    at <- seq_len(nrow(d))
 
-    plot(d$predicted_sqrt_k, d$observed_reduction,
-         xlim = lim, ylim = lim, pch = 21, bg = COL_PT, cex = 2.0,
-         xlab = expression(paste("predicted reduction  ", sqrt(k))),
-         ylab = "observed reduction (single / ensemble)",
-         cex.axis = CEX_AX, cex.lab = CEX_LAB)
-    abline(0, 1, col = COL_REF, lwd = 1.8, lty = 2)
-    text(d$predicted_sqrt_k, d$observed_reduction, labels = d$method,
-         pos = 4, cex = 0.85, xpd = TRUE)
+    ylim <- range(c(1, d$observed_reduction, d$predicted_sqrt_k),
+                  finite = TRUE, na.rm = TRUE)
+    ylim <- ylim + c(-1, 1) * 0.15 * diff(ylim)
+
+    plot(NA, xlim = c(0.4, nrow(d) + 0.6), ylim = ylim, axes = FALSE,
+         xlab = "", ylab = "variance reduction factor", cex.lab = CEX_LAB)
+    abline(h = pretty(ylim, 6), col = COL_GRID, lwd = 1.1)
+
+    # 1 = ensembling gives no reduction at all
+    abline(h = 1, col = COL_REF, lwd = 2, lty = 3)
+
+    segments(at, d$observed_reduction, at, d$predicted_sqrt_k,
+             col = COL_EDGE, lwd = 1.2)
+    points(at, d$predicted_sqrt_k, pch = 24, bg = COL_ENS, cex = 1.6)
+    points(at, d$observed_reduction, pch = 21, bg = COL_PT, cex = 1.8)
+
+    axis(2, at = pretty(ylim, 6), las = 1, cex.axis = CEX_AX,
+         col = NA, col.ticks = COL_EDGE, tcl = -0.3)
+    box(col = COL_EDGE)
+
+    rot_labels(at, sprintf("%s (k = %d)", d$method, d$k), CEX_XLAB)
+
+    legend("topleft",
+           c(expression(paste("predicted  ", sqrt(k))),
+             "observed (single / ensemble)",
+             "no reduction"),
+           pch = c(24, 21, NA), pt.bg = c(COL_ENS, COL_PT, NA),
+           lty = c(NA, NA, 3), lwd = c(NA, NA, 2), col = c(1, 1, COL_REF),
+           bty = "n", cex = 0.85)
   } else {
     plot.new()
+    text(0.5, 0.5, "no per-model output available", cex = 1.1)
   }
 
   tag(panel); panel <- panel + 1L
@@ -596,7 +613,8 @@ draw_figure <- function() {
   # --- C: ECDF of seed-induced range ------------------------------------
   par(mar = c(5.0, 5.0, 3.0, 0.8))
 
-  vals <- t1$range_ens[is.finite(t1$range_ens) & t1$range_ens > 0]
+  vals <- c(t1$range_ens, t1$range_single)
+  vals <- vals[is.finite(vals) & vals > 0]
   xr <- range(vals, na.rm = TRUE)
 
   plot(NA, xlim = xr, ylim = c(0, 1), log = "x",
@@ -612,16 +630,18 @@ draw_figure <- function() {
     ve <- t1$range_ens[t1$method == m]
     ve <- ve[is.finite(ve) & ve > 0]
     if (length(ve)) lines(ecdf(ve), col = COL_ENS, lty = ltys[i],
-                          lwd = 2, do.points = FALSE)
+                          lwd = 2.2, do.points = FALSE)
 
     vs <- t1$range_single[t1$method == m]
     vs <- vs[is.finite(vs) & vs > 0]
     if (length(vs)) lines(ecdf(vs), col = COL_SINGLE, lty = ltys[i],
-                          lwd = 2, do.points = FALSE)
+                          lwd = 2.2, do.points = FALSE)
   }
 
-  legend("bottomright", legend = meths, lty = ltys, lwd = 2,
-         col = COL_EDGE, bty = "n", cex = 0.8)
+  legend("bottomright", legend = meths, lty = ltys, lwd = 2.2,
+         col = COL_EDGE, bty = "n", cex = 0.85)
+  legend("topleft", c("ensemble mean", "single member"),
+         lwd = 2.2, col = c(COL_ENS, COL_SINGLE), bty = "n", cex = 0.85)
 
   tag(panel); panel <- panel + 1L
 
@@ -661,6 +681,7 @@ draw_figure <- function() {
            pt.bg = c(COL_ENS, COL_SINGLE), pch = 21, bty = "n", cex = 0.9)
   } else {
     plot.new()
+    text(0.5, 0.5, "no per-model output available", cex = 1.1)
   }
 
   tag(panel); panel <- panel + 1L
@@ -676,13 +697,16 @@ draw_figure <- function() {
     dl2 <- dl2[is.finite(dl2$v), ]
     dl2$kind <- factor(dl2$kind, levels = c("within", "across"))
 
-    grp2 <- droplevels(interaction(dl2$kind, dl2$method, drop = TRUE))
+    grp2 <- droplevels(interaction(dl2$kind, dl2$method, drop = TRUE, sep = "|"))
     present2 <- levels(grp2)
     fills2 <- ifelse(grepl("^within", present2), COL_SINGLE, COL_ENS)
 
+    bl2 <- paste0(sub("^[^|]+\\|", "", present2), "\n",
+                  ifelse(grepl("^within", present2), "within seed", "across seeds"))
+
     styled_box(dl2$v, grp2, fills = fills2,
                ylab = "spread of one prediction",
-               boxwex = 0.68, labels = sub("^[a-z]+\\.", "", present2))
+               boxwex = 0.68, labels = bl2)
 
     legend("topright", c("across members, fixed seed", "across seeds, ensemble"),
            fill = c(COL_SINGLE, COL_ENS), border = NA, bty = "n", cex = 0.85)
@@ -693,16 +717,32 @@ draw_figure <- function() {
   layout(1)
 }
 
-pdf(file.path(OUT_FIG, paste0(OUT_NAME, ".pdf")),
-    width = FIG_W, height = FIG_H, useDingbats = FALSE)
+pdf_path <- file.path(OUT_FIG, paste0(OUT_NAME, ".pdf"))
+tif_path <- file.path(OUT_FIG, paste0(OUT_NAME, ".tif"))
+
+pdf(pdf_path, width = FIG_W, height = FIG_H, useDingbats = FALSE)
 draw_figure()
 dev.off()
 
-tiff(file.path(OUT_FIG, paste0(OUT_NAME, ".tif")),
-     width = FIG_W, height = FIG_H, units = "in", res = FIG_DPI,
-     compression = "lzw", type = "cairo")
+log_msg("wrote %s (%.1f MB)", pdf_path, file.info(pdf_path)$size / 1024^2)
+
+ragg::agg_tiff(
+  filename = tif_path,
+  width = FIG_W,
+  height = FIG_H,
+  units = "in",
+  res = FIG_DPI,
+  compression = "lzw",
+  background = "white"
+)
 draw_figure()
 dev.off()
+
+if (!file.exists(tif_path) || file.info(tif_path)$size == 0) {
+  stop("ragg::agg_tiff produced no output at ", tif_path)
+}
+
+log_msg("wrote %s (%.1f MB)", tif_path, file.info(tif_path)$size / 1024^2)
 
 log_msg("Figures written to %s", OUT_FIG)
 log_msg("Methods included: %s", paste(meths, collapse = ", "))
