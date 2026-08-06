@@ -3,8 +3,8 @@
 #SBATCH --partition=standard96s:shared
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=120G
-#SBATCH --time=06:00:00
+#SBATCH --mem=250G
+#SBATCH --time=48:00:00
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -33,22 +33,23 @@ on_exit() {
     exit "${exit_code}"
 }
 
+on_term() {
+    echo >&2
+    echo "Received SIGTERM at $(date) - likely walltime." >&2
+    echo "Completed stages are cached in ${OUTPUT_ROOT}/cache;" >&2
+    echo "resubmitting will resume from there." >&2
+    exit 143
+}
+
 trap on_exit EXIT
+trap on_term TERM
 
 echo "Job ID:       ${SLURM_JOB_ID:-manual}"
-echo "Job name:     ${SLURM_JOB_NAME:-comp_expr_rpy}"
 echo "Node:         $(hostname)"
 echo "Started:      $(date)"
-echo "Repository:   ${REPO}"
 echo "R script:     ${SCRIPT}"
-echo "Output root:  ${OUTPUT_ROOT}"
-echo "Log directory:${LOG_DIR}"
+echo "Memory:       ${SLURM_MEM_PER_NODE:-unset} MB"
 echo "CPUs:         ${SLURM_CPUS_PER_TASK:-8}"
-
-if [[ ! -d "${REPO}" ]]; then
-    echo "ERROR: Repository does not exist: ${REPO}" >&2
-    exit 1
-fi
 
 if [[ ! -f "${SCRIPT}" ]]; then
     echo "ERROR: R script does not exist: ${SCRIPT}" >&2
@@ -60,33 +61,20 @@ if ! command -v Rscript >/dev/null 2>&1; then
     exit 1
 fi
 
-echo
-echo "Rscript: $(command -v Rscript)"
-
 Rscript -e '
 cat("R version: ", R.version.string, "\n", sep = "")
-cat(
-    "Matrix: ",
-    tryCatch(
-        as.character(packageVersion("Matrix")),
-        error = function(e) "not installed"
-    ),
-    "\n",
-    sep = ""
-)
+for (p in c("data.table", "matrixStats", "ragg")) {
+    cat(p, ": ", tryCatch(as.character(packageVersion(p)),
+        error = function(e) "not installed"), "\n", sep = "")
+}
 '
 
-export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
-export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
-export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
-export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
+export OMP_NUM_THREADS=2
+export OPENBLAS_NUM_THREADS=2
+export MKL_NUM_THREADS=2
+export NUMEXPR_NUM_THREADS=2
 
 cd "${REPO}"
-
-echo
-echo "Working directory: $(pwd)"
-echo "Running: Rscript --vanilla ${SCRIPT}"
-echo
 
 Rscript --vanilla "${SCRIPT}"
 

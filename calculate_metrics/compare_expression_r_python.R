@@ -3,14 +3,22 @@
 suppressPackageStartupMessages({
   library(data.table)
   library(Matrix)
+  library(ragg)
 })
+
+# data.table's per-thread buffers inflate RSS well beyond what R reports as
+# used. Two threads is plenty here: the cost is dominated by file reads.
+data.table::setDTthreads(2L)
 
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854"
 
 OUT_DIR <- file.path(PROJ, "bulk_deconvolution/output/expression_r_impplots")
 OUT_NAME <- "expression_r_python_comparison"
 
+CACHE_DIR <- file.path(OUT_DIR, "cache")
+
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
+dir.create(CACHE_DIR, recursive = TRUE, showWarnings = FALSE)
 
 SIG_DIR <- file.path(
   PROJ,
@@ -65,10 +73,17 @@ MAX_ROWS <- 300L
 MAX_GENES <- 4000L
 MAX_SCATTER_PER_METHOD <- 40000L
 
-# The variability block holds n_seeds^2 difference vectors in memory at once,
-# so it uses tighter caps than the paired comparison.
+# The ground-truth stage re-reads every prediction file twice, so it uses a
+# tighter row cap than the paired comparison.
+GT_MAX_ROWS <- 100L
+GT_MAX_GENES <- 3000L
+
+# The variability block holds n_seeds^2 difference vectors in memory at once.
 VAR_MAX_ROWS <- 100L
 VAR_MAX_GENES <- 2000L
+
+# Set TRUE to ignore any cached stage output and recompute from scratch.
+FORCE_RECOMPUTE <- FALSE
 
 FIG_W <- 16
 FIG_H <- 15
@@ -98,6 +113,24 @@ log_msg <- function(fmt, ...) {
   message("[", timestamp(), "] ", sprintf(fmt, ...))
 }
 
+#' Peak resident memory of this process, in GB, read from /proc.
+rss_gb <- function() {
+  f <- "/proc/self/status"
+  if (!file.exists(f)) return(NA_real_)
+  l <- grep("^VmHWM:", readLines(f), value = TRUE)
+  if (!length(l)) return(NA_real_)
+  as.numeric(gsub("\\D", "", l)) / 1024^2
+}
+
+log_mem <- function(tag) {
+  log_msg("  [mem] %s: peak RSS %.1f GB", tag, rss_gb())
+}
+
+#' Aggressive collection. full = TRUE lets the allocator return pages to the OS,
+#' which matters because RSS otherwise grows monotonically across thousands of
+#' large transient allocations.
+gc_hard <- function() invisible(gc(full = TRUE, verbose = FALSE))
+
 celltype_from_file <- function(path) {
   base <- sub("\\.tsv$", "", basename(path))
   sub(".*_expression_", "", base)
@@ -116,7 +149,7 @@ list_expression_files <- function(root) {
 
     if (length(ds_dirs) == 0L) return(NULL)
 
-    do.call(rbind, lapply(ds_dirs, function(dd) {
+    data.table::rbindlist(lapply(ds_dirs, function(dd) {
       files <- list.files(dd, full.names = TRUE, pattern = "\\.tsv$")
       files <- files[!grepl("_expression_combined\\.tsv$", files)]
       files <- files[grepl("_expression_", basename(files))]
@@ -133,18 +166,35 @@ list_expression_files <- function(root) {
     }))
   })
 
-  out <- do.call(rbind, rows)
+  out <- data.table::rbindlist(rows)
   if (is.null(out) || nrow(out) == 0L) return(NULL)
-  out
+  as.data.frame(out, stringsAsFactors = FALSE)
 }
 
 read_expression <- function(path) {
-  dt <- data.table::fread(path, sep = "\t", header = TRUE, showProgress = FALSE)
+  dt <- data.table::fread(path, sep = "\t", header = TRUE,
+                          showProgress = FALSE, nThread = 1L)
   ids <- as.character(dt[[1]])
   dt[, 1 := NULL]
   m <- as.matrix(dt)
   storage.mode(m) <- "double"
   rownames(m) <- ids
+  rm(dt)
+  m
+}
+
+#' Read a prediction file and immediately subsample it, so the full matrix is
+#' never held longer than necessary.
+read_expression_capped <- function(path, max_rows, max_genes) {
+  m <- read_expression(path)
+
+  if (nrow(m) > max_rows) {
+    m <- m[sort(sample.int(nrow(m), max_rows)), , drop = FALSE]
+  }
+  if (ncol(m) > max_genes) {
+    m <- m[, sort(sample.int(ncol(m), max_genes)), drop = FALSE]
+  }
+
   m
 }
 
@@ -199,14 +249,13 @@ row_cor <- function(A, B) {
 }
 
 paired_metrics <- function(A, B, method, layout, dataset, seed, celltype) {
-  data.frame(
+  data.table::data.table(
     method = method, dataset = dataset, seed = seed, celltype = celltype,
     row_id = rownames(A),
     row_type = if (identical(layout, "overall")) "celltype" else "sample",
     cor = row_cor(A, B),
     mae = rowMeans(abs(A - B)),
-    rmse = sqrt(rowMeans((A - B)^2)),
-    row.names = NULL, stringsAsFactors = FALSE
+    rmse = sqrt(rowMeans((A - B)^2))
   )
 }
 
@@ -225,7 +274,9 @@ within_pairs <- function(M) {
   for (k in seq_len(ncol(ij))) {
     D[, k] <- abs(M[, ij[1, k]] - M[, ij[2, k]])
   }
-  row_medians(D)
+  out <- row_medians(D)
+  rm(D)
+  out
 }
 
 cross_pairs <- function(A, B) {
@@ -237,7 +288,9 @@ cross_pairs <- function(A, B) {
       D[, k] <- abs(A[, i] - B[, j])
     }
   }
-  row_medians(D)
+  out <- row_medians(D)
+  rm(D)
+  out
 }
 
 # =============================================================================
@@ -313,12 +366,11 @@ truth_metrics <- function(pred, truth, method, impl, dataset, seed, celltype) {
   P <- normalise01(pred)
   G <- normalise01(truth)
 
-  data.frame(
+  data.table::data.table(
     method = method, impl = impl, dataset = dataset, seed = seed,
     celltype = celltype, row_id = rownames(P),
     cor = row_cor(P, G),
-    mae = rowMeans(abs(P - G)),
-    row.names = NULL, stringsAsFactors = FALSE
+    mae = rowMeans(abs(P - G))
   )
 }
 
@@ -378,281 +430,370 @@ if (length(available) == 0L) {
 log_msg("Methods available: %s", paste(names(available), collapse = ", "))
 
 # =============================================================================
-# R vs Python, all seeds
+# Stage caching
+#
+# Each stage writes its result to an RDS as soon as it completes. A rerun after
+# a walltime kill skips whatever already finished, so progress is never lost.
 # =============================================================================
 
-rowwise_list <- list()
-scatter_list <- list()
+cache_path <- function(stage) file.path(CACHE_DIR, paste0(stage, ".rds"))
 
-for (key in names(available)) {
-  src <- available[[key]]
-
-  py_sel <- src$python
-  r_sel <- src$r
-
-  log_msg("Paired metrics for %s (%d file pairs, seeds %s)",
-          src$label, nrow(py_sel),
-          paste(sort(unique(py_sel$seed)), collapse = ", "))
-
-  per_file_scatter <- max(
-    200L,
-    as.integer(MAX_SCATTER_PER_METHOD / max(1L, nrow(py_sel)))
-  )
-
-  progress <- utils::txtProgressBar(min = 0, max = nrow(py_sel), style = 3)
-
-  for (i in seq_len(nrow(py_sel))) {
-    P <- read_expression(py_sel$path[i])
-    R <- read_expression(r_sel$path[i])
-
-    pair <- align_pair(P, R)
-    rm(P, R)
-
-    if (is.null(pair)) {
-      utils::setTxtProgressBar(progress, i)
-      next
-    }
-
-    sub <- subsample_pair(pair, MAX_ROWS, MAX_GENES)
-    rm(pair)
-
-    An <- normalise01(sub$A)
-    Bn <- normalise01(sub$B)
-
-    rowwise_list[[length(rowwise_list) + 1L]] <- paired_metrics(
-      A = An, B = Bn,
-      method = src$label, layout = src$layout,
-      dataset = py_sel$dataset[i], seed = py_sel$seed[i],
-      celltype = py_sel$celltype[i]
-    )
-
-    n_cells <- length(An)
-    take <- if (n_cells > per_file_scatter) {
-      sample.int(n_cells, per_file_scatter)
-    } else {
-      seq_len(n_cells)
-    }
-
-    scatter_list[[length(scatter_list) + 1L]] <- data.frame(
-      method = src$label,
-      py = as.vector(Bn)[take],
-      r = as.vector(An)[take],
-      row.names = NULL, stringsAsFactors = FALSE
-    )
-
-    rm(sub, An, Bn)
-    utils::setTxtProgressBar(progress, i)
-
-    if (i %% 100 == 0) gc(verbose = FALSE)
-  }
-
-  close(progress)
-  gc(verbose = FALSE)
+stage_cached <- function(stage) {
+  !FORCE_RECOMPUTE && file.exists(cache_path(stage))
 }
 
-rowwise <- do.call(rbind, rowwise_list)
-scatter <- do.call(rbind, scatter_list)
-rm(rowwise_list, scatter_list)
-gc(verbose = FALSE)
+read_stage <- function(stage) {
+  log_msg("Loading cached stage '%s'", stage)
+  readRDS(cache_path(stage))
+}
+
+write_stage <- function(obj, stage) {
+  saveRDS(obj, cache_path(stage))
+  log_msg("Cached stage '%s'", stage)
+  invisible(obj)
+}
 
 # =============================================================================
-# Predictions vs signature ground truth, all seeds
+# Stage 1: R vs Python, all seeds
 # =============================================================================
 
-log_msg("Ground-truth comparison against signature matrices")
+if (stage_cached("paired")) {
+  cached <- read_stage("paired")
+  rowwise <- cached$rowwise
+  scatter <- cached$scatter
+  rm(cached)
+} else {
+  log_msg("Stage 1: R vs Python")
 
-gt_list <- list()
+  rowwise_parts <- list()
+  scatter_parts <- list()
 
-for (key in names(available)) {
-  src <- available[[key]]
+  for (key in names(available)) {
+    src <- available[[key]]
 
-  py_sel <- src$python
-  r_sel <- src$r
+    py_sel <- src$python
+    r_sel <- src$r
 
-  datasets <- sort(unique(py_sel$dataset))
+    log_msg("  %s: %d file pairs, seeds %s",
+            src$label, nrow(py_sel),
+            paste(sort(unique(py_sel$seed)), collapse = ", "))
 
-  log_msg("  %s: %s signature, %d dataset(s), %d file pairs",
-          src$label, src$truth_mode, length(datasets), nrow(py_sel))
+    per_file_scatter <- max(
+      100L,
+      as.integer(MAX_SCATTER_PER_METHOD / max(1L, nrow(py_sel)))
+    )
 
-  for (ds in datasets) {
-    sigobj <- load_signature(ds, src$truth_mode)
+    rw <- vector("list", nrow(py_sel))
+    sc <- vector("list", nrow(py_sel))
 
-    if (is.null(sigobj)) {
-      log_msg("    no %s signature for %s, skipping", src$truth_mode, ds)
-      next
-    }
+    for (i in seq_len(nrow(py_sel))) {
+      P <- read_expression(py_sel$path[i])
+      R <- read_expression(r_sel$path[i])
 
-    idx <- which(py_sel$dataset == ds)
-    n_ok <- 0L
+      pair <- align_pair(P, R)
+      rm(P, R)
 
-    for (i in idx) {
-      ct <- py_sel$celltype[i]
+      if (is.null(pair)) next
 
-      for (impl in c("R", "Python")) {
-        path <- if (identical(impl, "R")) r_sel$path[i] else py_sel$path[i]
-        M <- read_expression(path)
+      sub <- subsample_pair(pair, MAX_ROWS, MAX_GENES)
+      rm(pair)
 
-        if (nrow(M) > MAX_ROWS) {
-          M <- M[sort(sample(nrow(M), MAX_ROWS)), , drop = FALSE]
-        }
-        if (ncol(M) > MAX_GENES) {
-          M <- M[, sort(sample(ncol(M), MAX_GENES)), drop = FALSE]
-        }
+      An <- normalise01(sub$A)
+      Bn <- normalise01(sub$B)
+      rm(sub)
 
-        matched <- truth_for_prediction(M, sigobj, ct)
-        rm(M)
+      rw[[i]] <- paired_metrics(
+        A = An, B = Bn,
+        method = src$label, layout = src$layout,
+        dataset = py_sel$dataset[i], seed = py_sel$seed[i],
+        celltype = py_sel$celltype[i]
+      )
 
-        if (is.null(matched)) next
+      n_cells <- length(An)
+      take <- if (n_cells > per_file_scatter) {
+        sample.int(n_cells, per_file_scatter)
+      } else {
+        seq_len(n_cells)
+      }
 
-        gt_list[[length(gt_list) + 1L]] <- truth_metrics(
-          pred = matched$pred, truth = matched$truth,
-          method = src$label, impl = impl, dataset = ds,
-          seed = py_sel$seed[i], celltype = ct
-        )
+      sc[[i]] <- data.table::data.table(
+        method = src$label,
+        py = as.vector(Bn)[take],
+        r = as.vector(An)[take]
+      )
 
-        n_ok <- n_ok + 1L
-        rm(matched)
+      rm(An, Bn)
+
+      if (i %% 50 == 0) {
+        gc_hard()
+        log_msg("    %s: %d/%d (RSS %.1f GB)",
+                src$label, i, nrow(py_sel), rss_gb())
       }
     }
 
-    log_msg("    %s: %d/%d comparisons made", ds, n_ok, 2L * length(idx))
-    rm(sigobj)
-    gc(verbose = FALSE)
+    # Bind per method rather than accumulating thousands of fragments.
+    rowwise_parts[[key]] <- data.table::rbindlist(rw)
+    scatter_parts[[key]] <- data.table::rbindlist(sc)
+    rm(rw, sc)
+    gc_hard()
+
+    log_mem(src$label)
   }
+
+  rowwise <- data.table::rbindlist(rowwise_parts)
+  scatter <- data.table::rbindlist(scatter_parts)
+  rm(rowwise_parts, scatter_parts)
+  gc_hard()
+
+  write_stage(list(rowwise = rowwise, scatter = scatter), "paired")
 }
 
-gt <- if (length(gt_list)) do.call(rbind, gt_list) else NULL
-rm(gt_list)
-gc(verbose = FALSE)
+log_msg("Stage 1 complete: %d rows, %d scatter points",
+        nrow(rowwise), nrow(scatter))
+
+# =============================================================================
+# Stage 2: predictions vs signature ground truth
+# =============================================================================
+
+if (stage_cached("groundtruth")) {
+  gt <- read_stage("groundtruth")
+} else {
+  log_msg("Stage 2: ground truth vs signature matrices")
+
+  gt_parts <- list()
+
+  for (key in names(available)) {
+    src <- available[[key]]
+
+    py_sel <- src$python
+    r_sel <- src$r
+
+    datasets <- sort(unique(py_sel$dataset))
+
+    log_msg("  %s: %s signature, %d dataset(s), %d file pairs",
+            src$label, src$truth_mode, length(datasets), nrow(py_sel))
+
+    ds_parts <- list()
+
+    for (ds in datasets) {
+      sigobj <- load_signature(ds, src$truth_mode)
+
+      if (is.null(sigobj)) {
+        log_msg("    no %s signature for %s, skipping", src$truth_mode, ds)
+        next
+      }
+
+      idx <- which(py_sel$dataset == ds)
+      n_ok <- 0L
+      acc <- vector("list", 2L * length(idx))
+      slot <- 0L
+
+      for (i in idx) {
+        ct <- py_sel$celltype[i]
+
+        for (impl in c("R", "Python")) {
+          path <- if (identical(impl, "R")) r_sel$path[i] else py_sel$path[i]
+
+          M <- read_expression_capped(path, GT_MAX_ROWS, GT_MAX_GENES)
+
+          matched <- truth_for_prediction(M, sigobj, ct)
+          rm(M)
+
+          if (is.null(matched)) next
+
+          slot <- slot + 1L
+          acc[[slot]] <- truth_metrics(
+            pred = matched$pred, truth = matched$truth,
+            method = src$label, impl = impl, dataset = ds,
+            seed = py_sel$seed[i], celltype = ct
+          )
+
+          n_ok <- n_ok + 1L
+          rm(matched)
+        }
+      }
+
+      ds_parts[[ds]] <- data.table::rbindlist(acc[seq_len(slot)])
+      rm(acc, sigobj)
+      gc_hard()
+
+      log_msg("    %s: %d/%d comparisons (RSS %.1f GB)",
+              ds, n_ok, 2L * length(idx), rss_gb())
+    }
+
+    gt_parts[[key]] <- data.table::rbindlist(ds_parts)
+    rm(ds_parts)
+    gc_hard()
+  }
+
+  gt <- data.table::rbindlist(gt_parts)
+  rm(gt_parts)
+  gc_hard()
+
+  if (nrow(gt) == 0L) gt <- NULL
+
+  write_stage(gt, "groundtruth")
+}
 
 if (is.null(gt)) {
   log_msg("WARNING: no ground-truth comparisons could be made")
+} else {
+  log_msg("Stage 2 complete: %d rows", nrow(gt))
 }
 
 # =============================================================================
-# Seed variability, all seeds, all datasets
+# Stage 3: seed variability
 # =============================================================================
 
-log_msg("Variability analysis")
+if (stage_cached("variability")) {
+  variability <- read_stage("variability")
+} else {
+  log_msg("Stage 3: seed variability")
 
-var_list <- list()
+  var_parts <- list()
 
-for (key in names(available)) {
-  src <- available[[key]]
+  for (key in names(available)) {
+    src <- available[[key]]
 
-  seeds_here <- sort(unique(src$python$seed))
+    seeds_here <- sort(unique(src$python$seed))
 
-  if (length(seeds_here) < 2L) {
-    log_msg("  %s: fewer than two seeds, skipping", src$label)
-    next
-  }
-
-  datasets <- sort(unique(src$python$dataset))
-
-  log_msg("  %s: %d dataset(s), seeds %s",
-          src$label, length(datasets), paste(seeds_here, collapse = ", "))
-
-  for (ds in datasets) {
-    cts <- sort(unique(src$python$celltype[src$python$dataset == ds]))
-
-    for (ct in cts) {
-      py_paths <- vapply(seeds_here, function(s) {
-        hit <- src$python$path[
-          src$python$seed == s & src$python$dataset == ds &
-            src$python$celltype == ct
-        ]
-        if (length(hit) == 0L) NA_character_ else hit[1]
-      }, character(1))
-
-      r_paths <- vapply(seeds_here, function(s) {
-        hit <- src$r$path[
-          src$r$seed == s & src$r$dataset == ds & src$r$celltype == ct
-        ]
-        if (length(hit) == 0L) NA_character_ else hit[1]
-      }, character(1))
-
-      if (anyNA(py_paths) || anyNA(r_paths)) next
-
-      PY <- NULL
-      RR <- NULL
-      ref_rows <- NULL
-      ref_cols <- NULL
-      ok <- TRUE
-
-      for (s in seq_along(seeds_here)) {
-        pair <- align_pair(
-          read_expression(py_paths[s]),
-          read_expression(r_paths[s])
-        )
-
-        if (is.null(pair)) { ok <- FALSE; break }
-
-        if (is.null(ref_rows)) {
-          rows <- seq_len(nrow(pair$A))
-          cols <- seq_len(ncol(pair$A))
-          if (length(rows) > VAR_MAX_ROWS) {
-            rows <- sort(sample(rows, VAR_MAX_ROWS))
-          }
-          if (length(cols) > VAR_MAX_GENES) {
-            cols <- sort(sample(cols, VAR_MAX_GENES))
-          }
-          ref_rows <- rownames(pair$A)[rows]
-          ref_cols <- colnames(pair$A)[cols]
-          n_cells <- length(ref_rows) * length(ref_cols)
-          PY <- matrix(NA_real_, n_cells, length(seeds_here))
-          RR <- matrix(NA_real_, n_cells, length(seeds_here))
-        }
-
-        if (!all(ref_rows %in% rownames(pair$A)) ||
-            !all(ref_cols %in% colnames(pair$A))) {
-          ok <- FALSE
-          break
-        }
-
-        PY[, s] <- as.vector(
-          normalise01(pair$B[ref_rows, ref_cols, drop = FALSE])
-        )
-        RR[, s] <- as.vector(
-          normalise01(pair$A[ref_rows, ref_cols, drop = FALSE])
-        )
-
-        rm(pair)
-      }
-
-      if (!ok || is.null(PY)) next
-
-      d_py <- within_pairs(PY)
-      d_r <- within_pairs(RR)
-      d_cross <- cross_pairs(RR, PY)
-
-      var_list[[length(var_list) + 1L]] <- data.frame(
-        method = src$label, dataset = ds, celltype = ct,
-        d_py = d_py, d_r = d_r, d_cross = d_cross,
-        q = d_cross / (d_py + 1e-8),
-        row.names = NULL, stringsAsFactors = FALSE
-      )
-
-      rm(PY, RR)
-      gc(verbose = FALSE)
+    if (length(seeds_here) < 2L) {
+      log_msg("  %s: fewer than two seeds, skipping", src$label)
+      next
     }
 
-    log_msg("    %s done", ds)
+    datasets <- sort(unique(src$python$dataset))
+
+    log_msg("  %s: %d dataset(s), seeds %s",
+            src$label, length(datasets), paste(seeds_here, collapse = ", "))
+
+    ds_parts <- list()
+
+    for (ds in datasets) {
+      cts <- sort(unique(src$python$celltype[src$python$dataset == ds]))
+      ct_parts <- list()
+
+      for (ct in cts) {
+        py_paths <- vapply(seeds_here, function(s) {
+          hit <- src$python$path[
+            src$python$seed == s & src$python$dataset == ds &
+              src$python$celltype == ct
+          ]
+          if (length(hit) == 0L) NA_character_ else hit[1]
+        }, character(1))
+
+        r_paths <- vapply(seeds_here, function(s) {
+          hit <- src$r$path[
+            src$r$seed == s & src$r$dataset == ds & src$r$celltype == ct
+          ]
+          if (length(hit) == 0L) NA_character_ else hit[1]
+        }, character(1))
+
+        if (anyNA(py_paths) || anyNA(r_paths)) next
+
+        PY <- NULL
+        RR <- NULL
+        ref_rows <- NULL
+        ref_cols <- NULL
+        ok <- TRUE
+
+        for (s in seq_along(seeds_here)) {
+          pair <- align_pair(
+            read_expression(py_paths[s]),
+            read_expression(r_paths[s])
+          )
+
+          if (is.null(pair)) { ok <- FALSE; break }
+
+          if (is.null(ref_rows)) {
+            rows <- seq_len(nrow(pair$A))
+            cols <- seq_len(ncol(pair$A))
+            if (length(rows) > VAR_MAX_ROWS) {
+              rows <- sort(sample(rows, VAR_MAX_ROWS))
+            }
+            if (length(cols) > VAR_MAX_GENES) {
+              cols <- sort(sample(cols, VAR_MAX_GENES))
+            }
+            ref_rows <- rownames(pair$A)[rows]
+            ref_cols <- colnames(pair$A)[cols]
+            n_cells <- length(ref_rows) * length(ref_cols)
+            PY <- matrix(NA_real_, n_cells, length(seeds_here))
+            RR <- matrix(NA_real_, n_cells, length(seeds_here))
+          }
+
+          if (!all(ref_rows %in% rownames(pair$A)) ||
+              !all(ref_cols %in% colnames(pair$A))) {
+            ok <- FALSE
+            break
+          }
+
+          PY[, s] <- as.vector(
+            normalise01(pair$B[ref_rows, ref_cols, drop = FALSE])
+          )
+          RR[, s] <- as.vector(
+            normalise01(pair$A[ref_rows, ref_cols, drop = FALSE])
+          )
+
+          rm(pair)
+        }
+
+        if (!ok || is.null(PY)) next
+
+        d_py <- within_pairs(PY)
+        d_r <- within_pairs(RR)
+        d_cross <- cross_pairs(RR, PY)
+
+        ct_parts[[ct]] <- data.table::data.table(
+          method = src$label, dataset = ds, celltype = ct,
+          d_py = d_py, d_r = d_r, d_cross = d_cross,
+          q = d_cross / (d_py + 1e-8)
+        )
+
+        rm(PY, RR, d_py, d_r, d_cross)
+        gc_hard()
+      }
+
+      ds_parts[[ds]] <- data.table::rbindlist(ct_parts)
+      rm(ct_parts)
+      gc_hard()
+
+      log_msg("    %s done (RSS %.1f GB)", ds, rss_gb())
+    }
+
+    var_parts[[key]] <- data.table::rbindlist(ds_parts)
+    rm(ds_parts)
+    gc_hard()
   }
+
+  variability <- data.table::rbindlist(var_parts)
+  rm(var_parts)
+  gc_hard()
+
+  if (nrow(variability) == 0L) variability <- NULL
+
+  write_stage(variability, "variability")
 }
 
-variability <- if (length(var_list)) do.call(rbind, var_list) else NULL
-rm(var_list)
-gc(verbose = FALSE)
+if (!is.null(variability)) {
+  log_msg("Stage 3 complete: %d rows", nrow(variability))
+}
 
 # =============================================================================
 # Summaries
 # =============================================================================
 
+rowwise <- as.data.frame(rowwise, stringsAsFactors = FALSE)
+scatter <- as.data.frame(scatter, stringsAsFactors = FALSE)
+if (!is.null(gt)) gt <- as.data.frame(gt, stringsAsFactors = FALSE)
+if (!is.null(variability)) {
+  variability <- as.data.frame(variability, stringsAsFactors = FALSE)
+}
+
 summarise_by <- function(d, value, group_cols) {
   s <- split(d[[value]], d[group_cols], drop = TRUE)
   keys <- strsplit(names(s), "\\.")
 
-  do.call(rbind, lapply(seq_along(s), function(i) {
+  data.table::rbindlist(lapply(seq_along(s), function(i) {
     x <- s[[i]][is.finite(s[[i]])]
     if (length(x) == 0L) return(NULL)
     out <- as.data.frame(
@@ -665,29 +806,31 @@ summarise_by <- function(d, value, group_cols) {
     out$q25 <- stats::quantile(x, 0.25, names = FALSE)
     out$q75 <- stats::quantile(x, 0.75, names = FALSE)
     out
-  }))
+  }), fill = TRUE)
 }
 
-method_stats <- do.call(rbind, lapply(split(rowwise, rowwise$method), function(d) {
-  data.frame(
-    method = d$method[1],
-    n_rows = nrow(d),
-    n_seeds = length(unique(d$seed)),
-    cor_mean = mean(d$cor, na.rm = TRUE),
-    cor_median = stats::median(d$cor, na.rm = TRUE),
-    mae_mean = mean(d$mae, na.rm = TRUE),
-    mae_median = stats::median(d$mae, na.rm = TRUE),
-    rmse_median = stats::median(d$rmse, na.rm = TRUE),
-    row.names = NULL, stringsAsFactors = FALSE
-  )
-}))
+method_stats <- data.table::rbindlist(
+  lapply(split(rowwise, rowwise$method), function(d) {
+    data.frame(
+      method = d$method[1],
+      n_rows = nrow(d),
+      n_seeds = length(unique(d$seed)),
+      cor_mean = mean(d$cor, na.rm = TRUE),
+      cor_median = stats::median(d$cor, na.rm = TRUE),
+      mae_mean = mean(d$mae, na.rm = TRUE),
+      mae_median = stats::median(d$mae, na.rm = TRUE),
+      rmse_median = stats::median(d$rmse, na.rm = TRUE),
+      row.names = NULL, stringsAsFactors = FALSE
+    )
+  }))
+method_stats <- as.data.frame(method_stats, stringsAsFactors = FALSE)
 
 summary_cor_ct <- summarise_by(rowwise, "cor", c("method", "celltype"))
 summary_mae_ct <- summarise_by(rowwise, "mae", c("method", "celltype"))
 summary_cor_seed <- summarise_by(rowwise, "cor", c("method", "seed"))
 
 gt_overall <- if (!is.null(gt)) {
-  do.call(rbind, lapply(
+  as.data.frame(data.table::rbindlist(lapply(
     split(gt, list(gt$method, gt$impl), drop = TRUE),
     function(d) {
       data.frame(
@@ -699,7 +842,7 @@ gt_overall <- if (!is.null(gt)) {
         mae_median = stats::median(d$mae, na.rm = TRUE),
         row.names = NULL, stringsAsFactors = FALSE
       )
-    }))
+    })), stringsAsFactors = FALSE)
 } else NULL
 
 gt_cor_ct <- if (!is.null(gt)) {
@@ -715,18 +858,19 @@ gt_cor_seed <- if (!is.null(gt)) {
 } else NULL
 
 summary_variability <- if (!is.null(variability)) {
-  do.call(rbind, lapply(split(variability, variability$method), function(d) {
-    data.frame(
-      method = d$method[1],
-      n = nrow(d),
-      median_d_py = stats::median(d$d_py, na.rm = TRUE),
-      median_d_r = stats::median(d$d_r, na.rm = TRUE),
-      median_d_cross = stats::median(d$d_cross, na.rm = TRUE),
-      median_Q = stats::median(d$q, na.rm = TRUE),
-      frac_Q_lt_1 = mean(d$q < 1, na.rm = TRUE),
-      row.names = NULL, stringsAsFactors = FALSE
-    )
-  }))
+  as.data.frame(data.table::rbindlist(
+    lapply(split(variability, variability$method), function(d) {
+      data.frame(
+        method = d$method[1],
+        n = nrow(d),
+        median_d_py = stats::median(d$d_py, na.rm = TRUE),
+        median_d_r = stats::median(d$d_r, na.rm = TRUE),
+        median_d_cross = stats::median(d$d_cross, na.rm = TRUE),
+        median_Q = stats::median(d$q, na.rm = TRUE),
+        frac_Q_lt_1 = mean(d$q < 1, na.rm = TRUE),
+        row.names = NULL, stringsAsFactors = FALSE
+      )
+    })), stringsAsFactors = FALSE)
 } else {
   NULL
 }
@@ -759,45 +903,36 @@ if (!is.null(summary_variability)) {
   print(summary_variability, row.names = FALSE, digits = 4)
 }
 
-write.csv(rowwise, file.path(OUT_DIR, paste0(OUT_NAME, "_rowwise.csv")),
-          row.names = FALSE)
-write.csv(method_stats,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_method_summary.csv")),
-          row.names = FALSE)
-write.csv(summary_cor_ct,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_cor_by_celltype.csv")),
-          row.names = FALSE)
-write.csv(summary_mae_ct,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_mae_by_celltype.csv")),
-          row.names = FALSE)
-write.csv(summary_cor_seed,
-          file.path(OUT_DIR, paste0(OUT_NAME, "_cor_by_seed.csv")),
-          row.names = FALSE)
+data.table::fwrite(rowwise, file.path(OUT_DIR, paste0(OUT_NAME, "_rowwise.csv")))
+data.table::fwrite(method_stats,
+                   file.path(OUT_DIR, paste0(OUT_NAME, "_method_summary.csv")))
+data.table::fwrite(summary_cor_ct,
+                   file.path(OUT_DIR, paste0(OUT_NAME, "_cor_by_celltype.csv")))
+data.table::fwrite(summary_mae_ct,
+                   file.path(OUT_DIR, paste0(OUT_NAME, "_mae_by_celltype.csv")))
+data.table::fwrite(summary_cor_seed,
+                   file.path(OUT_DIR, paste0(OUT_NAME, "_cor_by_seed.csv")))
 
 if (!is.null(gt)) {
-  write.csv(gt, file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_rowwise.csv")),
-            row.names = FALSE)
-  write.csv(gt_overall,
-            file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_summary.csv")),
-            row.names = FALSE)
-  write.csv(gt_cor_ct,
-            file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_cor_by_celltype.csv")),
-            row.names = FALSE)
-  write.csv(gt_mae_ct,
-            file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_mae_by_celltype.csv")),
-            row.names = FALSE)
-  write.csv(gt_cor_seed,
-            file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_cor_by_seed.csv")),
-            row.names = FALSE)
+  data.table::fwrite(gt,
+    file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_rowwise.csv")))
+  data.table::fwrite(gt_overall,
+    file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_summary.csv")))
+  data.table::fwrite(gt_cor_ct,
+    file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_cor_by_celltype.csv")))
+  data.table::fwrite(gt_mae_ct,
+    file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_mae_by_celltype.csv")))
+  data.table::fwrite(gt_cor_seed,
+    file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_cor_by_seed.csv")))
 }
 
 if (!is.null(variability)) {
-  write.csv(summary_variability,
-            file.path(OUT_DIR, paste0(OUT_NAME, "_variability_summary.csv")),
-            row.names = FALSE)
+  data.table::fwrite(summary_variability,
+    file.path(OUT_DIR, paste0(OUT_NAME, "_variability_summary.csv")))
 }
 
 log_msg("CSV files written to %s", normalizePath(OUT_DIR))
+log_mem("after summaries")
 
 # =============================================================================
 # Figure
@@ -836,6 +971,8 @@ styled_box <- function(values, groups, fills, ylab, ref = NULL,
   values <- values[keep]
   groups <- droplevels(as.factor(groups[keep]))
 
+  if (!length(values)) { plot.new(); return(invisible(NULL)) }
+
   bs <- boxplot(values ~ groups, plot = FALSE)
   ylim <- range(bs$stats, na.rm = TRUE)
   if (!all(is.finite(ylim)) || diff(ylim) == 0) ylim <- ylim + c(-0.01, 0.01)
@@ -873,7 +1010,7 @@ styled_box <- function(values, groups, fills, ylab, ref = NULL,
   invisible(bs)
 }
 
-ct_levels <- sort(unique(rowwise$celltype))
+ct_levels <- sort(unique(as.character(rowwise$celltype)))
 rowwise$ct_group <- factor(
   paste(rowwise$method, rowwise$celltype, sep = "|"),
   levels = unlist(lapply(meths, function(m) paste(m, ct_levels, sep = "|")))
@@ -892,7 +1029,7 @@ ct_sep <- if (length(ct_counts) > 1L) {
 ct_mid <- cumsum(ct_counts) - ct_counts / 2 + 0.5
 
 if (has_gt) {
-  gt_ct_levels <- sort(unique(gt$celltype))
+  gt_ct_levels <- sort(unique(as.character(gt$celltype)))
   gt$ct_group <- factor(
     paste(gt$method, gt$celltype, sep = "|"),
     levels = unlist(lapply(meths, function(m) paste(m, gt_ct_levels, sep = "|")))
@@ -1028,18 +1165,31 @@ draw_figure <- function() {
   layout(1)
 }
 
-pdf(file.path(OUT_DIR, paste0(OUT_NAME, ".pdf")),
-    width = FIG_W, height = FIG_H, useDingbats = FALSE)
+pdf_path <- file.path(OUT_DIR, paste0(OUT_NAME, ".pdf"))
+tif_path <- file.path(OUT_DIR, paste0(OUT_NAME, ".tif"))
+
+pdf(pdf_path, width = FIG_W, height = FIG_H, useDingbats = FALSE)
 draw_figure()
 dev.off()
 
-tiff(file.path(OUT_DIR, paste0(OUT_NAME, ".tif")),
-     width = FIG_W, height = FIG_H, units = "in", res = FIG_DPI,
-     compression = "lzw", type = "cairo")
+log_msg("wrote %s (%.1f MB)", pdf_path, file.info(pdf_path)$size / 1024^2)
+
+# This R build has capabilities("tiff") == FALSE, so ragg supplies the encoder.
+ragg::agg_tiff(
+  filename = tif_path,
+  width = FIG_W, height = FIG_H, units = "in",
+  res = FIG_DPI, compression = "lzw", background = "white"
+)
 draw_figure()
 dev.off()
+
+if (!file.exists(tif_path) || file.info(tif_path)$size == 0) {
+  stop("ragg::agg_tiff produced no output at ", tif_path)
+}
+
+log_msg("wrote %s (%.1f MB)", tif_path, file.info(tif_path)$size / 1024^2)
 
 log_msg("Figures written to %s", normalizePath(OUT_DIR))
-
+log_mem("final")
 log_msg("Methods compared: %s", paste(meths, collapse = ", "))
 log_msg("Done.")
