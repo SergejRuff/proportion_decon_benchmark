@@ -36,10 +36,73 @@ tsv_out <- paste0(
   'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/run_meth_realbulk/output/music'
 )
 
+clean_bulk_dir <- file.path(output_music, "bulk_cleaned")
+
 dir.create(output_music, recursive = TRUE, showWarnings = FALSE)
 dir.create(tsv_out, recursive = TRUE, showWarnings = FALSE)
+dir.create(clean_bulk_dir, recursive = TRUE, showWarnings = FALSE)
 
 stopifnot(file.exists(sc_ref), dir.exists(bulk_dir))
+
+collapse_dupe_genes <- function(m) {
+  m <- as.matrix(m)
+  base <- sub("\\.[0-9]+$", "", rownames(m))
+  n_dup <- sum(duplicated(base))
+  if (n_dup == 0L) {
+    rownames(m) <- base
+    return(m)
+  }
+  cat("    collapsing", n_dup, "duplicate symbol rows ->",
+      length(unique(base)), "unique\n")
+  v <- apply(m, 1, function(x) var(x, na.rm = TRUE))
+  v[!is.finite(v)] <- -Inf
+  ord <- order(base, -v)
+  m <- m[ord, , drop = FALSE]
+  base <- base[ord]
+  m <- m[!duplicated(base), , drop = FALSE]
+  rownames(m) <- base[!duplicated(base)]
+  m
+}
+
+sanitise_bulk <- function(X, ds) {
+  X <- as.matrix(X)
+  storage.mode(X) <- "double"
+
+  cat("  ", ds, ": ", nrow(X), " genes x ", ncol(X), " samples\n", sep = "")
+
+  n_bad <- sum(!is.finite(X))
+  if (n_bad) {
+    cat("    zeroing", n_bad, "non-finite value(s)\n")
+    X[!is.finite(X)] <- 0
+  }
+
+  n_neg <- sum(X < 0)
+  if (n_neg) {
+    cat("    clipping", n_neg, "negative value(s) to zero\n")
+    X[X < 0] <- 0
+  }
+
+  X <- collapse_dupe_genes(X)
+
+  keep_g <- rowSums(X) > 0
+  if (!all(keep_g)) {
+    cat("    dropping", sum(!keep_g), "all-zero gene(s)\n")
+    X <- X[keep_g, , drop = FALSE]
+  }
+
+  keep_s <- colSums(X) > 0
+  if (!all(keep_s)) {
+    cat("    dropping", sum(!keep_s), "zero-sum sample(s):",
+        paste(colnames(X)[!keep_s], collapse = ", "), "\n")
+    X <- X[, keep_s, drop = FALSE]
+  }
+
+  cat("    after cleaning: ", nrow(X), " genes x ", ncol(X), " samples",
+      "  range ", sprintf("%.2f", min(X)), " to ", sprintf("%.2f", max(X)),
+      "\n", sep = "")
+
+  X
+}
 
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
@@ -51,6 +114,17 @@ dataset_names <- tools::file_path_sans_ext(basename(bulk_files))
 
 cat("bulk datasets in processing order:\n")
 print(data.frame(index = seq_along(dataset_names), dataset = dataset_names))
+
+cat("\ncleaning bulk matrices\n")
+
+for (k in seq_along(bulk_files)) {
+  b <- readRDS(bulk_files[k])
+  b$bulk_expression_profiles <- sanitise_bulk(b$bulk_expression_profiles,
+                                              dataset_names[k])
+  saveRDS(b, file.path(clean_bulk_dir,
+                       sprintf("%02d_%s.rds", k, dataset_names[k])))
+  rm(b)
+}
 
 sc_d <- readRDS(sc_ref)
 
@@ -67,17 +141,17 @@ ct_tab <- table(sc_d$celltype, sc_d$donor_id)
 print(ct_tab)
 
 if (any(ct_tab == 0)) {
-  zero_pairs <- which(ct_tab == 0, arr.ind = TRUE)
+  zp <- which(ct_tab == 0, arr.ind = TRUE)
   cat("\nWARNING: cell type x donor combinations with zero cells:\n")
-  print(data.frame(celltype = rownames(ct_tab)[zero_pairs[, 1]],
-                   donor_id = colnames(ct_tab)[zero_pairs[, 2]],
+  print(data.frame(celltype = rownames(ct_tab)[zp[, 1]],
+                   donor_id = colnames(ct_tab)[zp[, 2]],
                    row.names = NULL))
-  cat("MuSiC divides by the per-subject cell count and will produce NA for these.\n")
 }
 
-chk <- readRDS(bulk_files[1])
+chk <- readRDS(list.files(clean_bulk_dir, full.names = TRUE)[1])
 cat("\nshared genes with", dataset_names[1], ":",
-    length(intersect(rownames(sc_d), rownames(chk$bulk_expression_profiles))), "\n")
+    length(intersect(rownames(sc_d),
+                     rownames(chk$bulk_expression_profiles))), "\n")
 cat("ref genes e.g.:", paste(head(rownames(sc_d), 3), collapse = ", "), "\n")
 cat("bulk genes e.g.:",
     paste(head(rownames(chk$bulk_expression_profiles), 3), collapse = ", "), "\n")
@@ -91,7 +165,7 @@ rm(sc_d); gc()
 
 run_music_bulk(
   single_cell_path = sc_ref_filtered,
-  bulk_dir         = bulk_dir,
+  bulk_dir         = clean_bulk_dir,
   output_dir       = output_music,
   celltype_column  = "celltype",
   patient_column   = "donor_id",
