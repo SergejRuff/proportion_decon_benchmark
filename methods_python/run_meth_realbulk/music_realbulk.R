@@ -14,6 +14,7 @@ source(paste0(os_prefix, 'research/Ruff_Sergej/10_compare_deconvolution_methods/
 date <- format(Sys.time(), "%d%b%Y")
 
 DROP_CELLTYPES <- c("Dendritics")
+N_MIN_PER_DONOR <- 3L
 
 bulk_dir <- paste0(
   os_prefix,
@@ -104,6 +105,54 @@ sanitise_bulk <- function(X, ds) {
   X
 }
 
+fill_missing_donor_cells <- function(obj, ct_col, donor_col, n_min = 3L,
+                                     seed = 0) {
+  ct  <- as.character(obj[[ct_col]][, 1])
+  don <- as.character(obj[[donor_col]][, 1])
+  tab <- table(ct, don)
+
+  need <- which(tab < n_min, arr.ind = TRUE)
+
+  if (!nrow(need)) {
+    cat("all cell type x donor combinations already have at least",
+        n_min, "cells\n")
+    return(obj)
+  }
+
+  set.seed(seed)
+  add_cells <- character(0)
+  add_don   <- character(0)
+
+  for (r in seq_len(nrow(need))) {
+    k <- rownames(tab)[need[r, 1]]
+    d <- colnames(tab)[need[r, 2]]
+    have <- tab[k, d]
+
+    pool <- colnames(obj)[ct == k & don != d]
+
+    if (!length(pool)) {
+      warning("cannot fill ", k, " x ", d,
+              ": no cells of this type in any other donor")
+      next
+    }
+
+    pick <- sample(pool, n_min - have, replace = TRUE)
+    add_cells <- c(add_cells, pick)
+    add_don   <- c(add_don, rep(d, length(pick)))
+
+    cat("  +", n_min - have, "cell(s) of", k, "-> donor", d,
+        "(had", have, ", sampled from", length(pool), "cells)\n")
+  }
+
+  if (!length(add_cells)) return(obj)
+
+  extra <- obj[, add_cells]
+  extra[[donor_col]] <- add_don
+  colnames(extra) <- make.unique(paste0("pseudo_", colnames(extra)))
+
+  merge(obj, extra)
+}
+
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
 
@@ -131,20 +180,38 @@ sc_d <- readRDS(sc_ref)
 cat("\nreference before filtering:", nrow(sc_d), "genes x", ncol(sc_d), "cells\n")
 print(table(sc_d$celltype, sc_d$donor_id))
 
-sc_d <- subset(sc_d, subset = celltype != "Dendritics")
+if (length(DROP_CELLTYPES)) {
+  present <- intersect(DROP_CELLTYPES, unique(as.character(sc_d$celltype)))
+
+  if (length(present)) {
+    n_before <- ncol(sc_d)
+    sc_d <- sc_d[, !(as.character(sc_d$celltype) %in% present)]
+    sc_d$celltype <- droplevels(factor(as.character(sc_d$celltype)))
+    cat("\nremoved", paste(present, collapse = ", "), ":",
+        n_before - ncol(sc_d), "cells dropped\n")
+  }
+}
+
+cat("\nreference after removing dropped cell types:",
+    nrow(sc_d), "genes x", ncol(sc_d), "cells\n")
+print(table(sc_d$celltype, sc_d$donor_id))
+
+cat("\nfilling sparse cell type x donor combinations\n")
+sc_d <- fill_missing_donor_cells(sc_d, "celltype", "donor_id",
+                                 n_min = N_MIN_PER_DONOR)
+
 sc_d$celltype <- droplevels(factor(as.character(sc_d$celltype)))
 
-cat("\nreference after removing", paste(DROP_CELLTYPES, collapse = ", "), ":",
-    nrow(sc_d), "genes x", ncol(sc_d), "cells\n")
-
+cat("\nreference after filling:", nrow(sc_d), "genes x", ncol(sc_d), "cells\n")
 ct_tab <- table(sc_d$celltype, sc_d$donor_id)
 print(ct_tab)
 
-if (any(ct_tab == 0)) {
-  zp <- which(ct_tab == 0, arr.ind = TRUE)
-  cat("\nWARNING: cell type x donor combinations with zero cells:\n")
+if (any(ct_tab < N_MIN_PER_DONOR)) {
+  zp <- which(ct_tab < N_MIN_PER_DONOR, arr.ind = TRUE)
+  cat("\nWARNING: combinations still below", N_MIN_PER_DONOR, "cells:\n")
   print(data.frame(celltype = rownames(ct_tab)[zp[, 1]],
                    donor_id = colnames(ct_tab)[zp[, 2]],
+                   n = ct_tab[zp],
                    row.names = NULL))
 }
 
@@ -157,9 +224,9 @@ cat("bulk genes e.g.:",
     paste(head(rownames(chk$bulk_expression_profiles), 3), collapse = ", "), "\n")
 rm(chk)
 
-sc_ref_filtered <- file.path(output_music, "pbmc_ref_no_dendritics.rds")
+sc_ref_filtered <- file.path(output_music, "pbmc_ref_prepared.rds")
 saveRDS(sc_d, sc_ref_filtered)
-cat("\nfiltered reference written to:", sc_ref_filtered, "\n\n")
+cat("\nprepared reference written to:", sc_ref_filtered, "\n\n")
 
 rm(sc_d); gc()
 
