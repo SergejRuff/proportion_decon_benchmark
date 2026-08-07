@@ -27,7 +27,8 @@ dir.create(pred_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(r1_dir,   recursive = TRUE, showWarnings = FALSE)
 dir.create(met_dir,  recursive = TRUE, showWarnings = FALSE)
 
-tsv_base <- paste0(os_prefix, "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/output/cov_mismatch_healthy/mead")
+
+tsv_base <- paste0(os_prefix, "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/covid_healthy_mismatch/output/mead")
 tsv_mean <- file.path(tsv_base, "mean")
 tsv_se   <- file.path(tsv_base, "standard_error")
 dir.create(tsv_mean, recursive = TRUE, showWarnings = FALSE)
@@ -35,6 +36,10 @@ dir.create(tsv_se,   recursive = TRUE, showWarnings = FALSE)
 
 CI_LEVELS <- c(0.95, 0.90, 0.80)
 N_PSEUDO  <- 3L
+
+# When FALSE, a dataset whose full TSV set already exists is skipped rather
+# than recomputed, so a rerun only fills in what is missing.
+OVERWRITE <- FALSE
 
 for (lv in as.character(CI_LEVELS * 100)) {
   dir.create(file.path(tsv_base, lv, "lower"), recursive = TRUE, showWarnings = FALSE)
@@ -55,6 +60,37 @@ fill_na <- function(ci, p_hat) {
   na_idx <- is.na(ci)
   ci[na_idx] <- as.matrix(p_hat)[na_idx]
   list(mat = ci, n_na = sum(na_idx))
+}
+
+# ---------------------------------------------------------------------------
+# Completion check
+#
+# A dataset counts as done only when the mean, the standard errors, and both
+# bounds at every CI level are present and non-empty. A zero-byte file means a
+# previous run died mid-write, so it counts as missing and the dataset is rerun.
+# ---------------------------------------------------------------------------
+
+expected_tsv <- function(ds) {
+  ci_paths <- unlist(lapply(as.character(CI_LEVELS * 100), function(lv) {
+    setNames(
+      c(file.path(tsv_base, lv, "lower", paste0(ds, "_mead_ci", lv, "_lower.tsv")),
+        file.path(tsv_base, lv, "upper", paste0(ds, "_mead_ci", lv, "_upper.tsv"))),
+      c(paste0("ci", lv, "_lower"), paste0("ci", lv, "_upper"))
+    )
+  }))
+
+  c(mean = file.path(tsv_mean, paste0(ds, "_mead_mean.tsv")),
+    standard_error = file.path(tsv_se, paste0(ds, "_mead_se.tsv")),
+    ci_paths)
+}
+
+tsv_status <- function(ds) {
+  f <- expected_tsv(ds)
+  sz <- file.size(f)
+  ok <- file.exists(f) & !is.na(sz) & sz > 0
+  names(ok) <- names(f)
+  attr(ok, "files") <- f
+  ok
 }
 
 collapse_dupe_genes <- function(m) {
@@ -164,10 +200,46 @@ all_preds   <- list()
 all_R1      <- list()
 all_metrics <- list()
 na_report   <- list()
+run_status  <- list()
+
+message("\nOverwrite existing output: ", OVERWRITE)
 
 for (bf in bulk_files) {
   ds <- tools::file_path_sans_ext(basename(bf))
   message("\n==================  ", ds, "  ==================")
+
+  # ---- skip if this dataset is already complete ---------------------------
+
+  st <- tsv_status(ds)
+
+  if (all(st) && !isTRUE(OVERWRITE)) {
+    message("  all ", length(st), " TSVs present (mean, standard_error, ",
+            paste(as.character(CI_LEVELS * 100), collapse = "/"),
+            " lower+upper) -- skipping")
+
+    pred_file <- file.path(pred_dir, paste0(ds, "_mead_predictions.rds"))
+    r1_file   <- file.path(r1_dir,   paste0(ds, "_R1_per_sample.rds"))
+    met_file  <- file.path(met_dir,  paste0(ds, "_metrics.rds"))
+
+    # Reload the cached objects so the combined RDS files still describe every
+    # dataset rather than only the ones recomputed in this session.
+    if (file.exists(pred_file)) all_preds[[ds]]   <- readRDS(pred_file)
+    if (file.exists(r1_file))   all_R1[[ds]]      <- readRDS(r1_file)
+    if (file.exists(met_file))  all_metrics[[ds]] <- readRDS(met_file)
+
+    run_status[[length(run_status) + 1L]] <- data.frame(
+      dataset = ds, status = "skipped",
+      n_tsv_present = sum(st), n_tsv_expected = length(st),
+      stringsAsFactors = FALSE)
+
+    next
+  }
+
+  if (any(st) && !all(st)) {
+    message("  partial output found (", sum(st), "/", length(st),
+            " TSVs) -- recomputing")
+    message("    missing: ", paste(names(st)[!st], collapse = ", "))
+  }
 
   res <- tryCatch({
 
@@ -303,23 +375,48 @@ for (bf in bulk_files) {
     all_R1[[ds]]      <- res$R1
     all_metrics[[ds]] <- res$mets
   }
+
+  st_after <- tsv_status(ds)
+
+  run_status[[length(run_status) + 1L]] <- data.frame(
+    dataset = ds,
+    status = if (is.null(res)) "failed" else "complete",
+    n_tsv_present = sum(st_after), n_tsv_expected = length(st_after),
+    stringsAsFactors = FALSE)
 }
 
 saveRDS(all_preds,   file.path(out_base, "all_mead_predictions.rds"))
 saveRDS(all_R1,      file.path(out_base, "all_R1_per_sample.rds"))
 saveRDS(all_metrics, file.path(out_base, "all_mead_metrics_combined.rds"))
 
+if (length(run_status)) {
+  run_status <- do.call(rbind, run_status)
+  write.table(run_status, file.path(out_base, "run_status.tsv"),
+              sep = "\t", quote = FALSE, row.names = FALSE)
+  cat("\n"); print(run_status, row.names = FALSE)
+}
+
+# Only datasets recomputed in this session contribute NA counts; the report is
+# appended to rather than replaced so earlier runs are not lost.
 if (length(na_report)) {
   na_report <- do.call(rbind, na_report)
-  con <- file(file.path(tsv_base, "na_report.txt"), open = "wt")
-  writeLines(c("MEAD mismatch run (healthy reference) - NA report",
-               paste0("generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
-               paste0("reference: ", cov_train),
-               "NA values in ci_l / ci_r were replaced with the corresponding p_hat estimate.",
-               ""), con)
-  write.table(na_report, con, sep = "\t", quote = FALSE, row.names = FALSE)
+  na_file <- file.path(tsv_base, "na_report.txt")
+  header_needed <- !file.exists(na_file)
+
+  con <- file(na_file, open = if (header_needed) "wt" else "at")
+  if (header_needed) {
+    writeLines(c("MEAD mismatch run (healthy reference) - NA report",
+                 paste0("reference: ", cov_train),
+                 "NA values in ci_l / ci_r were replaced with the corresponding p_hat estimate.",
+                 ""), con)
+  }
+  writeLines(paste0("# session ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")), con)
+  write.table(na_report, con, sep = "\t", quote = FALSE, row.names = FALSE,
+              col.names = header_needed)
   close(con)
   print(na_report)
+} else {
+  message("\nNo datasets recomputed, NA report unchanged.")
 }
 
 cat("\nDone.\n  results: ", out_base, "\n  tsv:     ", tsv_base, "\n", sep = "")
