@@ -44,6 +44,7 @@ FIG_DPI <- 300
 COL_GRID <- "#E4E4E4"
 COL_EDGE <- "#404040"
 COL_REF  <- "#000000"
+COL_OVERALL <- "#000000"
 
 CEX_AX  <- 0.95
 CEX_LAB <- 1.10
@@ -51,11 +52,6 @@ CEX_TAG <- 1.30
 
 timestamp <- function() format(Sys.time(), "%Y-%m-%d %H:%M:%S")
 log_msg <- function(fmt, ...) message("[", timestamp(), "] ", sprintf(fmt, ...))
-
-# ---------------------------------------------------------------------------
-# Parse an OT tag back to its numeric weight.
-# The exporter wrote weights with "." replaced by "p", so ot0p1 -> 0.1.
-# ---------------------------------------------------------------------------
 
 ot_value <- function(tag) {
   s <- sub("^ot", "", tag)
@@ -73,9 +69,6 @@ read_props <- function(path) {
   m
 }
 
-#' Match prediction columns to ground-truth columns, tolerating cosmetic
-#' differences in spelling (case, spaces, punctuation). Returns the prediction
-#' matrix with ground-truth column names where a unique match exists.
 harmonise_celltypes <- function(pred, gt) {
   norm <- function(x) tolower(gsub("[^a-z0-9]+", "", tolower(x)))
 
@@ -120,10 +113,6 @@ overall_metrics <- function(est, gt, epsilon = 1e-12) {
   )
 }
 
-# ---------------------------------------------------------------------------
-# Discover the sweep
-# ---------------------------------------------------------------------------
-
 ot_dirs <- list.files(SWEEP_DIR, pattern = "^ot", full.names = TRUE)
 ot_dirs <- ot_dirs[file.info(ot_dirs)$isdir]
 
@@ -145,10 +134,6 @@ datasets <- tools::file_path_sans_ext(basename(gt_files))
 names(gt_files) <- datasets
 
 log_msg("Ground-truth datasets: %s", paste(datasets, collapse = ", "))
-
-# ---------------------------------------------------------------------------
-# Metrics
-# ---------------------------------------------------------------------------
 
 per_ct_list <- list()
 overall_list <- list()
@@ -240,10 +225,121 @@ if (nrow(per_ct) == 0L) stop("No metrics could be computed.")
 log_msg("Computed %d per-cell-type rows across %d dataset(s)",
         nrow(per_ct), length(unique(per_ct$dataset)))
 
+METRIC_BETTER <- c(pearson = "higher", rmse = "lower", jsd = "lower")
+
+compare_to_baseline <- function(ov) {
+  out <- list()
+
+  for (ds in sort(unique(ov$dataset))) {
+    d <- ov[ov$dataset == ds, ]
+    d <- d[order(d$ot_weight), ]
+
+    if (!any(d$ot_weight == 0)) next
+
+    base <- d[d$ot_weight == 0, ][1, ]
+    rest <- d[d$ot_weight > 0, ]
+
+    if (!nrow(rest)) next
+
+    for (met in names(METRIC_BETTER)) {
+      dir <- METRIC_BETTER[[met]]
+      b <- base[[met]]
+      v <- rest[[met]]
+
+      better <- if (identical(dir, "higher")) v > b else v < b
+
+      best_i <- if (identical(dir, "higher")) which.max(v) else which.min(v)
+      best_w <- rest$ot_weight[best_i]
+      best_v <- v[best_i]
+
+      delta_best <- if (identical(dir, "higher")) best_v - b else b - best_v
+      rel_best <- if (is.finite(b) && abs(b) > 0) 100 * delta_best / abs(b) else NA_real_
+
+      rho <- suppressWarnings(
+        cor(d$ot_weight, d[[met]], method = "spearman", use = "complete.obs"))
+
+      trend <- if (!is.finite(rho)) "flat" else if (abs(rho) < 0.3) {
+        "flat"
+      } else if ((identical(dir, "higher") && rho > 0) ||
+                 (identical(dir, "lower") && rho < 0)) {
+        "improves with weight"
+      } else {
+        "degrades with weight"
+      }
+
+      frac <- mean(better, na.rm = TRUE)
+
+      verdict <- if (frac >= 0.75 && rel_best >= 5) {
+        "helps"
+      } else if (frac <= 0.25) {
+        "hurts"
+      } else {
+        "no clear effect"
+      }
+
+      out[[length(out) + 1L]] <- data.table::data.table(
+        dataset = ds,
+        metric = met,
+        better_when = dir,
+        value_at_ot0 = b,
+        best_value = best_v,
+        best_ot_weight = best_w,
+        improvement_over_ot0 = delta_best,
+        percent_improvement = rel_best,
+        frac_weights_better_than_ot0 = frac,
+        spearman_weight_vs_metric = rho,
+        trend = trend,
+        verdict = verdict
+      )
+    }
+  }
+
+  as.data.frame(data.table::rbindlist(out), stringsAsFactors = FALSE)
+}
+
+ot_effect <- compare_to_baseline(overall)
+
+ot_effect_ct <- local({
+  out <- list()
+
+  for (ds in sort(unique(per_ct$dataset))) {
+    for (ct in sort(unique(per_ct$celltype[per_ct$dataset == ds]))) {
+      d <- per_ct[per_ct$dataset == ds & per_ct$celltype == ct, ]
+      d <- d[order(d$ot_weight), ]
+
+      if (!any(d$ot_weight == 0) || nrow(d) < 2L) next
+
+      base <- d[d$ot_weight == 0, ][1, ]
+      rest <- d[d$ot_weight > 0, ]
+
+      for (met in names(METRIC_BETTER)) {
+        dir <- METRIC_BETTER[[met]]
+        b <- base[[met]]
+        v <- rest[[met]]
+
+        better <- if (identical(dir, "higher")) v > b else v < b
+        best_v <- if (identical(dir, "higher")) max(v, na.rm = TRUE) else min(v, na.rm = TRUE)
+
+        out[[length(out) + 1L]] <- data.table::data.table(
+          dataset = ds, celltype = ct, metric = met,
+          value_at_ot0 = b, best_value = best_v,
+          frac_weights_better_than_ot0 = mean(better, na.rm = TRUE)
+        )
+      }
+    }
+  }
+
+  as.data.frame(data.table::rbindlist(out), stringsAsFactors = FALSE)
+})
+
 data.table::fwrite(per_ct,
   file.path(TAB_DIR, paste0(OUT_NAME, "_per_celltype.csv")))
 data.table::fwrite(overall,
   file.path(TAB_DIR, paste0(OUT_NAME, "_overall.csv")))
+data.table::fwrite(ot_effect,
+  file.path(TAB_DIR, paste0(OUT_NAME, "_ot_effect.csv")))
+data.table::fwrite(ot_effect_ct,
+  file.path(TAB_DIR, paste0(OUT_NAME, "_ot_effect_by_celltype.csv")))
 
 log_msg("Tables written to %s", TAB_DIR)
 
@@ -252,15 +348,78 @@ cat("\n", strrep("=", 78), "\nOVERALL METRICS BY OT WEIGHT\n",
 print(overall[, c("dataset", "ot_weight", "rmse", "pearson", "jsd")],
       row.names = FALSE, digits = 4)
 
-# ---------------------------------------------------------------------------
-# Figure: rows = datasets, columns = pearson / rmse / jsd, one line per cell type
-# ---------------------------------------------------------------------------
+cat("\n", strrep("=", 78), "\nDOES OT HELP? EACH WEIGHT vs OT = 0\n",
+    strrep("=", 78), "\n", sep = "")
+print(ot_effect[, c("dataset", "metric", "value_at_ot0", "best_value",
+                    "best_ot_weight", "percent_improvement",
+                    "frac_weights_better_than_ot0", "trend", "verdict")],
+      row.names = FALSE, digits = 4)
+
+cat("\n", strrep("=", 78), "\nVERDICT SUMMARY\n",
+    strrep("=", 78), "\n", sep = "")
+
+verdict_tab <- table(ot_effect$metric, ot_effect$verdict)
+print(verdict_tab)
+
+n_total <- nrow(ot_effect)
+n_helps <- sum(ot_effect$verdict == "helps")
+n_hurts <- sum(ot_effect$verdict == "hurts")
+n_none <- sum(ot_effect$verdict == "no clear effect")
+
+cat("\n")
+cat(sprintf("helps           : %2d / %2d dataset-metric combinations\n", n_helps, n_total))
+cat(sprintf("hurts           : %2d / %2d\n", n_hurts, n_total))
+cat(sprintf("no clear effect : %2d / %2d\n", n_none, n_total))
+
+cat("\nmedian percent improvement of the best weight over OT = 0: ",
+    sprintf("%.1f%%", median(ot_effect$percent_improvement, na.rm = TRUE)), "\n", sep = "")
+
+cat("median fraction of weights beating OT = 0: ",
+    sprintf("%.2f", median(ot_effect$frac_weights_better_than_ot0, na.rm = TRUE)),
+    "  (0.5 = coin flip)\n", sep = "")
+
+best_w_tab <- table(ot_effect$best_ot_weight)
+cat("\nbest OT weight, counted across dataset-metric combinations:\n")
+print(best_w_tab)
+
+if (n_helps >= 0.75 * n_total) {
+  overall_call <- "OT improves performance consistently."
+} else if (n_hurts >= 0.75 * n_total) {
+  overall_call <- "OT degrades performance consistently."
+} else if (n_none >= 0.5 * n_total) {
+  overall_call <- paste(
+    "No consistent effect of OT. Differences between weights are of the same",
+    "size as the scatter between adjacent weights, which single runs cannot",
+    "separate from seed noise. Repeat a few weights across several seeds",
+    "before concluding."
+  )
+} else {
+  overall_call <- "Mixed: the effect of OT depends on dataset and metric."
+}
+
+cat("\n", strwrap(overall_call, width = 78), "\n", sep = "\n")
+
+writeLines(
+  c("OmicsTweezer OT weight sweep - effect summary",
+    paste0("generated: ", timestamp()),
+    "",
+    sprintf("helps           : %d / %d dataset-metric combinations", n_helps, n_total),
+    sprintf("hurts           : %d / %d", n_hurts, n_total),
+    sprintf("no clear effect : %d / %d", n_none, n_total),
+    "",
+    sprintf("median percent improvement over OT = 0: %.1f%%",
+            median(ot_effect$percent_improvement, na.rm = TRUE)),
+    sprintf("median fraction of weights beating OT = 0: %.2f",
+            median(ot_effect$frac_weights_better_than_ot0, na.rm = TRUE)),
+    "",
+    strwrap(overall_call, width = 78)),
+  file.path(TAB_DIR, paste0(OUT_NAME, "_verdict.txt"))
+)
 
 ds_plot <- sort(unique(per_ct$dataset))
 ct_all <- sort(unique(per_ct$celltype))
 
-pal <- if (requireNamespace("grDevices", quietly = TRUE) &&
-           length(ct_all) <= 8L) {
+pal <- if (length(ct_all) <= 8L) {
   c("#0072B2", "#E69F00", "#009E73", "#CC79A7",
     "#56B4E9", "#D55E00", "#F0E442", "#999999")[seq_along(ct_all)]
 } else {
@@ -285,7 +444,7 @@ draw_figure <- function() {
   par(mfrow = c(length(ds_plot), length(METRICS)),
       mar = c(4.2, 4.8, 2.6, 0.8),
       mgp = c(2.9, 0.8, 0),
-      oma = c(0.5, 2.2, 0.5, 8.5))
+      oma = c(0.5, 2.2, 0.5, 9.5))
 
   for (r in seq_along(ds_plot)) {
     ds <- ds_plot[r]
@@ -294,7 +453,10 @@ draw_figure <- function() {
       met <- METRICS[[m]]
 
       d <- per_ct[per_ct$dataset == ds, ]
-      v <- d[[met$col]]
+      o <- overall[overall$dataset == ds, ]
+      o <- o[order(o$ot_weight), ]
+
+      v <- c(d[[met$col]], o[[met$col]])
 
       ylim <- range(v[is.finite(v)], na.rm = TRUE)
       if (!all(is.finite(ylim)) || diff(ylim) == 0) {
@@ -314,15 +476,39 @@ draw_figure <- function() {
         abline(h = 0, col = COL_REF, lwd = 1.4, lty = 3)
       }
 
+      if (nrow(o)) {
+        b <- o[[met$col]][o$ot_weight == 0]
+        if (length(b) == 1L && is.finite(b)) {
+          abline(h = b, col = COL_OVERALL, lwd = 1.2, lty = 2)
+        }
+      }
+
       for (ct in ct_all) {
         dd <- d[d$celltype == ct, ]
         if (!nrow(dd)) next
         dd <- dd[order(dd$ot_weight), ]
-        lines(dd$ot_weight, dd[[met$col]], col = pal[[ct]], lwd = 2.0)
-        points(dd$ot_weight, dd[[met$col]], col = pal[[ct]], pch = 16, cex = 0.7)
+        lines(dd$ot_weight, dd[[met$col]], col = pal[[ct]], lwd = 1.8)
+        points(dd$ot_weight, dd[[met$col]], col = pal[[ct]], pch = 16, cex = 0.6)
       }
 
-      axis(1, at = x_at, labels = format(x_at, trim = TRUE），
+      if (nrow(o)) {
+        lines(o$ot_weight, o[[met$col]], col = COL_OVERALL, lwd = 3.0)
+        points(o$ot_weight, o[[met$col]], col = COL_OVERALL, pch = 16, cex = 0.9)
+      }
+
+      ve <- ot_effect[ot_effect$dataset == ds & ot_effect$metric == met$col, ]
+
+      if (nrow(ve) == 1L) {
+        usr <- par("usr")
+        lab <- sprintf("%s (best w = %s, %+.1f%%)",
+                       ve$verdict, format(ve$best_ot_weight, trim = TRUE),
+                       ve$percent_improvement)
+        text(usr[1] + 0.03 * diff(usr[1:2]),
+             usr[4] - 0.04 * diff(usr[3:4]),
+             lab, adj = c(0, 1), cex = 0.75, font = 2)
+      }
+
+      axis(1, at = x_at, labels = format(x_at, trim = TRUE),
            cex.axis = CEX_AX, col = NA, col.ticks = COL_EDGE, tcl = -0.3)
       axis(2, at = y_at, las = 1, cex.axis = CEX_AX,
            col = NA, col.ticks = COL_EDGE, tcl = -0.3)
@@ -339,9 +525,13 @@ draw_figure <- function() {
   par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
   plot(NA, xlim = c(0, 1), ylim = c(0, 1), axes = FALSE, xlab = "", ylab = "")
 
-  legend("right", legend = ct_all, col = pal[ct_all],
-         lwd = 2.0, pch = 16, bty = "n", cex = 0.9, xpd = TRUE,
-         inset = c(0.005, 0))
+  legend("right",
+         legend = c(ct_all, "overall", "overall at OT = 0"),
+         col = c(pal[ct_all], COL_OVERALL, COL_OVERALL),
+         lwd = c(rep(1.8, length(ct_all)), 3.0, 1.2),
+         lty = c(rep(1, length(ct_all)), 1, 2),
+         pch = c(rep(16, length(ct_all)), 16, NA),
+         bty = "n", cex = 0.85, xpd = TRUE, inset = c(0.005, 0))
 }
 
 pdf_path <- file.path(FIG_DIR, paste0(OUT_NAME, ".pdf"))
