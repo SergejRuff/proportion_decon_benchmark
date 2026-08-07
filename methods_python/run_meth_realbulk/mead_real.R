@@ -32,6 +32,8 @@ sc_ref <- paste0(
 CELLTYPE_COL <- "celltype"
 PATIENT_COL  <- "donor_id"
 
+DROP_CELLTYPES <- c("Dendritics")
+
 out_base <- paste0(
   os_prefix,
   "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/output_results_exports/covid_mismatch/mead_realbulk"
@@ -205,10 +207,43 @@ sc_all <- readRDS(sc_ref)
 sc_all$cell_type <- as.character(sc_all[[CELLTYPE_COL]][, 1])
 sc_all$individual <- as.character(sc_all[[PATIENT_COL]][, 1])
 
-message("Reference: ", nrow(sc_all), " genes x ", ncol(sc_all), " cells")
+message("Reference before filtering: ", nrow(sc_all), " genes x ",
+        ncol(sc_all), " cells")
+print(table(sc_all$cell_type, sc_all$individual))
+
+if (length(DROP_CELLTYPES)) {
+  present <- intersect(DROP_CELLTYPES, unique(sc_all$cell_type))
+
+  if (length(present)) {
+    n_before <- ncol(sc_all)
+    sc_all <- sc_all[, !(sc_all$cell_type %in% present)]
+    sc_all$cell_type <- as.character(droplevels(factor(sc_all$cell_type)))
+
+    message("\nRemoved cell type(s): ", paste(present, collapse = ", "),
+            "  (", n_before - ncol(sc_all), " cells dropped)")
+  } else {
+    message("\nNone of ", paste(DROP_CELLTYPES, collapse = ", "),
+            " present in the reference")
+  }
+}
+
+message("Reference after filtering: ", nrow(sc_all), " genes x ",
+        ncol(sc_all), " cells")
 message("Reference individuals: ",
         paste(sort(unique(sc_all$individual)), collapse = ", "))
-print(table(sc_all$cell_type, sc_all$individual))
+
+ct_tab <- table(sc_all$cell_type, sc_all$individual)
+print(ct_tab)
+
+thin <- which(ct_tab < N_PSEUDO, arr.ind = TRUE)
+if (nrow(thin)) {
+  message("\ncell type x individual combinations with fewer than ", N_PSEUDO,
+          " cells (these will be bootstrapped):")
+  print(data.frame(cell_type = rownames(ct_tab)[thin[, 1]],
+                   individual = colnames(ct_tab)[thin[, 2]],
+                   n = ct_tab[thin],
+                   row.names = NULL))
+}
 
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
@@ -436,6 +471,8 @@ if (length(na_report)) {
   if (header_needed) {
     writeLines(c("MEAD real bulk run - NA report",
                  paste0("reference: ", sc_ref),
+                 paste0("cell types removed: ",
+                        paste(DROP_CELLTYPES, collapse = ", ")),
                  "NA values in ci_l / ci_r were replaced with the corresponding p_hat estimate.",
                  ""), con)
   }
