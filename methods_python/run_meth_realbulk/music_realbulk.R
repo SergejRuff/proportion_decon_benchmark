@@ -9,6 +9,7 @@ if (.Platform$OS.type == "unix") {
 library(MuSiC)
 library(SingleCellExperiment)
 library(Seurat)
+library(SeuratObject)
 source(paste0(os_prefix, 'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/helper_functions.R'))
 
 date <- format(Sys.time(), "%d%b%Y")
@@ -105,6 +106,43 @@ sanitise_bulk <- function(X, ds) {
   X
 }
 
+as_v3_assay <- function(obj) {
+  layers <- SeuratObject::Layers(obj[["RNA"]])
+
+  if (inherits(obj[["RNA"]], "Assay") && identical(layers, "counts")) {
+    return(obj)
+  }
+
+  cat("  assay class:", class(obj[["RNA"]])[1],
+      "| layers:", paste(layers, collapse = ", "), "\n")
+
+  if (length(grep("^counts", layers)) > 1L) {
+    cat("  joining split layers\n")
+    obj <- SeuratObject::JoinLayers(obj)
+  }
+
+  cnt <- SeuratObject::LayerData(obj, assay = "RNA", layer = "counts")
+  meta <- obj[[]]
+
+  old <- getOption("Seurat.object.assay.version")
+  options(Seurat.object.assay.version = "v3")
+  on.exit(options(Seurat.object.assay.version = old), add = TRUE)
+
+  out <- SeuratObject::CreateSeuratObject(
+    counts = cnt, meta.data = meta, assay = "RNA",
+    min.cells = 0, min.features = 0
+  )
+
+  for (cn in colnames(meta)) out[[cn]] <- meta[[cn]]
+
+  cat("  converted to:", class(out[["RNA"]])[1],
+      "| layers:", paste(SeuratObject::Layers(out[["RNA"]]), collapse = ", "),
+      "\n")
+
+  rm(cnt); gc(verbose = FALSE)
+  out
+}
+
 fill_missing_donor_cells <- function(obj, ct_col, donor_col, n_min = 3L,
                                      seed = 0) {
   ct  <- as.character(obj[[ct_col]][, 1])
@@ -120,15 +158,15 @@ fill_missing_donor_cells <- function(obj, ct_col, donor_col, n_min = 3L,
   }
 
   set.seed(seed)
-  add_cells <- character(0)
-  add_don   <- character(0)
+  add_idx <- integer(0)
+  add_don <- character(0)
 
   for (r in seq_len(nrow(need))) {
     k <- rownames(tab)[need[r, 1]]
     d <- colnames(tab)[need[r, 2]]
     have <- tab[k, d]
 
-    pool <- colnames(obj)[ct == k & don != d]
+    pool <- which(ct == k & don != d)
 
     if (!length(pool)) {
       warning("cannot fill ", k, " x ", d,
@@ -137,20 +175,42 @@ fill_missing_donor_cells <- function(obj, ct_col, donor_col, n_min = 3L,
     }
 
     pick <- sample(pool, n_min - have, replace = TRUE)
-    add_cells <- c(add_cells, pick)
-    add_don   <- c(add_don, rep(d, length(pick)))
+    add_idx <- c(add_idx, pick)
+    add_don <- c(add_don, rep(d, length(pick)))
 
     cat("  +", n_min - have, "cell(s) of", k, "-> donor", d,
         "(had", have, ", sampled from", length(pool), "cells)\n")
   }
 
-  if (!length(add_cells)) return(obj)
+  if (!length(add_idx)) return(obj)
 
-  extra <- obj[, add_cells]
-  extra[[donor_col]] <- add_don
-  colnames(extra) <- make.unique(paste0("pseudo_", colnames(extra)))
+  cnt <- SeuratObject::LayerData(obj, assay = "RNA", layer = "counts")
+  meta <- obj[[]]
 
-  merge(obj, extra)
+  extra_cnt <- cnt[, add_idx, drop = FALSE]
+  extra_meta <- meta[add_idx, , drop = FALSE]
+  extra_meta[[donor_col]] <- add_don
+
+  new_names <- paste0("pseudo_", seq_along(add_idx), "_", colnames(extra_cnt))
+  colnames(extra_cnt) <- new_names
+  rownames(extra_meta) <- new_names
+
+  cnt <- cbind(cnt, extra_cnt)
+  meta <- rbind(meta, extra_meta)
+
+  old <- getOption("Seurat.object.assay.version")
+  options(Seurat.object.assay.version = "v3")
+  on.exit(options(Seurat.object.assay.version = old), add = TRUE)
+
+  out <- SeuratObject::CreateSeuratObject(
+    counts = cnt, meta.data = meta, assay = "RNA",
+    min.cells = 0, min.features = 0
+  )
+
+  for (cn in colnames(meta)) out[[cn]] <- meta[[cn]]
+
+  rm(cnt, extra_cnt, meta, extra_meta); gc(verbose = FALSE)
+  out
 }
 
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
@@ -179,6 +239,9 @@ sc_d <- readRDS(sc_ref)
 
 cat("\nreference before filtering:", nrow(sc_d), "genes x", ncol(sc_d), "cells\n")
 print(table(sc_d$celltype, sc_d$donor_id))
+
+cat("\nchecking assay format\n")
+sc_d <- as_v3_assay(sc_d)
 
 if (length(DROP_CELLTYPES)) {
   present <- intersect(DROP_CELLTYPES, unique(as.character(sc_d$celltype)))
@@ -214,6 +277,18 @@ if (any(ct_tab < N_MIN_PER_DONOR)) {
                    n = ct_tab[zp],
                    row.names = NULL))
 }
+
+cat("\nfinal assay class:", class(sc_d[["RNA"]])[1], "\n")
+cat("final layers:", paste(SeuratObject::Layers(sc_d[["RNA"]]), collapse = ", "),
+    "\n")
+
+sce_test <- tryCatch(Seurat::as.SingleCellExperiment(sc_d),
+                     error = function(e) {
+                       stop("as.SingleCellExperiment still fails: ",
+                            conditionMessage(e))
+                     })
+cat("as.SingleCellExperiment check passed:", ncol(sce_test), "cells\n")
+rm(sce_test); gc(verbose = FALSE)
 
 chk <- readRDS(list.files(clean_bulk_dir, full.names = TRUE)[1])
 cat("\nshared genes with", dataset_names[1], ":",
