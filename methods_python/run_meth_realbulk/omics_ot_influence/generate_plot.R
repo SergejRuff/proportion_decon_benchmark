@@ -44,7 +44,7 @@ FIG_DPI <- 300
 COL_GRID <- "#E4E4E4"
 COL_EDGE <- "#404040"
 COL_REF  <- "#000000"
-COL_OVERALL <- "#000000"
+COL_MEAN <- "#000000"
 
 CEX_AX  <- 0.95
 CEX_LAB <- 1.10
@@ -83,7 +83,7 @@ harmonise_celltypes <- function(pred, gt) {
   pred
 }
 
-overall_metrics <- function(est, gt, epsilon = 1e-12) {
+pooled_metrics <- function(est, gt, epsilon = 1e-12) {
   ct <- intersect(colnames(est), colnames(gt))
   sm <- intersect(rownames(est), rownames(gt))
 
@@ -178,7 +178,7 @@ for (ds in datasets) {
 
     if (is.null(res)) next
 
-    ov <- overall_metrics(est, gt)
+    pooled <- pooled_metrics(est, gt)
 
     cts <- names(res$cell_type_rmse)
 
@@ -198,17 +198,19 @@ for (ds in datasets) {
       dataset = ds,
       ot_tag = tag,
       ot_weight = w,
-      n_samples = ov$n_samples,
-      n_celltypes = ov$n_celltypes,
-      rmse = ov$rmse,
-      pearson = ov$pearson,
-      jsd = ov$jsd,
-      mean_per_celltype_rmse = mean(res$cell_type_rmse, na.rm = TRUE),
-      mean_per_celltype_pearson = mean(res$pearson_celltype_cor, na.rm = TRUE),
-      mean_per_celltype_jsd = mean(res$per_celltype_jsd, na.rm = TRUE)
+      n_samples = pooled$n_samples,
+      n_celltypes = pooled$n_celltypes,
+      rmse = mean(res$cell_type_rmse, na.rm = TRUE),
+      pearson = mean(res$pearson_celltype_cor, na.rm = TRUE),
+      jsd = mean(res$per_celltype_jsd, na.rm = TRUE),
+      spearman = mean(res$spearman_celltype_cor, na.rm = TRUE),
+      nmae = mean(res$cell_type_nmae, na.rm = TRUE),
+      pooled_rmse = pooled$rmse,
+      pooled_pearson = pooled$pearson,
+      pooled_jsd = pooled$jsd
     )
 
-    rm(est, res)
+    rm(est, res, pooled)
   }
 
   rm(gt)
@@ -343,9 +345,17 @@ data.table::fwrite(ot_effect_ct,
 
 log_msg("Tables written to %s", TAB_DIR)
 
-cat("\n", strrep("=", 78), "\nOVERALL METRICS BY OT WEIGHT\n",
+cat("\n", strrep("=", 78),
+    "\nMEAN ACROSS CELL TYPES, BY OT WEIGHT\n",
     strrep("=", 78), "\n", sep = "")
 print(overall[, c("dataset", "ot_weight", "rmse", "pearson", "jsd")],
+      row.names = FALSE, digits = 4)
+
+cat("\n", strrep("=", 78),
+    "\nPOOLED OVER ALL CELLS, BY OT WEIGHT\n",
+    strrep("=", 78), "\n", sep = "")
+print(overall[, c("dataset", "ot_weight", "pooled_rmse", "pooled_pearson",
+                  "pooled_jsd")],
       row.names = FALSE, digits = 4)
 
 cat("\n", strrep("=", 78), "\nDOES OT HELP? EACH WEIGHT vs OT = 0\n",
@@ -403,6 +413,9 @@ writeLines(
   c("OmicsTweezer OT weight sweep - effect summary",
     paste0("generated: ", timestamp()),
     "",
+    "Metrics are the mean across cell types.",
+    "Pooled-over-all-cells values are kept in the pooled_* columns of",
+    paste0(OUT_NAME, "_overall.csv"), "",
     sprintf("helps           : %d / %d dataset-metric combinations", n_helps, n_total),
     sprintf("hurts           : %d / %d", n_hurts, n_total),
     sprintf("no clear effect : %d / %d", n_none, n_total),
@@ -479,7 +492,7 @@ draw_figure <- function() {
       if (nrow(o)) {
         b <- o[[met$col]][o$ot_weight == 0]
         if (length(b) == 1L && is.finite(b)) {
-          abline(h = b, col = COL_OVERALL, lwd = 1.2, lty = 2)
+          abline(h = b, col = COL_MEAN, lwd = 1.2, lty = 2)
         }
       }
 
@@ -492,20 +505,8 @@ draw_figure <- function() {
       }
 
       if (nrow(o)) {
-        lines(o$ot_weight, o[[met$col]], col = COL_OVERALL, lwd = 3.0)
-        points(o$ot_weight, o[[met$col]], col = COL_OVERALL, pch = 16, cex = 0.9)
-      }
-
-      ve <- ot_effect[ot_effect$dataset == ds & ot_effect$metric == met$col, ]
-
-      if (nrow(ve) == 1L) {
-        usr <- par("usr")
-        lab <- sprintf("%s (best w = %s, %+.1f%%)",
-                       ve$verdict, format(ve$best_ot_weight, trim = TRUE),
-                       ve$percent_improvement)
-        text(usr[1] + 0.03 * diff(usr[1:2]),
-             usr[4] - 0.04 * diff(usr[3:4]),
-             lab, adj = c(0, 1), cex = 0.75, font = 2)
+        lines(o$ot_weight, o[[met$col]], col = COL_MEAN, lwd = 3.0)
+        points(o$ot_weight, o[[met$col]], col = COL_MEAN, pch = 16, cex = 0.9)
       }
 
       axis(1, at = x_at, labels = format(x_at, trim = TRUE),
@@ -526,8 +527,8 @@ draw_figure <- function() {
   plot(NA, xlim = c(0, 1), ylim = c(0, 1), axes = FALSE, xlab = "", ylab = "")
 
   legend("right",
-         legend = c(ct_all, "overall", "overall at OT = 0"),
-         col = c(pal[ct_all], COL_OVERALL, COL_OVERALL),
+         legend = c(ct_all, "mean", "mean at OT = 0"),
+         col = c(pal[ct_all], COL_MEAN, COL_MEAN),
          lwd = c(rep(1.8, length(ct_all)), 3.0, 1.2),
          lty = c(rep(1, length(ct_all)), 1, 2),
          pch = c(rep(16, length(ct_all)), 16, NA),

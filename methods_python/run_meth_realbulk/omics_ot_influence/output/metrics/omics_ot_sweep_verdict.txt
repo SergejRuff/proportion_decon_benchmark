@@ -1,11 +1,15 @@
 OmicsTweezer OT weight sweep - effect summary
-generated: 2026-08-07 09:15:47
+generated: 2026-08-07 09:24:48
 
-helps           : 7 / 12 dataset-metric combinations
-hurts           : 4 / 12
+Metrics are the mean across cell types.
+Pooled-over-all-cells values are kept in the pooled_* columns of
+omics_ot_sweep_overall.csv
+
+helps           : 6 / 12 dataset-metric combinations
+hurts           : 5 / 12
 no clear effect : 1 / 12
 
-median percent improvement over OT = 0: 11.4%
-median fraction of weights beating OT = 0: 0.86
+median percent improvement over OT = 0: 10.1%
+median fraction of weights beating OT = 0: 0.79
 
 Mixed: the effect of OT depends on dataset and metric.
