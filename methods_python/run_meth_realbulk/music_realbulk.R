@@ -13,6 +13,8 @@ source(paste0(os_prefix, 'research/Ruff_Sergej/10_compare_deconvolution_methods/
 
 date <- format(Sys.time(), "%d%b%Y")
 
+DROP_CELLTYPES <- c("Dendritics")
+
 bulk_dir <- paste0(
   os_prefix,
   'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/data_derived/real_bulk_pbmc_8k/bulk/rds_files'
@@ -50,22 +52,45 @@ dataset_names <- tools::file_path_sans_ext(basename(bulk_files))
 cat("bulk datasets in processing order:\n")
 print(data.frame(index = seq_along(dataset_names), dataset = dataset_names))
 
-ref <- readRDS(sc_ref)
-cat("reference:", nrow(ref), "genes x", ncol(ref), "cells\n")
-print(table(ref$celltype))
-print(table(ref$donor_id))
+sc_d <- readRDS(sc_ref)
+
+cat("\nreference before filtering:", nrow(sc_d), "genes x", ncol(sc_d), "cells\n")
+print(table(sc_d$celltype, sc_d$donor_id))
+
+sc_d <- subset(sc_d, subset = celltype != "Dendritics")
+sc_d$celltype <- droplevels(factor(as.character(sc_d$celltype)))
+
+cat("\nreference after removing", paste(DROP_CELLTYPES, collapse = ", "), ":",
+    nrow(sc_d), "genes x", ncol(sc_d), "cells\n")
+
+ct_tab <- table(sc_d$celltype, sc_d$donor_id)
+print(ct_tab)
+
+if (any(ct_tab == 0)) {
+  zero_pairs <- which(ct_tab == 0, arr.ind = TRUE)
+  cat("\nWARNING: cell type x donor combinations with zero cells:\n")
+  print(data.frame(celltype = rownames(ct_tab)[zero_pairs[, 1]],
+                   donor_id = colnames(ct_tab)[zero_pairs[, 2]],
+                   row.names = NULL))
+  cat("MuSiC divides by the per-subject cell count and will produce NA for these.\n")
+}
 
 chk <- readRDS(bulk_files[1])
-cat("shared genes with", dataset_names[1], ":",
-    length(intersect(rownames(ref), rownames(chk$bulk_expression_profiles))), "\n")
-cat("ref genes e.g.:", paste(head(rownames(ref), 3), collapse = ", "), "\n")
+cat("\nshared genes with", dataset_names[1], ":",
+    length(intersect(rownames(sc_d), rownames(chk$bulk_expression_profiles))), "\n")
+cat("ref genes e.g.:", paste(head(rownames(sc_d), 3), collapse = ", "), "\n")
 cat("bulk genes e.g.:",
     paste(head(rownames(chk$bulk_expression_profiles), 3), collapse = ", "), "\n")
+rm(chk)
 
-rm(ref, chk); gc()
+sc_ref_filtered <- file.path(output_music, "pbmc_ref_no_dendritics.rds")
+saveRDS(sc_d, sc_ref_filtered)
+cat("\nfiltered reference written to:", sc_ref_filtered, "\n\n")
+
+rm(sc_d); gc()
 
 run_music_bulk(
-  single_cell_path = sc_ref,
+  single_cell_path = sc_ref_filtered,
   bulk_dir         = bulk_dir,
   output_dir       = output_music,
   celltype_column  = "celltype",
@@ -102,7 +127,8 @@ for (f in res_files) {
   saveRDS(m, file.path(tsv_out, sprintf("%s_music.rds", ds)))
   d <- write_props(m, file.path(tsv_out, sprintf("%s_music.tsv", ds)))
 
-  cat(sprintf("%-12s (index %d): %d x %d\n", ds, i, d[1], d[2]))
+  cat(sprintf("%-12s (index %d): %d x %d  [%s]\n", ds, i, d[1], d[2],
+              paste(colnames(m), collapse = ", ")))
   gc()
 }
 
