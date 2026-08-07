@@ -1,5 +1,5 @@
 OmicsTweezer OT weight sweep - effect summary
-generated: 2026-08-07 09:24:48
+generated: 2026-08-07 09:43:16
 
 Metrics are the mean across cell types.
 Pooled-over-all-cells values are kept in the pooled_* columns of

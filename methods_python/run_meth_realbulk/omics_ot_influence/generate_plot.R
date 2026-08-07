@@ -37,8 +37,8 @@ dir.create(TAB_DIR, recursive = TRUE, showWarnings = FALSE)
 
 OUT_NAME <- "omics_ot_sweep"
 
-FIG_W <- 13
-FIG_H <- 15
+FIG_W <- 14
+FIG_H <- 16
 FIG_DPI <- 300
 
 COL_GRID <- "#E4E4E4"
@@ -46,9 +46,11 @@ COL_EDGE <- "#404040"
 COL_REF  <- "#000000"
 COL_MEAN <- "#000000"
 
-CEX_AX  <- 0.95
-CEX_LAB <- 1.10
-CEX_TAG <- 1.30
+CEX_AX   <- 1.15
+CEX_LAB  <- 1.45
+CEX_LEG  <- 1.20
+CEX_ROW  <- 1.25
+CEX_TAG  <- 1.50
 
 timestamp <- function() format(Sys.time(), "%Y-%m-%d %H:%M:%S")
 log_msg <- function(fmt, ...) message("[", timestamp(), "] ", sprintf(fmt, ...))
@@ -449,15 +451,15 @@ METRICS <- list(
 x_at <- sort(unique(per_ct$ot_weight))
 
 tag_panel <- function(txt) {
-  mtext(txt, side = 3, adj = 0, line = 0.5, font = 2, cex = CEX_TAG)
+  mtext(txt, side = 3, adj = 0, line = 0.6, font = 2, cex = CEX_TAG)
 }
 
 draw_figure <- function() {
 
   par(mfrow = c(length(ds_plot), length(METRICS)),
-      mar = c(4.2, 4.8, 2.6, 0.8),
-      mgp = c(2.9, 0.8, 0),
-      oma = c(0.5, 2.2, 0.5, 9.5))
+      mar = c(5.4, 6.2, 3.0, 1.0),
+      mgp = c(3.6, 1.0, 0),
+      oma = c(0.5, 3.0, 0.5, 12.0))
 
   for (r in seq_along(ds_plot)) {
     ds <- ds_plot[r]
@@ -510,15 +512,15 @@ draw_figure <- function() {
       }
 
       axis(1, at = x_at, labels = format(x_at, trim = TRUE),
-           cex.axis = CEX_AX, col = NA, col.ticks = COL_EDGE, tcl = -0.3)
+           cex.axis = CEX_AX, col = NA, col.ticks = COL_EDGE, tcl = -0.35)
       axis(2, at = y_at, las = 1, cex.axis = CEX_AX,
-           col = NA, col.ticks = COL_EDGE, tcl = -0.3)
+           col = NA, col.ticks = COL_EDGE, tcl = -0.35)
       box(col = COL_EDGE)
 
       if (r == 1L) tag_panel(LETTERS[m])
 
       if (m == 1L) {
-        mtext(ds, side = 2, line = 4.0, font = 2, cex = 0.85)
+        mtext(ds, side = 2, line = 5.0, font = 2, cex = CEX_ROW)
       }
     }
   }
@@ -529,10 +531,11 @@ draw_figure <- function() {
   legend("right",
          legend = c(ct_all, "mean", "mean at OT = 0"),
          col = c(pal[ct_all], COL_MEAN, COL_MEAN),
-         lwd = c(rep(1.8, length(ct_all)), 3.0, 1.2),
+         lwd = c(rep(2.2, length(ct_all)), 3.2, 1.4),
          lty = c(rep(1, length(ct_all)), 1, 2),
          pch = c(rep(16, length(ct_all)), 16, NA),
-         bty = "n", cex = 0.85, xpd = TRUE, inset = c(0.005, 0))
+         pt.cex = 1.2,
+         bty = "n", cex = CEX_LEG, xpd = TRUE, inset = c(0.005, 0))
 }
 
 pdf_path <- file.path(FIG_DIR, paste0(OUT_NAME, ".pdf"))
