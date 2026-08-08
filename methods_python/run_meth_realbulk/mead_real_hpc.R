@@ -9,10 +9,10 @@ suppressPackageStartupMessages({
 
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
 
-quasar <- list.files(
-  file.path(PROJ, "code/quasar_method/quasar_workflow/R"),
-  full.names = TRUE)
-invisible(lapply(quasar, source))
+# quasar <- list.files(
+#   file.path(PROJ, "code/quasar_method/quasar_workflow/R"),
+#   full.names = TRUE)
+# invisible(lapply(quasar, source))
 
 set.seed(0)
 
