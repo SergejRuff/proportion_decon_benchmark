@@ -6,8 +6,6 @@ suppressPackageStartupMessages({
   library(ragg)
 })
 
-# data.table's per-thread buffers inflate RSS well beyond what R reports as
-# used. Two threads is plenty here: the cost is dominated by file reads.
 data.table::setDTthreads(2L)
 
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854"
@@ -73,16 +71,12 @@ MAX_ROWS <- 300L
 MAX_GENES <- 4000L
 MAX_SCATTER_PER_METHOD <- 40000L
 
-# The ground-truth stage re-reads every prediction file twice, so it uses a
-# tighter row cap than the paired comparison.
 GT_MAX_ROWS <- 100L
 GT_MAX_GENES <- 3000L
 
-# The variability block holds n_seeds^2 difference vectors in memory at once.
 VAR_MAX_ROWS <- 100L
 VAR_MAX_GENES <- 2000L
 
-# Set TRUE to ignore any cached stage output and recompute from scratch.
 FORCE_RECOMPUTE <- FALSE
 
 FIG_W <- 16
@@ -113,7 +107,6 @@ log_msg <- function(fmt, ...) {
   message("[", timestamp(), "] ", sprintf(fmt, ...))
 }
 
-#' Peak resident memory of this process, in GB, read from /proc.
 rss_gb <- function() {
   f <- "/proc/self/status"
   if (!file.exists(f)) return(NA_real_)
@@ -126,9 +119,6 @@ log_mem <- function(tag) {
   log_msg("  [mem] %s: peak RSS %.1f GB", tag, rss_gb())
 }
 
-#' Aggressive collection. full = TRUE lets the allocator return pages to the OS,
-#' which matters because RSS otherwise grows monotonically across thousands of
-#' large transient allocations.
 gc_hard <- function() invisible(gc(full = TRUE, verbose = FALSE))
 
 celltype_from_file <- function(path) {
@@ -183,8 +173,6 @@ read_expression <- function(path) {
   m
 }
 
-#' Read a prediction file and immediately subsample it, so the full matrix is
-#' never held longer than necessary.
 read_expression_capped <- function(path, max_rows, max_genes) {
   m <- read_expression(path)
 
@@ -198,9 +186,6 @@ read_expression_capped <- function(path, max_rows, max_genes) {
   m
 }
 
-# --- row-wise min-max scaling to [0, 1] -------------------------------------
-# Applied to every matrix before any metric, so R, Python and the signature
-# ground truth sit on one common scale regardless of the units each produced.
 normalise01 <- function(M) {
   if (requireNamespace("matrixStats", quietly = TRUE)) {
     mn <- matrixStats::rowMins(M, na.rm = TRUE)
@@ -293,10 +278,6 @@ cross_pairs <- function(A, B) {
   out
 }
 
-# =============================================================================
-# Signature matrices (ground truth)
-# =============================================================================
-
 load_signature <- function(dataset, mode) {
   if (identical(mode, "global")) {
     f <- file.path(SIG_GLOBAL,
@@ -311,13 +292,6 @@ load_signature <- function(dataset, mode) {
   list(mode = "per_sample", sig = readRDS(f))
 }
 
-#' Build the truth matrix matching a prediction matrix, row for row.
-#'
-#' global mode : prediction rows are matched to signature columns by name when
-#'               the rows are cell types, otherwise every row is scored against
-#'               the file's own cell-type column.
-#' per_sample  : each prediction row is a sample; the truth is that sample's
-#'               signature column for this cell type.
 truth_for_prediction <- function(pred, sigobj, celltype) {
   if (identical(sigobj$mode, "global")) {
     S <- sigobj$sig
@@ -362,6 +336,9 @@ truth_for_prediction <- function(pred, sigobj, celltype) {
   list(pred = pred[ids, genes, drop = FALSE], truth = Tm)
 }
 
+# RMSE is computed alongside cor and mae so panel G can plot it. Any cached
+# groundtruth.rds written before this change lacks the rmse column and must be
+# deleted before rerunning.
 truth_metrics <- function(pred, truth, method, impl, dataset, seed, celltype) {
   P <- normalise01(pred)
   G <- normalise01(truth)
@@ -370,13 +347,10 @@ truth_metrics <- function(pred, truth, method, impl, dataset, seed, celltype) {
     method = method, impl = impl, dataset = dataset, seed = seed,
     celltype = celltype, row_id = rownames(P),
     cor = row_cor(P, G),
-    mae = rowMeans(abs(P - G))
+    mae = rowMeans(abs(P - G)),
+    rmse = sqrt(rowMeans((P - G)^2))
   )
 }
-
-# =============================================================================
-# Index the available output
-# =============================================================================
 
 log_msg("Scanning expression outputs")
 
@@ -429,13 +403,6 @@ if (length(available) == 0L) {
 
 log_msg("Methods available: %s", paste(names(available), collapse = ", "))
 
-# =============================================================================
-# Stage caching
-#
-# Each stage writes its result to an RDS as soon as it completes. A rerun after
-# a walltime kill skips whatever already finished, so progress is never lost.
-# =============================================================================
-
 cache_path <- function(stage) file.path(CACHE_DIR, paste0(stage, ".rds"))
 
 stage_cached <- function(stage) {
@@ -452,10 +419,6 @@ write_stage <- function(obj, stage) {
   log_msg("Cached stage '%s'", stage)
   invisible(obj)
 }
-
-# =============================================================================
-# Stage 1: R vs Python, all seeds
-# =============================================================================
 
 if (stage_cached("paired")) {
   cached <- read_stage("paired")
@@ -531,7 +494,6 @@ if (stage_cached("paired")) {
       }
     }
 
-    # Bind per method rather than accumulating thousands of fragments.
     rowwise_parts[[key]] <- data.table::rbindlist(rw)
     scatter_parts[[key]] <- data.table::rbindlist(sc)
     rm(rw, sc)
@@ -551,13 +513,19 @@ if (stage_cached("paired")) {
 log_msg("Stage 1 complete: %d rows, %d scatter points",
         nrow(rowwise), nrow(scatter))
 
-# =============================================================================
-# Stage 2: predictions vs signature ground truth
-# =============================================================================
-
 if (stage_cached("groundtruth")) {
   gt <- read_stage("groundtruth")
+
+  if (!is.null(gt) && !("rmse" %in% names(gt))) {
+    log_msg("Cached ground truth predates the rmse column, recomputing")
+    gt <- NULL
+    file.remove(cache_path("groundtruth"))
+  }
 } else {
+  gt <- NULL
+}
+
+if (is.null(gt) && !file.exists(cache_path("groundtruth"))) {
   log_msg("Stage 2: ground truth vs signature matrices")
 
   gt_parts <- list()
@@ -640,10 +608,6 @@ if (is.null(gt)) {
 } else {
   log_msg("Stage 2 complete: %d rows", nrow(gt))
 }
-
-# =============================================================================
-# Stage 3: seed variability
-# =============================================================================
 
 if (stage_cached("variability")) {
   variability <- read_stage("variability")
@@ -778,10 +742,6 @@ if (!is.null(variability)) {
   log_msg("Stage 3 complete: %d rows", nrow(variability))
 }
 
-# =============================================================================
-# Summaries
-# =============================================================================
-
 rowwise <- as.data.frame(rowwise, stringsAsFactors = FALSE)
 scatter <- as.data.frame(scatter, stringsAsFactors = FALSE)
 if (!is.null(gt)) gt <- as.data.frame(gt, stringsAsFactors = FALSE)
@@ -840,6 +800,8 @@ gt_overall <- if (!is.null(gt)) {
         cor_median = stats::median(d$cor, na.rm = TRUE),
         mae_mean = mean(d$mae, na.rm = TRUE),
         mae_median = stats::median(d$mae, na.rm = TRUE),
+        rmse_mean = mean(d$rmse, na.rm = TRUE),
+        rmse_median = stats::median(d$rmse, na.rm = TRUE),
         row.names = NULL, stringsAsFactors = FALSE
       )
     })), stringsAsFactors = FALSE)
@@ -851,6 +813,10 @@ gt_cor_ct <- if (!is.null(gt)) {
 
 gt_mae_ct <- if (!is.null(gt)) {
   summarise_by(gt, "mae", c("method", "impl", "celltype"))
+} else NULL
+
+gt_rmse_ct <- if (!is.null(gt)) {
+  summarise_by(gt, "rmse", c("method", "impl", "celltype"))
 } else NULL
 
 gt_cor_seed <- if (!is.null(gt)) {
@@ -892,9 +858,9 @@ if (!is.null(gt_overall)) {
       strrep("=", 78), "\n", sep = "")
   print(gt_cor_ct, row.names = FALSE, digits = 4)
 
-  cat("\n", strrep("=", 78), "\nGROUND-TRUTH MAE BY CELL TYPE\n",
+  cat("\n", strrep("=", 78), "\nGROUND-TRUTH RMSE BY CELL TYPE\n",
       strrep("=", 78), "\n", sep = "")
-  print(gt_mae_ct, row.names = FALSE, digits = 4)
+  print(gt_rmse_ct, row.names = FALSE, digits = 4)
 }
 
 if (!is.null(summary_variability)) {
@@ -922,6 +888,8 @@ if (!is.null(gt)) {
     file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_cor_by_celltype.csv")))
   data.table::fwrite(gt_mae_ct,
     file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_mae_by_celltype.csv")))
+  data.table::fwrite(gt_rmse_ct,
+    file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_rmse_by_celltype.csv")))
   data.table::fwrite(gt_cor_seed,
     file.path(OUT_DIR, paste0(OUT_NAME, "_groundtruth_cor_by_seed.csv")))
 }
@@ -933,10 +901,6 @@ if (!is.null(variability)) {
 
 log_msg("CSV files written to %s", normalizePath(OUT_DIR))
 log_mem("after summaries")
-
-# =============================================================================
-# Figure
-# =============================================================================
 
 meths <- names(available)
 meths <- meths[meths %in% unique(rowwise$method)]
@@ -1027,24 +991,6 @@ ct_sep <- if (length(ct_counts) > 1L) {
   NULL
 }
 ct_mid <- cumsum(ct_counts) - ct_counts / 2 + 0.5
-
-if (has_gt) {
-  gt_ct_levels <- sort(unique(as.character(gt$celltype)))
-  gt$ct_group <- factor(
-    paste(gt$method, gt$celltype, sep = "|"),
-    levels = unlist(lapply(meths, function(m) paste(m, gt_ct_levels, sep = "|")))
-  )
-  gt$ct_group <- droplevels(gt$ct_group)
-
-  gtct_labels <- sub(".*\\|", "", levels(gt$ct_group))
-  gtct_method <- sub("\\|.*", "", levels(gt$ct_group))
-  gtct_counts <- as.integer(table(factor(gtct_method, levels = meths)))
-  gtct_counts <- gtct_counts[gtct_counts > 0]
-  gtct_sep <- if (length(gtct_counts) > 1L) {
-    utils::head(cumsum(gtct_counts), -1) + 0.5
-  } else NULL
-  gtct_mid <- cumsum(gtct_counts) - gtct_counts / 2 + 0.5
-}
 
 draw_figure <- function() {
   layout_matrix <- rbind(
@@ -1148,14 +1094,18 @@ draw_figure <- function() {
   par(mar = c(10.5, 5.0, 3.0, 0.8))
 
   if (has_gt) {
-    styled_box(gt$cor, gt$ct_group,
-               fills = COL_CROSS,
-               ylab = "correlation with signature truth",
-               boxwex = 0.68, vsep = gtct_sep, labels = gtct_labels)
+    nm <- nlevels(droplevels(gt$method))
 
-    usr <- par("usr")
-    text(x = gtct_mid, y = usr[4] + 0.02 * diff(usr[3:4]),
-         labels = meths[seq_along(gtct_mid)], font = 2, cex = 0.95, xpd = TRUE)
+    styled_box(gt$rmse, interaction(gt$impl, gt$method, drop = TRUE),
+               fills = rep(c(COL_R, COL_PY), nm),
+               ylab = "RMSE against signature truth",
+               boxwex = 0.68,
+               vsep = if (nm > 1) seq(2.5, by = 2, length.out = nm - 1) else NULL,
+               labels = levels(droplevels(gt$method)),
+               label_at = seq(1.5, by = 2, length.out = nm))
+
+    legend("topleft", c("R", "Python"),
+           fill = c(COL_R, COL_PY), border = NA, bty = "n", cex = 0.9)
   } else {
     plot.new()
   }
@@ -1174,7 +1124,6 @@ dev.off()
 
 log_msg("wrote %s (%.1f MB)", pdf_path, file.info(pdf_path)$size / 1024^2)
 
-# This R build has capabilities("tiff") == FALSE, so ragg supplies the encoder.
 ragg::agg_tiff(
   filename = tif_path,
   width = FIG_W, height = FIG_H, units = "in",
