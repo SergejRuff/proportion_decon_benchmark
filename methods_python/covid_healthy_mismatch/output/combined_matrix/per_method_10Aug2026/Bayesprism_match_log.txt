@@ -1,0 +1,10 @@
+[Bayesprism] run 1 | GT: pseudobulk_run_1.rds <-> Est: covid_healthy_1_bayesprism.tsv
+[Bayesprism] run 2 | GT: pseudobulk_run_2.rds <-> Est: covid_healthy_2_bayesprism.tsv
+[Bayesprism] run 3 | GT: pseudobulk_run_3.rds <-> Est: covid_healthy_3_bayesprism.tsv
+[Bayesprism] run 4 | GT: pseudobulk_run_4.rds <-> Est: covid_healthy_4_bayesprism.tsv
+[Bayesprism] run 5 | GT: pseudobulk_run_5.rds <-> Est: covid_healthy_5_bayesprism.tsv
+[Bayesprism] run 6 | GT: pseudobulk_run_6.rds <-> Est: covid_healthy_6_bayesprism.tsv
+[Bayesprism] run 7 | GT: pseudobulk_run_7.rds <-> Est: covid_healthy_7_bayesprism.tsv
+[Bayesprism] run 8 | GT: pseudobulk_run_8.rds <-> Est: covid_healthy_8_bayesprism.tsv
+[Bayesprism] run 9 | GT: pseudobulk_run_9.rds <-> Est: covid_healthy_9_bayesprism.tsv
+[Bayesprism] run 10 | GT: pseudobulk_run_10.rds <-> Est: covid_healthy_10_bayesprism.tsv
