@@ -117,9 +117,7 @@ The following table summarizes the dependencies used by the supplied analysis wo
 | `gt`                   | R package                 | Generation of formatted result tables                 | Required for table-generation scripts        |
 | `matrixStats`          | R package                 | Efficient row-wise matrix statistics                  | Optional; code contains a base-R fallback    |
 | `ragg`                 | R package                 | High-quality PNG rendering                            | Optional                                     |
-| Python                 | Language                  | Python implementations of comparison methods          | Method-specific                              |
-| Scaden                 | Python package / CLI      | Scaden deconvolution workflow                         | Required for Scaden analyses                 |
-| `devtools`             | R package                 | Building this README                                  | Required only for README generation          |
+
 
 ### Standard R dependencies
 

@@ -620,24 +620,6 @@ analysis workflows.</p>
 <td>High-quality PNG rendering</td>
 <td>Optional</td>
 </tr>
-<tr class="odd">
-<td>Python</td>
-<td>Language</td>
-<td>Python implementations of comparison methods</td>
-<td>Method-specific</td>
-</tr>
-<tr class="even">
-<td>Scaden</td>
-<td>Python package / CLI</td>
-<td>Scaden deconvolution workflow</td>
-<td>Required for Scaden analyses</td>
-</tr>
-<tr class="odd">
-<td><code>devtools</code></td>
-<td>R package</td>
-<td>Building this README</td>
-<td>Required only for README generation</td>
-</tr>
 </tbody>
 </table>
 <div id="standard-r-dependencies" class="section level3">
