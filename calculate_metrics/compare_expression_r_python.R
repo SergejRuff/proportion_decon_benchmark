@@ -80,7 +80,7 @@ VAR_MAX_GENES <- 2000L
 FORCE_RECOMPUTE <- FALSE
 
 FIG_W <- 16
-FIG_H <- 15
+FIG_H <- 11
 FIG_DPI <- 300
 
 COL_PY <- "#BBBBBB"
@@ -336,9 +336,9 @@ truth_for_prediction <- function(pred, sigobj, celltype) {
   list(pred = pred[ids, genes, drop = FALSE], truth = Tm)
 }
 
-# RMSE is computed alongside cor and mae so panel G can plot it. Any cached
-# groundtruth.rds written before this change lacks the rmse column and must be
-# deleted before rerunning.
+# RMSE is computed alongside cor and mae so panel F can plot it. Any cached
+# groundtruth.rds written before this change lacks the rmse column and is
+# detected and recomputed below.
 truth_metrics <- function(pred, truth, method, impl, dataset, seed, celltype) {
   P <- normalise01(pred)
   G <- normalise01(truth)
@@ -513,6 +513,8 @@ if (stage_cached("paired")) {
 log_msg("Stage 1 complete: %d rows, %d scatter points",
         nrow(rowwise), nrow(scatter))
 
+gt <- NULL
+
 if (stage_cached("groundtruth")) {
   gt <- read_stage("groundtruth")
 
@@ -521,8 +523,6 @@ if (stage_cached("groundtruth")) {
     gt <- NULL
     file.remove(cache_path("groundtruth"))
   }
-} else {
-  gt <- NULL
 }
 
 if (is.null(gt) && !file.exists(cache_path("groundtruth"))) {
@@ -974,32 +974,13 @@ styled_box <- function(values, groups, fills, ylab, ref = NULL,
   invisible(bs)
 }
 
-ct_levels <- sort(unique(as.character(rowwise$celltype)))
-rowwise$ct_group <- factor(
-  paste(rowwise$method, rowwise$celltype, sep = "|"),
-  levels = unlist(lapply(meths, function(m) paste(m, ct_levels, sep = "|")))
-)
-rowwise$ct_group <- droplevels(rowwise$ct_group)
-
-ct_labels <- sub(".*\\|", "", levels(rowwise$ct_group))
-ct_method <- sub("\\|.*", "", levels(rowwise$ct_group))
-ct_counts <- as.integer(table(factor(ct_method, levels = meths)))
-ct_counts <- ct_counts[ct_counts > 0]
-ct_sep <- if (length(ct_counts) > 1L) {
-  utils::head(cumsum(ct_counts), -1) + 0.5
-} else {
-  NULL
-}
-ct_mid <- cumsum(ct_counts) - ct_counts / 2 + 0.5
-
 draw_figure <- function() {
   layout_matrix <- rbind(
-    c(1, 1, 2, 2, 3, 3),
-    c(4, 4, 4, 5, 5, 5),
-    c(6, 6, 6, 7, 7, 7)
+    c(1, 2, 3),
+    c(4, 5, 6)
   )
 
-  layout(layout_matrix, heights = c(1, 1.25, 1.25))
+  layout(layout_matrix, heights = c(1, 1.3))
 
   par(mgp = c(2.7, 0.8, 0))
 
@@ -1028,20 +1009,7 @@ draw_figure <- function() {
     panel <- panel + 1L
   }
 
-  par(mar = c(10.5, 5.0, 3.0, 0.8))
-
-  styled_box(rowwise$cor, rowwise$ct_group,
-             fills = COL_CT,
-             ylab = "R vs Python correlation",
-             boxwex = 0.68, vsep = ct_sep, labels = ct_labels)
-
-  usr <- par("usr")
-  text(x = ct_mid, y = usr[4] + 0.02 * diff(usr[3:4]),
-       labels = meths[seq_along(ct_mid)], font = 2, cex = 0.95, xpd = TRUE)
-
-  tag(panel); panel <- panel + 1L
-
-  par(mar = c(10.5, 5.0, 3.0, 0.8))
+  par(mar = c(7.5, 5.0, 3.0, 0.8))
 
   if (has_variability) {
     dl <- rbind(
@@ -1070,7 +1038,7 @@ draw_figure <- function() {
 
   tag(panel); panel <- panel + 1L
 
-  par(mar = c(10.5, 5.0, 3.0, 0.8))
+  par(mar = c(7.5, 5.0, 3.0, 0.8))
 
   if (has_gt) {
     nm <- nlevels(droplevels(gt$method))
@@ -1091,7 +1059,7 @@ draw_figure <- function() {
 
   tag(panel); panel <- panel + 1L
 
-  par(mar = c(10.5, 5.0, 3.0, 0.8))
+  par(mar = c(7.5, 5.0, 3.0, 0.8))
 
   if (has_gt) {
     nm <- nlevels(droplevels(gt$method))
