@@ -608,12 +608,11 @@ analysis</h1>
 <p>This repository contains the analysis code used for the QUASAR cell
 deconvolution paper:</p>
 <blockquote>
-<p><strong>placeholder - title of paper will be added when sumbitted to
-journal or bioarchivx</strong></p>
+<p><strong>[Placeholder — paper title will be added when the manuscript
+is submitted to a journal or bioRxiv]</strong></p>
 </blockquote>
-<p>**Sergej Ruff<sup>1</sup>, Whitney Tam<sup>1</sup>, Cynthia
-Bullerjahn<sup>1</sup>, Andreas Beineke<sup>2</sup>, Michael
-Altenbuchinger<sup>3</sup>, Klaus Jung<sup>1*</sup>**</p>
+<p><strong>Sergej Ruff¹, Whitney Tam¹, Cynthia Bullerjahn¹, Andreas
+Beineke², Michael Altenbuchinger³, Klaus Jung¹</strong>*</p>
 <p>The code in this repository supports the analyses, benchmarking
 experiments, method comparisons, uncertainty evaluations, implementation
 comparisons, statistical tests, and generation of figures and tables
@@ -621,7 +620,7 @@ used in the manuscript.</p>
 <h2 id="associated-publication">Associated publication</h2>
 <p>The manuscript associated with this repository is currently awaiting
 publication.</p>
-<p><strong>Paper title:</strong> <em>placeholder</em></p>
+<p><strong>Paper title:</strong> <em>[Placeholder]</em></p>
 <p><strong>Authors:</strong> Sergej Ruff, Whitney Tam, Cynthia
 Bullerjahn, Andreas Beineke, Michael Altenbuchinger, and Klaus Jung</p>
 <p><strong>Publication:</strong>
@@ -641,7 +640,7 @@ in this repository, please cite the associated QUASAR paper.</p>
 can be represented as:</p>
 <blockquote>
 <p>Ruff S, Tam W, Bullerjahn C, Beineke A, Altenbuchinger M, Jung K.
-<em>placeholder.</em>
+<em>[Placeholder].</em>
 <code>[Journal / preprint information to be added]</code>.
 <code>[DOI / URL to be added]</code>.</p>
 </blockquote>
@@ -649,13 +648,13 @@ can be represented as:</p>
 publication.</p>
 <div class="sourceCode" id="cb1"><pre class="sourceCode bibtex"><code class="sourceCode bibtex"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="va">@article</span>{<span class="ot">Ruff_QUASAR_YEAR</span>,</span>
 <span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a>  <span class="dt">author</span>  = {Ruff, Sergej and Tam, Whitney and Bullerjahn, Cynthia and Beineke, Andreas and Altenbuchinger, Michael and Jung, Klaus},</span>
-<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a>  <span class="dt">title</span>   = {placeholder},</span>
+<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a>  <span class="dt">title</span>   = {PLACEHOLDER},</span>
 <span id="cb1-4"><a href="#cb1-4" tabindex="-1"></a>  <span class="dt">journal</span> = {TO BE ADDED},</span>
 <span id="cb1-5"><a href="#cb1-5" tabindex="-1"></a>  <span class="dt">year</span>    = {TO BE ADDED},</span>
 <span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a>  <span class="dt">doi</span>     = {TO BE ADDED},</span>
 <span id="cb1-7"><a href="#cb1-7" tabindex="-1"></a>  <span class="dt">url</span>     = {TO BE ADDED}</span>
 <span id="cb1-8"><a href="#cb1-8" tabindex="-1"></a>}</span></code></pre></div>
-<h2 id="repository-scope">Repository scope</h2>
+<h1 id="repository-scope">Repository scope</h1>
 <p>The repository contains analysis code used for the QUASAR manuscript,
 including workflows for:</p>
 <ul>
@@ -673,9 +672,195 @@ including workflows for:</p>
 </ul>
 <p>Individual scripts may require only a subset of the dependencies
 listed below.</p>
-<h2 id="dependencies">Dependencies</h2>
-<p>The following table summarizes the dependencies used by the supplied
-analysis workflows.</p>
+<h1 id="benchmark-and-manuscript-analyses">Benchmark and manuscript
+analyses</h1>
+<p>The main analyses contained in the repository are summarized
+below.</p>
+<p>The COVID-19 single-cell data used for the pseudobulk benchmarks were
+obtained from the <strong>CZ CELLxGENE single-cell data
+platform</strong> and downloaded on <strong>22 May 2025</strong>.</p>
+<table>
+<thead>
+<tr>
+<th>Analysis</th>
+<th>Purpose / experimental setup</th>
+<th>Main code</th>
+<th>Main output</th>
+<th>Manuscript figure</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COVID-19 pseudobulk benchmark with condition-matched reference</td>
+<td>Main COVID-19 pseudobulk benchmark. Training/reference data and
+pseudobulk test data originate from the same biological condition. The
+method-specific R, Python, shell, and SLURM scripts for the evaluated
+deconvolution methods are located in this directory.</td>
+<td><code>methods_python/</code></td>
+<td><code>methods_python/output/combined_matrix/</code></td>
+<td>Figure X</td>
+</tr>
+<tr>
+<td>Aggregation and evaluation of condition-matched COVID-19
+benchmark</td>
+<td>Combines predictions from the individual methods, calculates the
+evaluation metrics, and generates the plots used for the
+condition-matched COVID-19 benchmark.</td>
+<td><code>calculate_metrics/combine_all_covid_results.R</code></td>
+<td><code>methods_python/output/combined_matrix/</code></td>
+<td>Figure X</td>
+</tr>
+<tr>
+<td>COVID-19 reference-mismatch benchmark</td>
+<td>Uses the same pseudobulk test data as the main COVID-19 benchmark,
+but the training/reference data originate from non-infected donors. This
+introduces a biological mismatch between the reference or training data
+and the target bulk samples.</td>
+<td><code>methods_python/covid_healthy_mismatch/</code></td>
+<td><code>methods_python/covid_healthy_mismatch/output/combined_matrix/</code></td>
+<td>Figure Y</td>
+</tr>
+<tr>
+<td>Aggregation and evaluation of COVID-19 reference-mismatch
+benchmark</td>
+<td>Combines predictions from the individual methods, calculates
+evaluation metrics, and generates the corresponding plots for the
+reference-mismatch benchmark.</td>
+<td><code>calculate_metrics/combine_results_mismatch.R</code></td>
+<td><code>methods_python/covid_healthy_mismatch/output/combined_matrix/</code></td>
+<td>Figure Y</td>
+</tr>
+<tr>
+<td>COVID-19 train/test split</td>
+<td>Splits the COVID-19 single-cell data into the components used for
+generation of the training and test datasets.</td>
+<td><code>create_simdata/covid/train_test_split_cov.R</code></td>
+<td>Input data for subsequent simulation steps</td>
+<td>—</td>
+</tr>
+<tr>
+<td>COVID-19 pseudobulk test-data generation</td>
+<td>Generates the pseudobulk test datasets used in both the
+condition-matched and reference-mismatch benchmarks.</td>
+<td><code>create_simdata/covid/sim_pseudobulk_cov.R</code></td>
+<td>COVID-19 pseudobulk test datasets</td>
+<td>—</td>
+</tr>
+<tr>
+<td>COVID-19 condition-matched training-data generation</td>
+<td>Generates training data from the biological condition corresponding
+to the COVID-19 pseudobulk test data.</td>
+<td><code>create_simdata/covid/simtraindata.R</code></td>
+<td>Condition-matched training data</td>
+<td>—</td>
+</tr>
+<tr>
+<td>COVID-19 non-infected reference generation</td>
+<td>Generates the training/reference data from non-infected donors used
+for the reference-mismatch benchmark.</td>
+<td><code>create_simdata/covid_healthy_msmatch/generate_healthy_ref.R</code></td>
+<td>Non-infected training/reference data</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Real PBMC benchmark</td>
+<td>Runs the evaluated deconvolution methods on real PBMC
+bulk-expression data for which cell type composition was independently
+measured by cytometry and used as ground truth.</td>
+<td><code>methods_python/run_meth_realbulk/</code></td>
+<td>Method-specific predictions and benchmark outputs</td>
+<td>—</td>
+</tr>
+<tr>
+<td>Training-data generation for the real PBMC benchmark</td>
+<td>Generates the training data used by the deep-learning-based
+deconvolution methods for the real PBMC benchmark.</td>
+<td><code>methods_python/run_meth_realbulk/create_train_real.R</code></td>
+<td>Training data for deep-learning approaches</td>
+<td>—</td>
+</tr>
+<tr>
+<td>OmicsTweezer optimal-transport weight analysis</td>
+<td>Evaluates OmicsTweezer using multiple optimal-transport weights to
+investigate the influence of the optimal-transport weighting parameter
+on the resulting estimates.</td>
+<td><code>methods_python/run_meth_realbulk/omics_ot_influence/</code></td>
+<td>Analysis-specific output</td>
+<td>Supplementary Figure A</td>
+</tr>
+<tr>
+<td>R implementations of deep-learning deconvolution methods</td>
+<td>Contains the R implementations used to benchmark the translated
+deep-learning methods against their corresponding original Python
+implementations.</td>
+<td><code>methods_r/</code></td>
+<td><code>methods_r/output/cov_seed/</code></td>
+<td>Used by several supplementary analyses</td>
+</tr>
+<tr>
+<td>Repeated-run variability</td>
+<td>Evaluates how strongly estimated cell type proportions vary when the
+same methods are repeatedly trained or executed with different random
+seeds.</td>
+<td><code>calculate_metrics/supmaterial_1_demonstrate_uncertainty.R</code></td>
+<td><code>methods_r/output/cov_seed/</code></td>
+<td>Supplementary Figure K</td>
+</tr>
+<tr>
+<td>R versus Python proportion agreement</td>
+<td>Evaluates how closely the estimated proportions from the R
+implementations agree with the known ground truth and with predictions
+obtained from the corresponding original Python implementations.</td>
+<td><code>calculate_metrics/compare_r_python_otherbox.R</code></td>
+<td>Analysis-specific output</td>
+<td>Figure P</td>
+</tr>
+<tr>
+<td>R versus Python cross-model variability</td>
+<td>Evaluates cross-model variability of estimated cell type proportions
+and compares the variability of the R implementations with that of the
+corresponding Python implementations.</td>
+<td><code>calculate_metrics/compare_r_python_seed_variability.R</code></td>
+<td><code>methods_r/output/cov_seed/</code></td>
+<td>Supplementary Figure Q</td>
+</tr>
+<tr>
+<td>R versus Python cell-type-specific expression agreement</td>
+<td>Compares cell-type-specific expression estimates produced by the R
+implementations of TAPE and DISSECT with estimates from the
+corresponding original Python implementations.</td>
+<td><code>calculate_metrics/compare_expression_r_python.R</code></td>
+<td>Analysis-specific output</td>
+<td>Supplementary Figure R</td>
+</tr>
+</tbody>
+</table>
+<p>The figure identifiers in this table are placeholders and should be
+replaced with the final manuscript figure numbers before
+publication.</p>
+<h2 id="covid-19-method-implementations">COVID-19 method
+implementations</h2>
+<p>The <code>methods_python/</code> directory contains the
+method-specific code required for the main COVID-19 pseudobulk
+benchmark.</p>
+<p>The evaluated workflows include:</p>
+<ul>
+<li>BayesPrism;</li>
+<li>MuSiC;</li>
+<li>DISSECT;</li>
+<li>MEAD;</li>
+<li>OmicsTweezer;</li>
+<li>QUASAR;</li>
+<li>RNA-Sieve;</li>
+<li>Scaden;</li>
+<li>TAPE.</li>
+</ul>
+<p>The directory contains R scripts, Python scripts, shell scripts, and
+SLURM submission scripts depending on the requirements of the respective
+method.</p>
+<h1 id="dependencies">Dependencies</h1>
+<p>The following table summarizes the dependencies used by the analysis
+workflows.</p>
 <table>
 <thead>
 <tr>
@@ -701,7 +886,8 @@ analysis workflows.</p>
 <tr>
 <td><code>stats</code></td>
 <td>R standard package</td>
-<td>Correlations, distributions, statistical calculations</td>
+<td>Correlations, probability distributions, and statistical
+calculations</td>
 <td>Required</td>
 </tr>
 <tr>
@@ -744,7 +930,7 @@ analysis workflows.</p>
 <td><code>SummarizedExperiment</code></td>
 <td>Bioconductor package</td>
 <td>Single-cell metadata access</td>
-<td>Required by BayesPrism helper workflows</td>
+<td>Required by relevant workflows</td>
 </tr>
 <tr>
 <td><code>MuSiC</code></td>
@@ -846,7 +1032,7 @@ analysis workflows.</p>
 <td><code>matrixStats</code></td>
 <td>R package</td>
 <td>Efficient row-wise matrix statistics</td>
-<td>Optional; code contains a base-R fallback</td>
+<td>Optional; relevant code contains a base-R fallback</td>
 </tr>
 <tr>
 <td><code>ragg</code></td>
@@ -854,41 +1040,52 @@ analysis workflows.</p>
 <td>High-quality PNG rendering</td>
 <td>Optional</td>
 </tr>
+<tr>
+<td><code>rmarkdown</code></td>
+<td>R package</td>
+<td>Rendering this README</td>
+<td>Required for README generation</td>
+</tr>
+<tr>
+<td><code>knitr</code></td>
+<td>R package</td>
+<td>Processing R Markdown code chunks</td>
+<td>Required for README generation</td>
+</tr>
 </tbody>
 </table>
-<h3 id="standard-r-dependencies">Standard R dependencies</h3>
-<p>Packages distributed with the standard R installation, such as
+<h2 id="standard-r-dependencies">Standard R dependencies</h2>
+<p>Packages distributed with the standard R installation, including
 <code>methods</code>, <code>stats</code>, <code>tools</code>, and
-<code>utils</code>, do not normally require separate installation.</p>
-<h3 id="general-cran-dependencies">General CRAN dependencies</h3>
+<code>utils</code>, normally do not require separate installation.</p>
+<h2 id="general-cran-dependencies">General CRAN dependencies</h2>
 <p>The main CRAN dependencies can be installed with:</p>
 <div class="sourceCode" id="cb2"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a><span class="fu">install.packages</span>(<span class="fu">c</span>(</span>
-<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>  <span class="st">&quot;devtools&quot;</span>,</span>
-<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a>  <span class="st">&quot;rmarkdown&quot;</span>,</span>
-<span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a>  <span class="st">&quot;knitr&quot;</span>,</span>
-<span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a>  <span class="st">&quot;Matrix&quot;</span>,</span>
-<span id="cb2-6"><a href="#cb2-6" tabindex="-1"></a>  <span class="st">&quot;Seurat&quot;</span>,</span>
-<span id="cb2-7"><a href="#cb2-7" tabindex="-1"></a>  <span class="st">&quot;SeuratObject&quot;</span>,</span>
-<span id="cb2-8"><a href="#cb2-8" tabindex="-1"></a>  <span class="st">&quot;torch&quot;</span>,</span>
-<span id="cb2-9"><a href="#cb2-9" tabindex="-1"></a>  <span class="st">&quot;coro&quot;</span>,</span>
-<span id="cb2-10"><a href="#cb2-10" tabindex="-1"></a>  <span class="st">&quot;data.table&quot;</span>,</span>
-<span id="cb2-11"><a href="#cb2-11" tabindex="-1"></a>  <span class="st">&quot;dplyr&quot;</span>,</span>
-<span id="cb2-12"><a href="#cb2-12" tabindex="-1"></a>  <span class="st">&quot;tidyr&quot;</span>,</span>
-<span id="cb2-13"><a href="#cb2-13" tabindex="-1"></a>  <span class="st">&quot;tibble&quot;</span>,</span>
-<span id="cb2-14"><a href="#cb2-14" tabindex="-1"></a>  <span class="st">&quot;ggplot2&quot;</span>,</span>
-<span id="cb2-15"><a href="#cb2-15" tabindex="-1"></a>  <span class="st">&quot;patchwork&quot;</span>,</span>
-<span id="cb2-16"><a href="#cb2-16" tabindex="-1"></a>  <span class="st">&quot;stringr&quot;</span>,</span>
-<span id="cb2-17"><a href="#cb2-17" tabindex="-1"></a>  <span class="st">&quot;forcats&quot;</span>,</span>
-<span id="cb2-18"><a href="#cb2-18" tabindex="-1"></a>  <span class="st">&quot;openxlsx&quot;</span>,</span>
-<span id="cb2-19"><a href="#cb2-19" tabindex="-1"></a>  <span class="st">&quot;readxl&quot;</span>,</span>
-<span id="cb2-20"><a href="#cb2-20" tabindex="-1"></a>  <span class="st">&quot;gt&quot;</span></span>
-<span id="cb2-21"><a href="#cb2-21" tabindex="-1"></a>))</span></code></pre></div>
+<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>  <span class="st">&quot;rmarkdown&quot;</span>,</span>
+<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a>  <span class="st">&quot;knitr&quot;</span>,</span>
+<span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a>  <span class="st">&quot;Matrix&quot;</span>,</span>
+<span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a>  <span class="st">&quot;Seurat&quot;</span>,</span>
+<span id="cb2-6"><a href="#cb2-6" tabindex="-1"></a>  <span class="st">&quot;SeuratObject&quot;</span>,</span>
+<span id="cb2-7"><a href="#cb2-7" tabindex="-1"></a>  <span class="st">&quot;torch&quot;</span>,</span>
+<span id="cb2-8"><a href="#cb2-8" tabindex="-1"></a>  <span class="st">&quot;coro&quot;</span>,</span>
+<span id="cb2-9"><a href="#cb2-9" tabindex="-1"></a>  <span class="st">&quot;data.table&quot;</span>,</span>
+<span id="cb2-10"><a href="#cb2-10" tabindex="-1"></a>  <span class="st">&quot;dplyr&quot;</span>,</span>
+<span id="cb2-11"><a href="#cb2-11" tabindex="-1"></a>  <span class="st">&quot;tidyr&quot;</span>,</span>
+<span id="cb2-12"><a href="#cb2-12" tabindex="-1"></a>  <span class="st">&quot;tibble&quot;</span>,</span>
+<span id="cb2-13"><a href="#cb2-13" tabindex="-1"></a>  <span class="st">&quot;ggplot2&quot;</span>,</span>
+<span id="cb2-14"><a href="#cb2-14" tabindex="-1"></a>  <span class="st">&quot;patchwork&quot;</span>,</span>
+<span id="cb2-15"><a href="#cb2-15" tabindex="-1"></a>  <span class="st">&quot;stringr&quot;</span>,</span>
+<span id="cb2-16"><a href="#cb2-16" tabindex="-1"></a>  <span class="st">&quot;forcats&quot;</span>,</span>
+<span id="cb2-17"><a href="#cb2-17" tabindex="-1"></a>  <span class="st">&quot;openxlsx&quot;</span>,</span>
+<span id="cb2-18"><a href="#cb2-18" tabindex="-1"></a>  <span class="st">&quot;readxl&quot;</span>,</span>
+<span id="cb2-19"><a href="#cb2-19" tabindex="-1"></a>  <span class="st">&quot;gt&quot;</span></span>
+<span id="cb2-20"><a href="#cb2-20" tabindex="-1"></a>))</span></code></pre></div>
 <p>Optional packages used by some scripts can be installed with:</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a><span class="fu">install.packages</span>(<span class="fu">c</span>(</span>
 <span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a>  <span class="st">&quot;matrixStats&quot;</span>,</span>
 <span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>  <span class="st">&quot;ragg&quot;</span></span>
 <span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>))</span></code></pre></div>
-<h3 id="bioconductor-dependencies">Bioconductor dependencies</h3>
+<h2 id="bioconductor-dependencies">Bioconductor dependencies</h2>
 <div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a><span class="cf">if</span> (<span class="sc">!</span><span class="fu">requireNamespace</span>(<span class="st">&quot;BiocManager&quot;</span>, <span class="at">quietly =</span> <span class="cn">TRUE</span>)) {</span>
 <span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a>  <span class="fu">install.packages</span>(<span class="st">&quot;BiocManager&quot;</span>)</span>
 <span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a>}</span>
@@ -897,7 +1094,7 @@ analysis workflows.</p>
 <span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a>  <span class="st">&quot;SingleCellExperiment&quot;</span>,</span>
 <span id="cb4-7"><a href="#cb4-7" tabindex="-1"></a>  <span class="st">&quot;SummarizedExperiment&quot;</span></span>
 <span id="cb4-8"><a href="#cb4-8" tabindex="-1"></a>))</span></code></pre></div>
-<h3 id="method-specific-dependencies">Method-specific dependencies</h3>
+<h2 id="method-specific-dependencies">Method-specific dependencies</h2>
 <p>The following deconvolution packages or software environments must
 additionally be installed when the corresponding benchmark is run:</p>
 <ul>
@@ -905,20 +1102,53 @@ additionally be installed when the corresponding benchmark is run:</p>
 <li><strong>BayesPrism</strong></li>
 <li><strong>MEAD</strong></li>
 <li><strong>Scaden</strong></li>
+<li><strong>OmicsTweezer</strong></li>
+<li><strong>DISSECT</strong></li>
+<li><strong>TAPE</strong></li>
+<li><strong>RNA-Sieve</strong></li>
+<li><strong>QUASAR</strong></li>
 </ul>
 <p>These should be installed according to the installation instructions
-of the corresponding upstream method repository and, where applicable,
-using the package versions used for the manuscript analyses.</p>
-<p>Additional Python dependencies may be required by individual
-Python-based comparison methods.</p>
-<h2 id="quasar-code">QUASAR code</h2>
-<p>Several analysis scripts source functions from the QUASAR workflow
-directly. Please use the necessary package function instead and remove
-the code that sources quasar code.</p>
-<p>Absolute paths used during manuscript development are specific to the
-original analysis environment and should be replaced with paths
-appropriate for the local system.</p>
-<h2 id="contact">Contact</h2>
+of the corresponding upstream package or repository.</p>
+<p>Individual scripts generally require only the software associated
+with the particular deconvolution method being executed.</p>
+<p>Additional Python dependencies may therefore be required by the
+individual Python-based comparison methods.</p>
+<h1 id="quasar-dependency">QUASAR dependency</h1>
+<p>The analysis workflows require functions provided by the
+<strong>QUASAR R package</strong>.</p>
+<p>The analysis scripts should use functions from the installed QUASAR
+package rather than sourcing the QUASAR source code directly from a
+local directory.</p>
+<p>QUASAR can therefore be loaded using:</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a><span class="fu">library</span>(QUASAR)</span></code></pre></div>
+<p>Functions can alternatively be called explicitly through the package
+namespace:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a>QUASAR<span class="sc">::</span><span class="fu">function_name</span>(...)</span></code></pre></div>
+<p>Code that directly sources all files from a local QUASAR development
+directory, for example:</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a>quasar_files <span class="ot">&lt;-</span> <span class="fu">list.files</span>(</span>
+<span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a>  <span class="st">&quot;/path/to/quasar/R&quot;</span>,</span>
+<span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a>  <span class="at">full.names =</span> <span class="cn">TRUE</span></span>
+<span id="cb7-4"><a href="#cb7-4" tabindex="-1"></a>)</span>
+<span id="cb7-5"><a href="#cb7-5" tabindex="-1"></a></span>
+<span id="cb7-6"><a href="#cb7-6" tabindex="-1"></a><span class="fu">lapply</span>(quasar_files, source)</span></code></pre></div>
+<p>should be replaced by the corresponding functions from the installed
+QUASAR package when reproducing the analyses.</p>
+<p>Installation instructions and the exact QUASAR package version
+corresponding to the manuscript will be added when the package is
+publicly released.</p>
+<h1 id="file-paths">File paths</h1>
+<p>Some analysis scripts contain absolute file paths corresponding to
+the workstation or HPC environments used during manuscript
+development.</p>
+<p>These paths are specific to the original analysis environment and
+must be replaced with paths appropriate for the local system before
+executing the scripts.</p>
+<p>Where possible, users should define a project root or
+operating-system-specific path prefix rather than modifying every
+individual file path.</p>
+<h1 id="contact">Contact</h1>
 <p>Questions concerning the analysis code or the QUASAR manuscript can
 be directed to the authors.</p>
 <p><strong>Corresponding author:</strong> Klaus Jung <strong>Contact
