@@ -1,0 +1,12 @@
+MEAD mismatch run (healthy reference) - NA report
+reference: /home/ag_bioinf/research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/train_healthy_ref.RDS
+NA values in ci_l / ci_r were replaced with the corresponding p_hat estimate.
+
+# session 2026-08-10 00:31:22
+dataset	ci_level	n_samples	n_celltypes	n_cells	na_ci_l	na_ci_r	na_p_hat	na_se
+pseudobulk_run_8	95	1000	10	10000	577	577	0	577
+pseudobulk_run_8	90	1000	10	10000	577	577	0	577
+pseudobulk_run_8	80	1000	10	10000	577	577	0	577
+pseudobulk_run_9	95	1000	10	10000	541	541	0	541
+pseudobulk_run_9	90	1000	10	10000	541	541	0	541
+pseudobulk_run_9	80	1000	10	10000	541	541	0	541
