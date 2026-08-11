@@ -607,20 +607,67 @@ difference_panel <- function(d, s, dataset_label, x_limits,
   cols <- if (has_jsd) c("pearson", "rmse", "jsd") else c("pearson", "rmse")
   heads <- if (has_jsd) c("r", "RMSE", "JSD") else c("r", "RMSE")
 
+  # Correlation rewards large values, the two error measures small ones.
+  higher_is_better <- c(pearson = TRUE, rmse = FALSE, jsd = FALSE)
+
+  # Within one cell type and one metric the best method is set bold and the
+  # runner-up underlined. Ties are broken by the existing method order, so a
+  # shared value marks only the first of the tied methods.
+  #
+  # Plotmath is deliberately avoided here. Its bold() did not render with this
+  # device's font, and parse = TRUE turns "0.220" into the number 0.22, which
+  # loses the trailing zero and leaves the column ragged. Instead the emphasis
+  # is applied directly: bold through the fontface parameter, and the underline
+  # drawn as a short segment beneath the label.
+  rank_emphasis <- function(value, celltype, higher) {
+    rank <- rep(0L, length(value))
+
+    for (ct in unique(celltype)) {
+      k <- which(celltype == ct & is.finite(value))
+      if (!length(k)) next
+
+      ord <- k[order(value[k], decreasing = higher)]
+
+      rank[ord[1]] <- 1L
+      if (length(ord) >= 2L) rank[ord[2]] <- 2L
+    }
+
+    rank
+  }
+
   txt <- do.call(rbind, lapply(seq_along(cols), function(i) {
     v <- s[[cols[i]]]
+
+    rank <- rank_emphasis(v, as.character(s$celltype),
+                          higher_is_better[[cols[i]]])
+
     data.frame(
       celltype = s$celltype,
       method   = s$method,
       x        = i,
       label    = ifelse(is.finite(v), sprintf("%.3f", v), ""),
+      fontface = ifelse(rank == 1L, 2L, 1L),
+      underline = rank == 2L,
       stringsAsFactors = FALSE
     )
   }))
 
+  # Half-width of the rule beneath a runner-up, in x units where one metric
+  # column spans one unit. Tuned for a five-character label at size 4.
+  ul_half <- 0.21
+
+  underlined <- txt[txt$underline & nzchar(txt$label), , drop = FALSE]
+
   p_txt <- ggplot2::ggplot(txt, ggplot2::aes(x = x, y = method,
                                              label = label)) +
-    ggplot2::geom_text(size = 4) +
+    ggplot2::geom_text(size = 4, fontface = txt$fontface) +
+    ggplot2::geom_segment(
+      data = underlined,
+      ggplot2::aes(x = x - ul_half, xend = x + ul_half,
+                   y = method, yend = method),
+      inherit.aes = FALSE, linewidth = 0.45, colour = "black",
+      position = ggplot2::position_nudge(y = -0.28)
+    ) +
     ggplot2::facet_grid(celltype ~ .) +
     ggplot2::scale_x_continuous(
       breaks = seq_along(cols), labels = heads,
