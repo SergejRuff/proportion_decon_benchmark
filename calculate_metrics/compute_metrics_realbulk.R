@@ -45,8 +45,9 @@ OUT_ROOT <- paste0(
 FIG_DIR <- file.path(OUT_ROOT, "figures")
 TAB_DIR <- file.path(OUT_ROOT, "tables")
 SUP_DIR <- file.path(FIG_DIR, "supplementary_scatter")
+DIF_DIR <- file.path(FIG_DIR, "difference_from_truth")
 
-for (d in c(OUT_ROOT, FIG_DIR, TAB_DIR, SUP_DIR)) {
+for (d in c(OUT_ROOT, FIG_DIR, TAB_DIR, SUP_DIR, DIF_DIR)) {
   dir.create(d, recursive = TRUE, showWarnings = FALSE)
 }
 
@@ -689,25 +690,38 @@ difference_panel <- function(d, s, dataset_label, x_limits,
   p_dots + p_txt + patchwork::plot_layout(widths = c(3, 1))
 }
 
-# A common x range keeps the panels comparable across datasets.
+# A common x range keeps the panels comparable across datasets, and across the
+# combined figure and the single-dataset files.
 diff_limits <- range(per_ct$difference, finite = TRUE)
 diff_limits <- diff_limits + c(-1, 1) * 0.04 * diff(diff_limits)
 
+diff_datasets <- ds_levels[vapply(ds_levels,
+                                  function(ds) any(per_ct$dataset == ds),
+                                  logical(1))]
+
+n_rows_grid <- ceiling(length(diff_datasets) / DIFF_NCOL)
+
+n_ct_all <- length(unique(per_ct$celltype))
+n_m_all <- length(meths)
+
+# Height of one panel, driven by how many rows of dots it holds.
+panel_h <- max(5, 0.30 * n_ct_all * n_m_all + 1.2)
+
+# --- combined grid ----------------------------------------------------------
+#
+# Panels away from the left edge drop the method labels and cell-type strips,
+# and panels above the last row drop the x axis, since every panel shares the
+# same rows and the same x range.
+
 panels <- list()
 
-n_panels <- sum(vapply(ds_levels, function(ds) any(per_ct$dataset == ds),
-                       logical(1)))
-n_rows_grid <- ceiling(n_panels / DIFF_NCOL)
-
-for (i in seq_along(ds_levels)) {
-  ds <- ds_levels[i]
+for (i in seq_along(diff_datasets)) {
+  ds <- diff_datasets[i]
 
   d <- per_ct[per_ct$dataset == ds, ]
   s <- ct_stats[ct_stats$dataset == ds, ]
 
-  if (!nrow(d)) next
-
-  pos <- length(panels)
+  pos <- i - 1L
   row_here <- (pos %/% DIFF_NCOL) + 1L
 
   panels[[ds]] <- difference_panel(
@@ -723,18 +737,39 @@ if (length(panels)) {
     patchwork::plot_layout(guides = "collect") &
     ggplot2::theme(legend.position = "bottom")
 
-  n_ct_all <- length(unique(per_ct$celltype))
-  n_m_all <- length(meths)
-  n_rows <- ceiling(length(panels) / DIFF_NCOL)
-
   w <- 11 * min(DIFF_NCOL, length(panels))
-  h <- n_rows * max(5, 0.30 * n_ct_all * n_m_all + 1.2) + 1
+  h <- n_rows_grid * panel_h + 1
 
   save_plot(diff_fig, file.path(FIG_DIR, "realbulk_difference_from_truth"),
             w, h)
 
   message(sprintf("[INFO] Difference figure: %d dataset(s) in a %dx%d grid (%.0f x %.0f in)",
-                  length(panels), n_rows, DIFF_NCOL, w, h))
+                  length(panels), n_rows_grid, DIFF_NCOL, w, h))
+}
+
+# --- one file per dataset ---------------------------------------------------
+#
+# Standing alone, each panel carries its own row labels and x axis, so these are
+# rebuilt rather than reusing the panels from the grid above.
+
+for (ds in diff_datasets) {
+
+  d <- per_ct[per_ct$dataset == ds, ]
+  s <- ct_stats[ct_stats$dataset == ds, ]
+
+  single <- difference_panel(
+    d, s, ds, diff_limits,
+    show_row_labels = TRUE,
+    show_x_axis     = TRUE
+  ) +
+    patchwork::plot_layout(guides = "collect") &
+    ggplot2::theme(legend.position = "bottom")
+
+  save_plot(single, file.path(DIF_DIR, paste0("difference_", ds)),
+            11, panel_h + 1)
+
+  message(sprintf("[INFO] Difference plot for %s (%.0f x %.0f in)",
+                  ds, 11, panel_h + 1))
 }
 
 # ---------------------------------------------------------------------------
@@ -808,4 +843,5 @@ for (ds in ds_levels) {
 
 message("\n[DONE] tables:     ", TAB_DIR)
 message("[DONE] figures:    ", FIG_DIR)
+message("[DONE] differences: ", DIF_DIR)
 message("[DONE] supplement: ", SUP_DIR)
