@@ -567,7 +567,7 @@ difference_panel <- function(d, s, dataset_label, x_limits,
                         size = 1.0, alpha = 0.55,
                         position = ggplot2::position_jitter(height = 0.18,
                                                             width = 0)) +
-    ggplot2::scale_colour_manual(values = pal, drop = FALSE, name = NULL) +
+    ggplot2::scale_colour_manual(values = pal, drop = FALSE, guide = "none") +
     ggplot2::scale_x_continuous(limits = x_limits) +
     ggplot2::facet_grid(celltype ~ ., switch = "y") +
     ggplot2::labs(x = "Difference from true proportion", y = NULL,
