@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=quasar_cov
+#SBATCH --job-name=quasar_mismatch
 #SBATCH --partition=grete:shared
 #SBATCH --gpus=1
 #SBATCH --ntasks=1
