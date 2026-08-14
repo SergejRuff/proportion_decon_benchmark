@@ -55,7 +55,7 @@ apptainer exec --nv \
 
     Rscript -e 'library(torch); cat(\"CUDA available:\", cuda_is_available(), \"\n\")'
 
-    Rscript quasar_cov_hpc.R ${SLURM_ARRAY_TASK_ID}
+    Rscript quasar_run.R ${SLURM_ARRAY_TASK_ID}
   "
 
 echo "-------------------------------------------------------------------"
