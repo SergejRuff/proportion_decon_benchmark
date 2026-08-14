@@ -23,7 +23,6 @@ if (!exists("quasar", mode = "function")) {
 set.seed(0)
 
 
-
 DATA_ROOT <- file.path(PROJ,
                        "data/data_derived/covid_immune_atlas/rdsfiles")
 
@@ -47,11 +46,8 @@ for (d in c(out_base, rds_dir, log_dir, tsv_base,
   dir.create(d, recursive = TRUE, showWarnings = FALSE)
 }
 
-OVERWRITE <- FALSE
+OVERWRITE <- TRUE
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 log_msg <- function(fmt, ...) {
   message("[", format(Sys.time(), "%H:%M:%S"), "] ", sprintf(fmt, ...))
@@ -111,56 +107,14 @@ orient <- function(m, samples, celltypes) {
 }
 
 
-collect_intervals <- function(obj, samples, celltypes, label) {
-  if (is.null(obj)) return(list())
-
-  lower_names <- c("lower", "lwr", "ci_l", "l", "min")
-  upper_names <- c("upper", "upr", "ci_r", "u", "max")
-
-  as_pair <- function(x) {
-    x <- unwrap(x)
-
-    lo <- NULL
-    hi <- NULL
-
-    for (nm in lower_names) if (!is.null(x[[nm]])) { lo <- x[[nm]]; break }
-    for (nm in upper_names) if (!is.null(x[[nm]])) { hi <- x[[nm]]; break }
-
-    if (is.null(lo) || is.null(hi)) return(NULL)
-
-    list(lower = orient(lo, samples, celltypes),
-         upper = orient(hi, samples, celltypes))
-  }
-
-  direct <- as_pair(obj)
-
-  if (!is.null(direct)) {
-    log_msg("  %s: single level", label)
-    return(list(default = direct))
-  }
-
-  parts <- unwrap(obj)
-
-  out <- list()
-
-  for (nm in names(parts)) {
-    pair <- as_pair(parts[[nm]])
-    if (!is.null(pair)) out[[nm]] <- pair
-  }
-
-  if (length(out)) {
-    log_msg("  %s: %d level(s) -> %s", label, length(out),
-            paste(names(out), collapse = ", "))
-  } else {
-    log_msg("  %s: could not be interpreted, skipping", label)
-  }
-
-  out
-}
-
 expected_tsv <- function(ds) {
   c(mean = file.path(tsv_mean, paste0(ds, "_quasar_mean.tsv")),
-    variance = file.path(tsv_var, paste0(ds, "_quasar_variance.tsv")))
+    model_variance = file.path(tsv_var,
+                               paste0(ds, "_quasar_model_variance.tsv")),
+    ci_lower = file.path(tsv_ci, "lower",
+                         paste0(ds, "_quasar_ci_lower.tsv")),
+    pi_lower = file.path(tsv_pi, "lower",
+                         paste0(ds, "_quasar_pi_lower.tsv")))
 }
 
 tsv_status <- function(ds) {
@@ -227,9 +181,6 @@ print(round(colMeans(train_prop), 4))
 
 train_ref <- train
 
-# ---------------------------------------------------------------------------
-# Test datasets
-# ---------------------------------------------------------------------------
 
 bulk_files <- list.files(TEST_DIR, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
@@ -248,7 +199,9 @@ for (k in seq_along(dataset_names)) {
   log_msg("  [%d] %s", k - 1L, dataset_names[k])
 }
 
-
+# A Slurm array index selects one dataset, so the runs go in parallel. The
+# index is zero-based to match --array=0-9. Without one, every dataset is
+# processed in sequence, which keeps the script usable interactively.
 args <- commandArgs(trailingOnly = TRUE)
 
 task_id <- if (length(args) >= 1L) {
@@ -344,75 +297,84 @@ for (i in seq_along(bulk_files)) {
     log_msg("  mean: %d samples x %d cell types",
             nrow(mean_mat), ncol(mean_mat))
 
-    var_mat <- orient(
-      pick_field(parts,
-                 c("variance", "variances", "var", "sigma2", "p_hat_var"),
-                 "variance", required = FALSE),
-      samples, celltypes
-    )
 
-    ci <- collect_intervals(
-      pick_field(parts,
-                 c("ci", "confidence_intervals", "conf_int", "CI"),
-                 "confidence intervals", required = FALSE),
-      samples, celltypes, "confidence intervals"
-    )
+    variance_fields <- c("model_variance", "classical_variance",
+                         "epistemic_variance", "dirichlet_variance")
 
-    pi <- collect_intervals(
-      pick_field(parts,
-                 c("pi", "prediction_intervals", "pred_int", "PI"),
-                 "prediction intervals", required = FALSE),
-      samples, celltypes, "prediction intervals"
-    )
+    var_list <- list()
+
+    for (vf in variance_fields) {
+      if (is.null(parts[[vf]])) next
+      var_list[[vf]] <- orient(parts[[vf]], samples, celltypes)
+      log_msg("  variance <- $%s", vf)
+    }
+
+    if (!length(var_list)) log_msg("  no variance component found")
+
+
+    take_interval <- function(lo_name, hi_name, label) {
+      lo <- parts[[lo_name]]
+      hi <- parts[[hi_name]]
+
+      if (is.null(lo) || is.null(hi)) {
+        log_msg("  %s: not present", label)
+        return(NULL)
+      }
+
+      log_msg("  %s <- $%s / $%s", label, lo_name, hi_name)
+
+      list(lower = orient(lo, samples, celltypes),
+           upper = orient(hi, samples, celltypes))
+    }
+
+    ci <- take_interval("ci_lower", "ci_upper", "confidence intervals")
+    pi <- take_interval("pi_lower", "pi_upper", "prediction intervals")
+
+    ci_level <- if (!is.null(parts$ci)) parts$ci else NA_real_
+
+    if (length(ci_level) && !all(is.na(ci_level))) {
+      log_msg("  nominal interval level: %s",
+              paste(format(ci_level), collapse = ", "))
+    }
 
     saveRDS(fit, file.path(rds_dir, paste0(ds, "_quasar.rds")))
 
     write_props(mean_mat, file.path(tsv_mean, paste0(ds, "_quasar_mean.tsv")))
 
-    if (!is.null(var_mat)) {
-      write_props(var_mat, file.path(tsv_var, paste0(ds, "_quasar_variance.tsv")))
-    } else {
-
-      log_msg("  no variance component to write")
+    for (vf in names(var_list)) {
+      write_props(var_list[[vf]],
+                  file.path(tsv_var, sprintf("%s_quasar_%s.tsv", ds, vf)))
     }
 
-    write_intervals <- function(intervals, dir_path, tag) {
-      for (lv in names(intervals)) {
-        suffix <- if (identical(lv, "default")) "" else paste0("_", lv)
+    write_interval <- function(iv, dir_path, tag) {
+      if (is.null(iv)) return(invisible(NULL))
 
-        lo_dir <- file.path(dir_path, if (identical(lv, "default")) "lower"
-                            else file.path(lv, "lower"))
-        hi_dir <- file.path(dir_path, if (identical(lv, "default")) "upper"
-                            else file.path(lv, "upper"))
+      for (side in c("lower", "upper")) {
+        d <- file.path(dir_path, side)
+        dir.create(d, recursive = TRUE, showWarnings = FALSE)
 
-        dir.create(lo_dir, recursive = TRUE, showWarnings = FALSE)
-        dir.create(hi_dir, recursive = TRUE, showWarnings = FALSE)
-
-        write_props(intervals[[lv]]$lower,
-                    file.path(lo_dir,
-                              paste0(ds, "_quasar_", tag, suffix, "_lower.tsv")))
-        write_props(intervals[[lv]]$upper,
-                    file.path(hi_dir,
-                              paste0(ds, "_quasar_", tag, suffix, "_upper.tsv")))
+        write_props(iv[[side]],
+                    file.path(d, sprintf("%s_quasar_%s_%s.tsv", ds, tag, side)))
       }
     }
 
-    write_intervals(ci, tsv_ci, "ci")
-    write_intervals(pi, tsv_pi, "pi")
+    write_interval(ci, tsv_ci, "ci")
+    write_interval(pi, tsv_pi, "pi")
 
-    log_msg("  wrote mean%s%s%s",
-            if (!is.null(var_mat)) ", variance" else "",
-            if (length(ci)) sprintf(", %d CI level(s)", length(ci)) else "",
-            if (length(pi)) sprintf(", %d PI level(s)", length(pi)) else "")
+    log_msg("  wrote mean, %d variance component(s)%s%s",
+            length(var_list),
+            if (!is.null(ci)) ", CI" else "",
+            if (!is.null(pi)) ", PI" else "")
 
     list(
       dataset    = ds,
       samples    = samples,
       cell_types = celltypes,
       mean       = mean_mat,
-      variance   = var_mat,
+      variance   = var_list,
       ci         = ci,
       pi         = pi,
+      ci_level   = ci_level,
       fit        = fit
     )
 
