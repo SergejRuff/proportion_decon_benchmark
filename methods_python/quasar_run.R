@@ -22,13 +22,7 @@ if (!exists("quasar", mode = "function")) {
 
 set.seed(0)
 
-# ---------------------------------------------------------------------------
-# Paths
-#
-# The reference here is a simulated training bulk rather than a single-cell
-# object, so no cell-type or donor columns are involved: the cell types come
-# from the columns of its ground-truth proportions.
-# ---------------------------------------------------------------------------
+
 
 DATA_ROOT <- file.path(PROJ,
                        "data/data_derived/covid_immune_atlas/rdsfiles")
@@ -72,8 +66,7 @@ write_props <- function(mat, file) {
   invisible(dim(mat))
 }
 
-#' Flatten an S4 object or list into a named list, so the return value of
-#' quasar() can be inspected without knowing which of the two it is.
+
 unwrap <- function(x) {
   if (isS4(x)) {
     sn <- methods::slotNames(x)
@@ -82,9 +75,7 @@ unwrap <- function(x) {
   as.list(x)
 }
 
-#' Locate a component of the QUASAR result by trying the plausible names in
-#' turn. The exact naming varies between workflow versions, so the alternatives
-#' are searched rather than assumed, and what was found is reported.
+
 pick_field <- function(res, candidates, label, required = TRUE) {
   for (nm in candidates) {
     if (!is.null(res[[nm]])) {
@@ -103,8 +94,7 @@ pick_field <- function(res, candidates, label, required = TRUE) {
   NULL
 }
 
-#' Coerce a component to samples x cell types, transposing when the workflow
-#' returned the other orientation.
+
 orient <- function(m, samples, celltypes) {
   if (is.null(m)) return(NULL)
 
@@ -120,9 +110,7 @@ orient <- function(m, samples, celltypes) {
   m
 }
 
-#' Interval components may be returned as a pair of matrices, as a list keyed by
-#' level, or as a single matrix of bounds. All three are normalised to a list of
-#' level -> list(lower, upper).
+
 collect_intervals <- function(obj, samples, celltypes, label) {
   if (is.null(obj)) return(list())
 
@@ -183,13 +171,6 @@ tsv_status <- function(ds) {
   ok
 }
 
-# ---------------------------------------------------------------------------
-# Training bulk
-#
-# QUASAR is given a simulated bulk with known proportions rather than a
-# single-cell object. The cell types therefore come from the columns of
-# ground_truth_proportions, and no cell-type or donor metadata is needed.
-# ---------------------------------------------------------------------------
 
 stopifnot(file.exists(TRAIN_PATH), dir.exists(TEST_DIR))
 
@@ -208,8 +189,7 @@ if (is.null(train$ground_truth_proportions)) {
 train_expr <- as.matrix(train$bulk_expression_profiles)
 train_prop <- as.matrix(train$ground_truth_proportions)
 
-# The proportions are samples x cell types; the expression is genes x samples.
-# A transposed export would otherwise fail deep inside quasar().
+
 if (nrow(train_prop) != ncol(train_expr)) {
   if (ncol(train_prop) == ncol(train_expr)) {
     log_msg("  transposing training proportions")
@@ -244,8 +224,7 @@ log_msg("Cell types (%d): %s",
 cat("\nMean training proportion per cell type:\n")
 print(round(colMeans(train_prop), 4))
 
-# quasar() is handed the training object itself, so whatever internal
-# representation it expects is built from the same fields the file carries.
+
 train_ref <- train
 
 # ---------------------------------------------------------------------------
@@ -257,8 +236,7 @@ bulk_files <- list.files(TEST_DIR, pattern = "\\.rds$", full.names = TRUE,
 
 if (length(bulk_files) == 0L) stop("No .rds test files found in: ", TEST_DIR)
 
-# Sorting on the trailing run number keeps pseudobulk_run_10 last rather than
-# second, so the array index matches the run it names.
+
 run_no <- suppressWarnings(as.integer(gsub("\\D", "",
                                           basename(bulk_files))))
 bulk_files <- bulk_files[order(run_no, basename(bulk_files))]
@@ -270,9 +248,7 @@ for (k in seq_along(dataset_names)) {
   log_msg("  [%d] %s", k - 1L, dataset_names[k])
 }
 
-# A Slurm array index selects one dataset, so the runs go in parallel. The
-# index is zero-based to match --array=0-9. Without one, every dataset is
-# processed in sequence, which keeps the script usable interactively.
+
 args <- commandArgs(trailingOnly = TRUE)
 
 task_id <- if (length(args) >= 1L) {
@@ -396,8 +372,7 @@ for (i in seq_along(bulk_files)) {
     if (!is.null(var_mat)) {
       write_props(var_mat, file.path(tsv_var, paste0(ds, "_quasar_variance.tsv")))
     } else {
-      # The completion check looks for this file, so an empty placeholder would
-      # mask a missing component. Write nothing and let the rerun repeat it.
+
       log_msg("  no variance component to write")
     }
 
@@ -461,8 +436,7 @@ for (i in seq_along(bulk_files)) {
   gc(verbose = FALSE)
 }
 
-# Array tasks run concurrently, so the combined objects are written per task
-# and only merged into one file when the script processed every dataset.
+
 tag <- if (!is.na(task_id)) sprintf("_task%d", task_id) else ""
 
 saveRDS(all_results,

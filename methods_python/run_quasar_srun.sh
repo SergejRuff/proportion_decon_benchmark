@@ -23,8 +23,7 @@ exec > "${LOG}" 2>&1
 
 module load cuda/12.6.2 apptainer
 
-# R's torch needs libnvrtc from the host CUDA install, which the container does
-# not carry, so that directory is bound in and put on the library path.
+
 CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
 
 export APPTAINERENV_LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
