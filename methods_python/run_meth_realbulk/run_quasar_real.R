@@ -31,12 +31,11 @@ set.seed(0)
 bulk_dir <- file.path(PROJ, "data/data_derived/real_bulk/bulk")
 
 sc_ref <- file.path(PROJ,
-                    "data/data_derived/real_bulk/pbmc6k_8k_10k_combined_processed.rds")
+                    "data/data_derived/real_bulk/bulk/train/train_real.rds")
 
-CELLTYPE_COL <- "celltype"
-PATIENT_COL  <- "donor_id"
 
-DROP_CELLTYPES <- c("Dendritics")
+
+
 
 out_base <- file.path(PROJ, "output/quasar_real")
 
@@ -74,43 +73,7 @@ write_props <- function(mat, file) {
   invisible(dim(mat))
 }
 
-as_v3_assay <- function(obj) {
-  layers <- SeuratObject::Layers(obj[["RNA"]])
 
-  if (inherits(obj[["RNA"]], "Assay") && identical(layers, "counts")) {
-    log_msg("  assay already classic Assay with a single counts layer")
-    return(obj)
-  }
-
-  log_msg("  assay class: %s | layers: %s",
-          class(obj[["RNA"]])[1], paste(layers, collapse = ", "))
-
-  if (length(grep("^counts", layers)) > 1L) {
-    log_msg("  joining split layers")
-    obj <- SeuratObject::JoinLayers(obj)
-  }
-
-  cnt <- SeuratObject::LayerData(obj, assay = "RNA", layer = "counts")
-  meta <- obj[[]]
-
-  old <- getOption("Seurat.object.assay.version")
-  options(Seurat.object.assay.version = "v3")
-  on.exit(options(Seurat.object.assay.version = old), add = TRUE)
-
-  out <- SeuratObject::CreateSeuratObject(
-    counts = cnt, meta.data = meta, assay = "RNA",
-    min.cells = 0, min.features = 0
-  )
-
-  for (cn in colnames(meta)) out[[cn]] <- meta[[cn]]
-
-  log_msg("  converted to: %s | layers: %s",
-          class(out[["RNA"]])[1],
-          paste(SeuratObject::Layers(out[["RNA"]]), collapse = ", "))
-
-  rm(cnt); gc(verbose = FALSE)
-  out
-}
 
 #' Flatten an S4 object or list into a named list, so the return value of
 #' quasar() can be inspected without knowing which of the two it is.
@@ -237,39 +200,12 @@ log_msg("Reference before filtering: %d genes x %d cells",
         nrow(sc_d), ncol(sc_d))
 print(table(sc_d[[CELLTYPE_COL]][, 1], sc_d[[PATIENT_COL]][, 1]))
 
-log_msg("Checking assay format")
-sc_d <- as_v3_assay(sc_d)
 
-if (length(DROP_CELLTYPES)) {
-  present <- intersect(DROP_CELLTYPES,
-                       unique(as.character(sc_d[[CELLTYPE_COL]][, 1])))
+sc_d <- sc_d
 
-  if (length(present)) {
-    n_before <- ncol(sc_d)
-    keep <- !(as.character(sc_d[[CELLTYPE_COL]][, 1]) %in% present)
-    sc_d <- sc_d[, keep]
-    log_msg("Removed %s: %d cells dropped",
-            paste(present, collapse = ", "), n_before - ncol(sc_d))
-  } else {
-    log_msg("None of %s present in the reference",
-            paste(DROP_CELLTYPES, collapse = ", "))
-  }
-}
 
-sc_d[[CELLTYPE_COL]] <- droplevels(factor(
-  as.character(sc_d[[CELLTYPE_COL]][, 1])
-))
 
-Idents(sc_d) <- sc_d[[CELLTYPE_COL]][, 1]
 
-log_msg("Reference after filtering: %d genes x %d cells",
-        nrow(sc_d), ncol(sc_d))
-print(table(sc_d[[CELLTYPE_COL]][, 1], sc_d[[PATIENT_COL]][, 1]))
-
-ref_celltypes <- levels(sc_d[[CELLTYPE_COL]][, 1])
-
-log_msg("Reference cell types (%d): %s",
-        length(ref_celltypes), paste(ref_celltypes, collapse = ", "))
 
 # ---------------------------------------------------------------------------
 # Bulk datasets
