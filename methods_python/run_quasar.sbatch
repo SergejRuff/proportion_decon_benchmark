@@ -1,72 +1,62 @@
 #!/bin/bash
-#SBATCH --job-name=quasar_covid
+#SBATCH --job-name=quasar_cov
 #SBATCH --partition=grete:shared
 #SBATCH --gpus=1
-#SBATCH --cpus-per-task=16
 #SBATCH --ntasks=1
-#SBATCH --time=08:00:00
-#SBATCH --output=slurm_logs/%x-%j.out
-#SBATCH --error=slurm_logs/%x-%j.err
+#SBATCH --cpus-per-task=16
+#SBATCH --time=12:00:00
+#SBATCH --array=0-9
+#SBATCH --output=/dev/null
+#SBATCH --error=/dev/null
 
 set -euo pipefail
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
-SCRIPT=${CODE}/quasar_run.R
+LOGDIR=${CODE}/slurm_logs
 
-mkdir -p ${CODE}/slurm_logs
+mkdir -p "${LOGDIR}"
 
-echo "Job started on: $(hostname)"
-echo "Date: $(date)"
-echo "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-unset}"
+LOG=${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
+exec > "${LOG}" 2>&1
 
-# Make module command available in batch jobs
-source /etc/profile.d/modules.sh 2>/dev/null || true
+module load cuda/12.6.2 apptainer
 
-module purge
-module load cuda/12.6.2
-
-echo "Loaded modules:"
-module list || true
-
-echo "nvcc path:"
-which nvcc
 
 CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
 
-echo "CUDA_HOME=${CUDA_HOME}"
+export APPTAINERENV_LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
+
+echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID})"
+echo "Node:       $(hostname)"
+echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
+echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
+echo "Array task: ${SLURM_ARRAY_TASK_ID}"
+echo "Started:    $(date)"
+echo "Code:       ${CODE}"
+echo "Container:  ${SIF}"
+echo "CUDA_HOME:  ${CUDA_HOME}"
+echo "-------------------------------------------------------------------"
+
 echo "Host libnvrtc:"
 find "${CUDA_HOME}" -name "libnvrtc.so.12*" 2>/dev/null | head
 
-echo "Apptainer:"
-which apptainer
+nvidia-smi || true
 
-# ---------------------------------------------------------------------
-# Check CUDA + libnvrtc inside container
-# ---------------------------------------------------------------------
 apptainer exec --nv \
-  --bind ${PROJ}:${PROJ} \
-  --bind ${CUDA_HOME}:${CUDA_HOME} \
-  --env LD_LIBRARY_PATH=${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-} \
-  ${SIF} \
-  bash -lc '
-    echo "Inside container"
-    echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH"
-    echo "Container libnvrtc:"
-    find '"${CUDA_HOME}"' -name "libnvrtc.so.12*" 2>/dev/null | head
+  --bind "${PROJ}:${PROJ}" \
+  --bind "${CUDA_HOME}:${CUDA_HOME}" \
+  --pwd "${CODE}" \
+  "${SIF}" \
+  bash -lc "
+    echo 'Inside container'
+    echo \"LD_LIBRARY_PATH=\$LD_LIBRARY_PATH\"
 
-    Rscript -e "library(torch); cat(\"CUDA available:\", cuda_is_available(), \"\n\"); if (cuda_is_available()) print(cuda_device_count()); x <- torch_tensor(c(1,2,3), device=\"cuda\"); print(x)"
-  '
+    Rscript -e 'library(torch); cat(\"CUDA available:\", cuda_is_available(), \"\n\")'
 
-# ---------------------------------------------------------------------
-# Run Quasar
-# ---------------------------------------------------------------------
-apptainer exec --nv \
-  --bind ${PROJ}:${PROJ} \
-  --bind ${CUDA_HOME}:${CUDA_HOME} \
-  --env LD_LIBRARY_PATH=${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-} \
-  ${SIF} \
-  bash -lc "cd ${CODE} && Rscript ${SCRIPT}"
+    Rscript quasar_run.R ${SLURM_ARRAY_TASK_ID}
+  "
 
-echo "Job finished on: $(date)"
+echo "-------------------------------------------------------------------"
+echo "Finished:   $(date)"
