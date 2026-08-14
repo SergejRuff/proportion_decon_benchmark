@@ -188,8 +188,6 @@ sc_d <- readRDS(sc_ref)
 
 
 
-sc_d <- sc_d
-
 
 
 
@@ -276,7 +274,7 @@ for (i in seq_along(bulk_files)) {
 
     log_msg("  bulk: %d genes x %d samples", nrow(expr), ncol(expr))
 
-    shared <- intersect(rownames(expr), rownames(sc_d))
+    shared <- intersect(rownames(expr), rownames(sc_d$bulk_expression_profiles))
     log_msg("  shared genes with the reference: %d", length(shared))
 
     if (length(shared) < 50) {
