@@ -75,8 +75,6 @@ write_props <- function(mat, file) {
 
 
 
-#' Flatten an S4 object or list into a named list, so the return value of
-#' quasar() can be inspected without knowing which of the two it is.
 unwrap <- function(x) {
   if (isS4(x)) {
     sn <- methods::slotNames(x)
@@ -85,9 +83,7 @@ unwrap <- function(x) {
   as.list(x)
 }
 
-#' Locate a component of the QUASAR result by trying the plausible names in
-#' turn. The exact naming varies between workflow versions, so the alternatives
-#' are searched rather than assumed, and what was found is reported.
+
 pick_field <- function(res, candidates, label, required = TRUE) {
   for (nm in candidates) {
     if (!is.null(res[[nm]])) {
@@ -106,8 +102,7 @@ pick_field <- function(res, candidates, label, required = TRUE) {
   NULL
 }
 
-#' Coerce a component to samples x cell types, transposing when the workflow
-#' returned the other orientation.
+
 orient <- function(m, samples, celltypes) {
   if (is.null(m)) return(NULL)
 
@@ -123,9 +118,7 @@ orient <- function(m, samples, celltypes) {
   m
 }
 
-#' Interval components may be returned as a pair of matrices, as a list keyed by
-#' level, or as a single matrix of bounds. All three are normalised to a list of
-#' level -> list(lower, upper).
+
 collect_intervals <- function(obj, samples, celltypes, label) {
   if (is.null(obj)) return(list())
 
@@ -186,9 +179,6 @@ tsv_status <- function(ds) {
   ok
 }
 
-# ---------------------------------------------------------------------------
-# Reference
-# ---------------------------------------------------------------------------
 
 stopifnot(file.exists(sc_ref), dir.exists(bulk_dir))
 
@@ -196,9 +186,6 @@ log_msg("Reading reference: %s", sc_ref)
 
 sc_d <- readRDS(sc_ref)
 
-log_msg("Reference before filtering: %d genes x %d cells",
-        nrow(sc_d), ncol(sc_d))
-print(table(sc_d[[CELLTYPE_COL]][, 1], sc_d[[PATIENT_COL]][, 1]))
 
 
 sc_d <- sc_d
