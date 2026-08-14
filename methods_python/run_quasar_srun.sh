@@ -1,39 +1,63 @@
-# srun -p grete:shared -G 1 -c 16 -t 4:00:00 \
-#   bash -c 'module load cuda apptainer; \
-#     apptainer exec --nv \
-#       --bind /mnt/ceph-hdd/cold/nhr_ni_starter_26854:/mnt/ceph-hdd/cold/nhr_ni_starter_26854 \
-#       --pwd /mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python \
-#       /mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/code/container/r-torch.sif \
-#       Rscript quasar_run.R'
+#!/bin/bash
+#SBATCH --job-name=quasar_cov
+#SBATCH --partition=grete:shared
+#SBATCH --gpus=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --time=12:00:00
+#SBATCH --array=0-9
+#SBATCH --output=/dev/null
+#SBATCH --error=/dev/null
+
+set -euo pipefail
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
+LOGDIR=${CODE}/slurm_logs
 
-srun -p grete:shared -G 1 -c 16 -t 1:00:00 \
-  bash -lc '
-    module load cuda/12.6.2 apptainer
+mkdir -p "${LOGDIR}"
 
-    CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
+LOG=${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
+exec > "${LOG}" 2>&1
 
-    echo "CUDA_HOME=${CUDA_HOME}"
-    echo "Host libnvrtc:"
-    find "${CUDA_HOME}" -name "libnvrtc.so.12*" 2>/dev/null | head
+module load cuda/12.6.2 apptainer
 
-    export APPTAINERENV_LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
+# R's torch needs libnvrtc from the host CUDA install, which the container does
+# not carry, so that directory is bound in and put on the library path.
+CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
 
-    apptainer exec --nv \
-      --bind /mnt/ceph-hdd/cold/nhr_ni_starter_26854:/mnt/ceph-hdd/cold/nhr_ni_starter_26854 \
-      --bind "${CUDA_HOME}:${CUDA_HOME}" \
-      --pwd /mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python \
-      /mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/code/container/r-torch.sif \
-      bash -lc "
-        echo Inside container
-        echo LD_LIBRARY_PATH=\$LD_LIBRARY_PATH
-        echo Container libnvrtc:
-        find ${CUDA_HOME} -name \"libnvrtc.so.12*\" 2>/dev/null | head
+export APPTAINERENV_LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
 
-        Rscript -e '\''library(torch); cat(\"CUDA available:\", cuda_is_available(), \"\n\"); x <- torch_tensor(c(1,2,3), device=\"cuda\"); print(x)'\''
-        Rscript quasar_run.R
-      "
-  '
+echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID})"
+echo "Node:       $(hostname)"
+echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
+echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
+echo "Array task: ${SLURM_ARRAY_TASK_ID}"
+echo "Started:    $(date)"
+echo "Code:       ${CODE}"
+echo "Container:  ${SIF}"
+echo "CUDA_HOME:  ${CUDA_HOME}"
+echo "-------------------------------------------------------------------"
+
+echo "Host libnvrtc:"
+find "${CUDA_HOME}" -name "libnvrtc.so.12*" 2>/dev/null | head
+
+nvidia-smi || true
+
+apptainer exec --nv \
+  --bind "${PROJ}:${PROJ}" \
+  --bind "${CUDA_HOME}:${CUDA_HOME}" \
+  --pwd "${CODE}" \
+  "${SIF}" \
+  bash -lc "
+    echo 'Inside container'
+    echo \"LD_LIBRARY_PATH=\$LD_LIBRARY_PATH\"
+
+    Rscript -e 'library(torch); cat(\"CUDA available:\", cuda_is_available(), \"\n\")'
+
+    Rscript quasar_cov_hpc.R ${SLURM_ARRAY_TASK_ID}
+  "
+
+echo "-------------------------------------------------------------------"
+echo "Finished:   $(date)"
