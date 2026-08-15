@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import scipy.sparse as sp
 import scipy.optimize
+from scipy.stats import norm
 import scanpy as sc
 
 from rnasieve.preprocessing import model_from_raw_counts
@@ -87,10 +88,12 @@ OUTPUT_ROOT = Path(
 
 OUT_PRED = OUTPUT_ROOT / "predictions"
 OUT_CI = OUTPUT_ROOT / "confidence_intervals"
+OUT_SD = OUTPUT_ROOT / "standard_deviations"
 OUT_INTERMEDIATE = OUTPUT_ROOT / "intermediate"
 OUT_LOG = OUTPUT_ROOT / "logs"
 
-for d in (OUTPUT_ROOT, OUT_PRED, OUT_CI, OUT_INTERMEDIATE, OUT_LOG):
+for d in (OUTPUT_ROOT, OUT_PRED, OUT_CI, OUT_SD, OUT_INTERMEDIATE,
+          OUT_LOG):
     d.mkdir(parents=True, exist_ok=True)
 
 
@@ -114,8 +117,7 @@ MIN_COMPONENT_SUM = 0.0
 # Existing output is left alone unless this is set. The corrected significance
 # levels write to the same coverage-labelled filenames as the earlier run, so
 # without the guard a rerun would silently replace those results.
-OVERWRITE = False
-
+OVERWRITE = True
 
 
 # =============================================================================
@@ -255,6 +257,67 @@ def save_confidence_intervals(model, sample_names, celltypes, sig, out_file):
     ci_df.to_csv(out_file, sep="\t", index=False)
 
 
+def save_marginal_sd(model, out_file, ref_sig=0.99, check_levels=(0.50, 0.05)):
+    """
+    Standard deviations behind the marginal confidence intervals.
+
+    RNA-Sieve builds these from the Godambe information and then discards them,
+    returning only the bounds. The model does retain the half-widths in
+    `marginal_ci_errs`, and the significance level enters only as the final
+    multiplier
+
+        c = norm.isf(sig / 2)
+
+    so dividing the half-widths by that constant recovers standard deviations
+    that are identical at every level. Exporting them once means any interval
+    can be rebuilt later as
+
+        lower = max(p - norm.isf(sig / 2) * sd, 0)
+        upper = min(p + norm.isf(sig / 2) * sd, 1)
+
+    which is exactly what the method itself returns, since its interval is a
+    Wald interval on the Godambe standard error.
+
+    The bounds are clipped to [0, 1] before the half-width is taken, so an
+    entry whose interval reached a boundary yields an understated value. A
+    deliberately narrow reference interval keeps the bounds away from the
+    boundary; check_levels re-derives the same quantity at wider levels and
+    reports any disagreement, which is the signature of clipping.
+    """
+    def sd_at(sig):
+        model.compute_marginal_confidence_intervals(sig=sig)
+
+        errs = model.marginal_ci_errs
+
+        if errs is None:
+            raise RuntimeError(
+                "marginal_ci_errs is empty after computing intervals"
+            )
+
+        return errs.to_numpy() / norm.isf(sig / 2), errs
+
+    sd, errs = sd_at(ref_sig)
+
+    for sig in check_levels:
+        other, _ = sd_at(sig)
+
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rel = np.abs(other - sd) / np.where(sd > 0, sd, np.nan)
+
+        worst = np.nanmax(rel) if np.isfinite(rel).any() else 0.0
+
+        if worst > 1e-6:
+            print(f"  note: standard deviations from sig={sig} differ from "
+                  f"sig={ref_sig} by up to {worst:.3%}, which indicates "
+                  f"clipping at the simplex boundary", flush=True)
+
+    df = pd.DataFrame(sd, index=list(errs.index), columns=list(errs.columns))
+    df.index.name = "sample"
+    df.to_csv(out_file, sep="\t")
+
+    return df
+
+
 # =============================================================================
 # 4) Per-test-file run
 # =============================================================================
@@ -359,6 +422,19 @@ def run_one_test_file(train_adata, test_path):
                 flush=True,
             )
 
+    sd_file = OUT_SD / f"{run_id}_rnasieve_sd.tsv"
+
+    if sd_file.exists() and not OVERWRITE:
+        print("Standard deviations already exist:", sd_file, flush=True)
+    else:
+        try:
+            sd_df = save_marginal_sd(model, sd_file)
+            print(f"Saved standard deviations ({sd_df.shape[0]} x "
+                  f"{sd_df.shape[1]}):", sd_file, flush=True)
+        except Exception as e:
+            print("WARNING: could not save standard deviations:", repr(e),
+                  flush=True)
+
     intermediate_dir = OUT_INTERMEDIATE / run_id
     intermediate_dir.mkdir(parents=True, exist_ok=True)
 
@@ -389,6 +465,7 @@ def run_one_test_file(train_adata, test_path):
         "prediction_file": str(pred_file),
         "confidence_interval_files": ";".join(ci_files),
         "ci_sig_levels": ",".join(map(str, CI_SIG_LEVELS)),
+        "sd_file": str(sd_file),
         "n_train_samples": int(train_sub.n_obs),
         "n_test_samples": int(test_sub.n_obs),
         "n_genes": len(common_genes),
