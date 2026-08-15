@@ -255,11 +255,17 @@ for (i in seq_along(bulk_files)) {
 
     samples <- colnames(expr)
 
+    ref_celltypes <- parts$celltypes
+
+    if (is.null(ref_celltypes)) {
+      stop("QUASAR result does not contain $celltypes.")
+    }
+
     mean_mat <- orient(
       pick_field(parts,
-                 c("mean", "proportions", "cell_proportions", "p_hat",
-                   "estimates", "prediction", "predictions"),
-                 "mean"),
+                c("mean", "proportions", "cell_proportions", "p_hat",
+                  "estimates", "prediction", "predictions"),
+                "mean"),
       samples, ref_celltypes
     )
 
