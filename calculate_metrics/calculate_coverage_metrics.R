@@ -1,0 +1,2016 @@
+rm(list = ls())
+
+suppressPackageStartupMessages({
+  library(ggplot2)
+  library(dplyr)
+  library(tidyr)
+  library(patchwork)
+})
+
+quasar_files <- list.files(
+  "/home/sergej/Schreibtisch/program/quasar/R/",
+  full.names = TRUE
+)
+
+invisible(lapply(quasar_files, source))
+
+if (!exists("quasar_sample_compositions", mode = "function")) {
+  stop("quasar_sample_compositions() was not found.")
+}
+
+if (!exists("quasar_coverage_plot", mode = "function")) {
+  stop("quasar_coverage_plot() was not found.")
+}
+
+
+# ============================================================================
+# Paths
+# ============================================================================
+
+OUTPUT_ROOT <- paste0(
+  "/home/sergej/Schreibtisch/program/",
+  "proportion_decon_benchmark/methods_python/",
+  "run_meth_realbulk/output"
+)
+
+GT_DIR <- paste0(
+  "/home/sergej/Schreibtisch/program/",
+  "10_compare_deconvolution_methods/analysis/",
+  "data_derived/real_bulk_pbmc_8k/bulk/rds_files"
+)
+
+QUASAR_RDS_DIR <-
+  "/home/sergej/Schreibtisch/program/quasar_predictions"
+
+MEAD_ROOT <- file.path(
+  OUTPUT_ROOT,
+  "mead_hpc"
+)
+
+RNASIEVE_ROOT <- file.path(
+  OUTPUT_ROOT,
+  "rna_sieve"
+)
+
+
+# ============================================================================
+# Settings
+# ============================================================================
+
+DATASETS <- c(
+  "GSE107011",
+  "GSE107572",
+  "GSE120502",
+  "GSE65133"
+)
+
+LEVELS <- c(
+  80L,
+  90L,
+  95L
+)
+
+N_SIM <- 10000L
+
+SEED <- 1L
+
+METHOD_LEVELS <- c(
+  "Quasar",
+  "Mead",
+  "Rnasieve"
+)
+
+METHOD_COLS <- c(
+  "Quasar"   = "#332288",
+  "Mead"     = "#44AA99",
+  "Rnasieve" = "#882255"
+)
+
+
+# ============================================================================
+# Helpers
+# ============================================================================
+
+normalize_name <- function(x) {
+
+  x <- tolower(
+    trimws(x)
+  )
+
+  x <- gsub(
+    "[._-]+",
+    " ",
+    x
+  )
+
+  x <- gsub(
+    "\\s+",
+    " ",
+    x
+  )
+
+  trimws(x)
+}
+
+
+name_key <- function(x) {
+
+  gsub(
+    "[^a-z0-9]",
+    "",
+    normalize_name(x)
+  )
+}
+
+
+read_matrix_tsv <- function(path) {
+
+  if (!file.exists(path)) {
+    stop(
+      "File not found:\n",
+      path
+    )
+  }
+
+  df <- utils::read.delim(
+    path,
+    check.names = FALSE,
+    stringsAsFactors = FALSE
+  )
+
+  if (!nrow(df) || !ncol(df)) {
+    stop(
+      "Empty file:\n",
+      path
+    )
+  }
+
+  first_name <- tolower(
+    names(df)[1]
+  )
+
+  first_is_id <-
+    !is.numeric(df[[1]]) ||
+    grepl(
+      "sample|^id$|row|^x$",
+      first_name
+    )
+
+  if (first_is_id) {
+
+    rn <- as.character(
+      df[[1]]
+    )
+
+    df <- df[
+      ,
+      -1,
+      drop = FALSE
+    ]
+
+  } else {
+
+    rn <- NULL
+  }
+
+  for (j in seq_along(df)) {
+
+    if (!is.numeric(df[[j]])) {
+
+      df[[j]] <- suppressWarnings(
+        as.numeric(
+          df[[j]]
+        )
+      )
+    }
+  }
+
+  keep <- vapply(
+    df,
+    is.numeric,
+    logical(1)
+  )
+
+  df <- df[
+    ,
+    keep,
+    drop = FALSE
+  ]
+
+  if (!ncol(df)) {
+
+    stop(
+      "No numeric columns found in:\n",
+      path
+    )
+  }
+
+  mat <- as.matrix(
+    df
+  )
+
+  storage.mode(mat) <- "double"
+
+  if (!is.null(rn)) {
+    rownames(mat) <- rn
+  }
+
+  mat
+}
+
+
+# ============================================================================
+# Ground truth
+# ============================================================================
+
+read_ground_truth <- function(dataset) {
+
+  exact <- file.path(
+    GT_DIR,
+    paste0(
+      dataset,
+      ".rds"
+    )
+  )
+
+  if (file.exists(exact)) {
+
+    path <- exact
+
+  } else {
+
+    hit <- list.files(
+      GT_DIR,
+      pattern = paste0(
+        "^",
+        dataset,
+        ".*\\.rds$"
+      ),
+      full.names = TRUE,
+      ignore.case = TRUE
+    )
+
+    if (!length(hit)) {
+
+      stop(
+        "No ground-truth file found for ",
+        dataset
+      )
+    }
+
+    path <- hit[1]
+  }
+
+  obj <- readRDS(
+    path
+  )
+
+  if (
+    is.list(obj) &&
+    !is.null(obj$ground_truth_proportions)
+  ) {
+
+    gt <- obj$ground_truth_proportions
+
+  } else if (
+    is.list(obj) &&
+    !is.null(obj$gt_prop)
+  ) {
+
+    gt <- obj$gt_prop
+
+  } else {
+
+    gt <- obj
+  }
+
+  gt <- as.matrix(
+    gt
+  )
+
+  storage.mode(gt) <- "double"
+
+  gt
+}
+
+
+# ============================================================================
+# Alignment
+# ============================================================================
+
+align_matrix_to_gt <- function(
+    x,
+    gt,
+    label) {
+
+  x <- as.matrix(
+    x
+  )
+
+  storage.mode(x) <- "double"
+
+  if (is.null(colnames(x))) {
+
+    if (ncol(x) != ncol(gt)) {
+
+      stop(
+        label,
+        ": no column names and cell-type count differs from ground truth."
+      )
+    }
+
+    colnames(x) <- colnames(gt)
+  }
+
+  gt_keys <- name_key(
+    colnames(gt)
+  )
+
+  x_keys <- name_key(
+    colnames(x)
+  )
+
+  idx <- match(
+    gt_keys,
+    x_keys
+  )
+
+  keep <- which(
+    !is.na(idx)
+  )
+
+  if (!length(keep)) {
+
+    stop(
+      label,
+      ": no matching cell types.\n",
+      "Prediction cell types: ",
+      paste(
+        colnames(x),
+        collapse = ", "
+      ),
+      "\nGround truth cell types: ",
+      paste(
+        colnames(gt),
+        collapse = ", "
+      )
+    )
+  }
+
+  x <- x[
+    ,
+    idx[keep],
+    drop = FALSE
+  ]
+
+  colnames(x) <- colnames(gt)[keep]
+
+  if (is.null(rownames(x))) {
+
+    if (nrow(x) != nrow(gt)) {
+
+      stop(
+        label,
+        ": no sample names and sample count differs from ground truth."
+      )
+    }
+
+    rownames(x) <- rownames(gt)
+
+  } else {
+
+    common <- intersect(
+      rownames(gt),
+      rownames(x)
+    )
+
+    if (!length(common)) {
+
+      if (nrow(x) == nrow(gt)) {
+
+        warning(
+          label,
+          ": sample names do not match. Aligning by row order."
+        )
+
+        rownames(x) <- rownames(gt)
+
+      } else {
+
+        stop(
+          label,
+          ": no matching sample names."
+        )
+      }
+    }
+  }
+
+  x
+}
+
+
+align_bundle <- function(
+    mean,
+    lower,
+    upper,
+    gt,
+    dataset,
+    method,
+    level) {
+
+  mean <- align_matrix_to_gt(
+    mean,
+    gt,
+    paste(
+      dataset,
+      method,
+      level,
+      "mean"
+    )
+  )
+
+  lower <- align_matrix_to_gt(
+    lower,
+    gt,
+    paste(
+      dataset,
+      method,
+      level,
+      "lower"
+    )
+  )
+
+  upper <- align_matrix_to_gt(
+    upper,
+    gt,
+    paste(
+      dataset,
+      method,
+      level,
+      "upper"
+    )
+  )
+
+  samples <- Reduce(
+    intersect,
+    list(
+      rownames(gt),
+      rownames(mean),
+      rownames(lower),
+      rownames(upper)
+    )
+  )
+
+  celltypes <- Reduce(
+    intersect,
+    list(
+      colnames(gt),
+      colnames(mean),
+      colnames(lower),
+      colnames(upper)
+    )
+  )
+
+  if (!length(samples)) {
+
+    stop(
+      dataset,
+      " / ",
+      method,
+      " / ",
+      level,
+      "%: no shared samples."
+    )
+  }
+
+  if (!length(celltypes)) {
+
+    stop(
+      dataset,
+      " / ",
+      method,
+      " / ",
+      level,
+      "%: no shared cell types."
+    )
+  }
+
+  mean <- mean[
+    samples,
+    celltypes,
+    drop = FALSE
+  ]
+
+  lower <- lower[
+    samples,
+    celltypes,
+    drop = FALSE
+  ]
+
+  upper <- upper[
+    samples,
+    celltypes,
+    drop = FALSE
+  ]
+
+  gt <- gt[
+    samples,
+    celltypes,
+    drop = FALSE
+  ]
+
+  bad_order <- (
+    is.finite(lower) &
+    is.finite(upper) &
+    upper < lower
+  )
+
+  if (any(bad_order)) {
+
+    stop(
+      dataset,
+      " / ",
+      method,
+      " / ",
+      level,
+      "% contains ",
+      sum(bad_order),
+      " interval(s) with upper < lower."
+    )
+  }
+
+  list(
+    mean = mean,
+    lower = lower,
+    upper = upper,
+    gt = gt
+  )
+}
+
+
+# ============================================================================
+# Quasar
+# ============================================================================
+
+get_quasar_fit <- function(dataset) {
+
+  path <- file.path(
+    QUASAR_RDS_DIR,
+    paste0(
+      dataset,
+      "_quasar.rds"
+    )
+  )
+
+  if (!file.exists(path)) {
+
+    stop(
+      "QUASAR RDS not found:\n",
+      path
+    )
+  }
+
+  r <- readRDS(
+    path
+  )
+
+  if (
+    is.list(r) &&
+    !is.null(r$fit)
+  ) {
+
+    f <- r$fit
+
+  } else {
+
+    f <- r
+  }
+
+  required <- c(
+    "pred_per_member",
+    "pred_retrain_per_member",
+    "a0_per_member",
+    "dirvar_per_member"
+  )
+
+  missing <- required[
+    !vapply(
+      required,
+      function(nm) {
+        !is.null(f[[nm]])
+      },
+      logical(1)
+    )
+  ]
+
+  if (length(missing)) {
+
+    stop(
+      dataset,
+      ": QUASAR result is missing:\n",
+      paste(
+        missing,
+        collapse = ", "
+      )
+    )
+  }
+
+  f
+}
+
+
+get_quasar_mean <- function(f) {
+
+  candidates <- c(
+    "cell_proportions",
+    "mean",
+    "p_hat",
+    "proportions"
+  )
+
+  for (nm in candidates) {
+
+    if (!is.null(f[[nm]])) {
+
+      m <- as.matrix(
+        f[[nm]]
+      )
+
+      storage.mode(m) <- "double"
+
+      return(m)
+    }
+  }
+
+  stop(
+    "No QUASAR mean proportion matrix found."
+  )
+}
+
+
+orient_quantile_to_mean <- function(
+    x,
+    mean_mat) {
+
+  x <- as.matrix(
+    x
+  )
+
+  storage.mode(x) <- "double"
+
+  if (
+    nrow(x) == nrow(mean_mat) &&
+    ncol(x) == ncol(mean_mat)
+  ) {
+
+    rownames(x) <- rownames(mean_mat)
+    colnames(x) <- colnames(mean_mat)
+
+    return(x)
+  }
+
+  if (
+    nrow(x) == ncol(mean_mat) &&
+    ncol(x) == nrow(mean_mat)
+  ) {
+
+    x <- t(x)
+
+    rownames(x) <- rownames(mean_mat)
+    colnames(x) <- colnames(mean_mat)
+
+    return(x)
+  }
+
+  stop(
+    "Quasar quantile dimensions are ",
+    paste(
+      dim(x),
+      collapse = " x "
+    ),
+    " but mean dimensions are ",
+    paste(
+      dim(mean_mat),
+      collapse = " x "
+    )
+  )
+}
+
+
+generate_quasar_intervals <- function(
+    dataset,
+    gt,
+    levels = LEVELS,
+    n_sim = N_SIM) {
+
+  message(
+    "\n[QUASAR] ",
+    dataset
+  )
+
+  f <- get_quasar_fit(
+    dataset
+  )
+
+  mean_mat <- get_quasar_mean(
+    f
+  )
+
+  message(
+    "  mean: ",
+    nrow(mean_mat),
+    " samples x ",
+    ncol(mean_mat),
+    " cell types"
+  )
+
+  message(
+    "  generating ",
+    n_sim,
+    " Monte Carlo draws"
+  )
+
+  pi_draws <- quasar_sample_compositions(
+    f$pred_per_member,
+    f$pred_retrain_per_member,
+    f$a0_per_member,
+    f$dirvar_per_member,
+    n_sim = n_sim,
+    aleatoric = TRUE
+  )
+
+  if (length(dim(pi_draws)) != 3L) {
+
+    stop(
+      dataset,
+      ": quasar_sample_compositions() returned dimensions: ",
+      paste(
+        dim(pi_draws),
+        collapse = " x "
+      )
+    )
+  }
+
+  message(
+    "  draw dimensions: ",
+    paste(
+      dim(pi_draws),
+      collapse = " x "
+    )
+  )
+
+  qgrab <- function(
+      draws,
+      p) {
+
+    apply(
+      draws,
+      c(2, 3),
+      stats::quantile,
+      probs = p,
+      names = FALSE,
+      na.rm = TRUE
+    )
+  }
+
+  out <- list()
+
+  for (level in levels) {
+
+    coverage <- level / 100
+
+    alpha <- (
+      1 - coverage
+    ) / 2
+
+    lo <- qgrab(
+      pi_draws,
+      alpha
+    )
+
+    hi <- qgrab(
+      pi_draws,
+      1 - alpha
+    )
+
+    lo <- orient_quantile_to_mean(
+      lo,
+      mean_mat
+    )
+
+    hi <- orient_quantile_to_mean(
+      hi,
+      mean_mat
+    )
+
+    key <- as.character(
+      level
+    )
+
+    out[[key]] <- align_bundle(
+      mean = mean_mat,
+      lower = lo,
+      upper = hi,
+      gt = gt,
+      dataset = dataset,
+      method = "Quasar",
+      level = level
+    )
+
+    message(
+      "  ",
+      level,
+      "% PI: ",
+      sprintf("%.3f", alpha),
+      " - ",
+      sprintf("%.3f", 1 - alpha),
+      " quantiles"
+    )
+  }
+
+  rm(pi_draws)
+
+  gc(
+    verbose = FALSE
+  )
+
+  out
+}
+
+
+# ============================================================================
+# Mead
+# ============================================================================
+
+load_mead_level <- function(
+    dataset,
+    gt,
+    level) {
+
+  mean_path <- file.path(
+    MEAD_ROOT,
+    "mean",
+    paste0(
+      dataset,
+      "_mead_mean.tsv"
+    )
+  )
+
+  lower_path <- file.path(
+    MEAD_ROOT,
+    as.character(level),
+    "lower",
+    paste0(
+      dataset,
+      "_mead_ci",
+      level,
+      "_lower.tsv"
+    )
+  )
+
+  upper_path <- file.path(
+    MEAD_ROOT,
+    as.character(level),
+    "upper",
+    paste0(
+      dataset,
+      "_mead_ci",
+      level,
+      "_upper.tsv"
+    )
+  )
+
+  align_bundle(
+    mean = read_matrix_tsv(
+      mean_path
+    ),
+    lower = read_matrix_tsv(
+      lower_path
+    ),
+    upper = read_matrix_tsv(
+      upper_path
+    ),
+    gt = gt,
+    dataset = dataset,
+    method = "Mead",
+    level = level
+  )
+}
+
+
+# ============================================================================
+# RNA-Sieve
+# ============================================================================
+
+read_rnasieve_ci <- function(
+    path,
+    mean_mat) {
+
+  if (!file.exists(path)) {
+
+    stop(
+      "RNA-Sieve CI file not found:\n",
+      path
+    )
+  }
+
+  raw <- utils::read.delim(
+    path,
+    check.names = FALSE,
+    stringsAsFactors = FALSE
+  )
+
+  if (!nrow(raw)) {
+
+    stop(
+      "RNA-Sieve CI file is empty:\n",
+      path
+    )
+  }
+
+  nm <- names(raw)
+
+  nm_norm <- normalize_name(
+    nm
+  )
+
+  sample_col <- grep(
+    "^sample$|^sample id$|^sample name$|^id$",
+    nm_norm
+  )
+
+  cell_col <- grep(
+    "^celltype$|^cell type$|^cell$|^cell name$",
+    nm_norm
+  )
+
+  lower_col <- grep(
+    "lower|lwr|lower bound|ci lower",
+    nm_norm
+  )
+
+  upper_col <- grep(
+    "upper|upr|upper bound|ci upper",
+    nm_norm
+  )
+
+
+  # --------------------------------------------------------------------------
+  # Long format
+  # --------------------------------------------------------------------------
+
+  if (
+    length(sample_col) &&
+    length(cell_col) &&
+    length(lower_col) &&
+    length(upper_col)
+  ) {
+
+    message(
+      "  RNA-Sieve CI format: long"
+    )
+
+    z <- data.frame(
+      sample = as.character(
+        raw[[sample_col[1]]]
+      ),
+      celltype = as.character(
+        raw[[cell_col[1]]]
+      ),
+      lower = suppressWarnings(
+        as.numeric(
+          raw[[lower_col[1]]]
+        )
+      ),
+      upper = suppressWarnings(
+        as.numeric(
+          raw[[upper_col[1]]]
+        )
+      ),
+      stringsAsFactors = FALSE
+    )
+
+    duplicated_pairs <- duplicated(
+      z[
+        ,
+        c(
+          "sample",
+          "celltype"
+        ),
+        drop = FALSE
+      ]
+    )
+
+    if (any(duplicated_pairs)) {
+
+      stop(
+        "RNA-Sieve CI file contains duplicated sample/cell-type pairs:\n",
+        path
+      )
+    }
+
+    lo_long <- z[
+      ,
+      c(
+        "sample",
+        "celltype",
+        "lower"
+      ),
+      drop = FALSE
+    ]
+
+    hi_long <- z[
+      ,
+      c(
+        "sample",
+        "celltype",
+        "upper"
+      ),
+      drop = FALSE
+    ]
+
+    lo_wide <- tidyr::pivot_wider(
+      lo_long,
+      names_from = celltype,
+      values_from = lower
+    )
+
+    hi_wide <- tidyr::pivot_wider(
+      hi_long,
+      names_from = celltype,
+      values_from = upper
+    )
+
+    lo_mat <- as.matrix(
+      lo_wide[
+        ,
+        setdiff(
+          names(lo_wide),
+          "sample"
+        ),
+        drop = FALSE
+      ]
+    )
+
+    hi_mat <- as.matrix(
+      hi_wide[
+        ,
+        setdiff(
+          names(hi_wide),
+          "sample"
+        ),
+        drop = FALSE
+      ]
+    )
+
+    storage.mode(lo_mat) <- "double"
+    storage.mode(hi_mat) <- "double"
+
+    rownames(lo_mat) <- as.character(
+      lo_wide$sample
+    )
+
+    rownames(hi_mat) <- as.character(
+      hi_wide$sample
+    )
+
+    return(
+      list(
+        lower = lo_mat,
+        upper = hi_mat
+      )
+    )
+  }
+
+
+  # --------------------------------------------------------------------------
+  # Wide format fallback
+  # --------------------------------------------------------------------------
+
+  message(
+    "  RNA-Sieve CI format: wide"
+  )
+
+  first_name <- tolower(
+    names(raw)[1]
+  )
+
+  first_is_id <-
+    !is.numeric(raw[[1]]) ||
+    grepl(
+      "sample|^id$|row|^x$",
+      first_name
+    )
+
+  if (first_is_id) {
+
+    samples <- as.character(
+      raw[[1]]
+    )
+
+    dat <- raw[
+      ,
+      -1,
+      drop = FALSE
+    ]
+
+  } else {
+
+    dat <- raw
+
+    if (
+      !is.null(rownames(mean_mat)) &&
+      nrow(dat) == nrow(mean_mat)
+    ) {
+
+      samples <- rownames(
+        mean_mat
+      )
+
+    } else {
+
+      samples <- as.character(
+        seq_len(
+          nrow(dat)
+        )
+      )
+    }
+  }
+
+  for (j in seq_along(dat)) {
+
+    if (!is.numeric(dat[[j]])) {
+
+      dat[[j]] <- suppressWarnings(
+        as.numeric(
+          dat[[j]]
+        )
+      )
+    }
+  }
+
+  ct <- colnames(
+    mean_mat
+  )
+
+  if (is.null(ct)) {
+
+    stop(
+      "RNA-Sieve mean matrix has no cell-type names."
+    )
+  }
+
+  lower <- matrix(
+    NA_real_,
+    nrow = nrow(dat),
+    ncol = length(ct),
+    dimnames = list(
+      samples,
+      ct
+    )
+  )
+
+  upper <- lower
+
+  cn <- normalize_name(
+    names(dat)
+  )
+
+  lower_flag <- grepl(
+    "lower|lwr|lower bound|ci lower",
+    cn
+  )
+
+  upper_flag <- grepl(
+    "upper|upr|upper bound|ci upper",
+    cn
+  )
+
+  base_names <- cn
+
+  base_names <- gsub(
+    "confidence interval",
+    " ",
+    base_names
+  )
+
+  base_names <- gsub(
+    "\\bci\\b",
+    " ",
+    base_names
+  )
+
+  base_names <- gsub(
+    "lower bound|upper bound",
+    " ",
+    base_names
+  )
+
+  base_names <- gsub(
+    "lower|upper|lwr|upr",
+    " ",
+    base_names
+  )
+
+  base_names <- gsub(
+    "\\s+",
+    " ",
+    base_names
+  )
+
+  base_keys <- name_key(
+    base_names
+  )
+
+  for (cell in ct) {
+
+    key <- name_key(
+      cell
+    )
+
+    lo_hit <- which(
+      lower_flag &
+      base_keys == key
+    )
+
+    hi_hit <- which(
+      upper_flag &
+      base_keys == key
+    )
+
+    if (!length(lo_hit)) {
+
+      lo_hit <- which(
+        lower_flag &
+        grepl(
+          key,
+          base_keys,
+          fixed = TRUE
+        )
+      )
+    }
+
+    if (!length(hi_hit)) {
+
+      hi_hit <- which(
+        upper_flag &
+        grepl(
+          key,
+          base_keys,
+          fixed = TRUE
+        )
+      )
+    }
+
+    if (length(lo_hit)) {
+
+      lower[, cell] <-
+        dat[[lo_hit[1]]]
+    }
+
+    if (length(hi_hit)) {
+
+      upper[, cell] <-
+        dat[[hi_hit[1]]]
+    }
+  }
+
+  missing_lower <- colnames(lower)[
+    colSums(
+      is.finite(lower)
+    ) == 0
+  ]
+
+  missing_upper <- colnames(upper)[
+    colSums(
+      is.finite(upper)
+    ) == 0
+  ]
+
+  if (
+    length(missing_lower) ||
+    length(missing_upper)
+  ) {
+
+    cat(
+      "\nRNA-Sieve file:\n",
+      path,
+      "\n\nColumns:\n",
+      paste(
+        names(raw),
+        collapse = "\n"
+      ),
+      "\n\n",
+      sep = ""
+    )
+
+    stop(
+      "Could not identify all RNA-Sieve interval columns.\n",
+      "Missing lower: ",
+      paste(
+        missing_lower,
+        collapse = ", "
+      ),
+      "\nMissing upper: ",
+      paste(
+        missing_upper,
+        collapse = ", "
+      )
+    )
+  }
+
+  list(
+    lower = lower,
+    upper = upper
+  )
+}
+
+
+load_rnasieve_level <- function(
+    dataset,
+    gt,
+    level) {
+
+  mean_path <- file.path(
+    RNASIEVE_ROOT,
+    "mean",
+    paste0(
+      dataset,
+      "_rnasieve_realdata_proportions.tsv"
+    )
+  )
+
+  ci_path <- file.path(
+    RNASIEVE_ROOT,
+    "confidence_intervals",
+    paste0(
+      dataset,
+      "_rnasieve_realdata_ci_",
+      level,
+      ".tsv"
+    )
+  )
+
+  mean_mat <- read_matrix_tsv(
+    mean_path
+  )
+
+  ci <- read_rnasieve_ci(
+    ci_path,
+    mean_mat
+  )
+
+  align_bundle(
+    mean = mean_mat,
+    lower = ci$lower,
+    upper = ci$upper,
+    gt = gt,
+    dataset = dataset,
+    method = "Rnasieve",
+    level = level
+  )
+}
+
+
+# ============================================================================
+# Load all datasets
+# ============================================================================
+
+set.seed(
+  SEED
+)
+
+intervals <- list()
+
+for (dataset in DATASETS) {
+
+  message(
+    "\n",
+    strrep(
+      "=",
+      75
+    )
+  )
+
+  message(
+    dataset
+  )
+
+  message(
+    strrep(
+      "=",
+      75
+    )
+  )
+
+  gt <- read_ground_truth(
+    dataset
+  )
+
+  intervals[[dataset]] <- list(
+    Quasar = generate_quasar_intervals(
+      dataset = dataset,
+      gt = gt,
+      levels = LEVELS,
+      n_sim = N_SIM
+    ),
+    Mead = list(),
+    Rnasieve = list()
+  )
+
+  for (level in LEVELS) {
+
+    key <- as.character(
+      level
+    )
+
+    message(
+      "\n[MEAD] ",
+      dataset,
+      " / ",
+      level,
+      "%"
+    )
+
+    intervals[[dataset]]$Mead[[key]] <-
+      load_mead_level(
+        dataset = dataset,
+        gt = gt,
+        level = level
+      )
+
+    message(
+      "\n[RNA-SIEVE] ",
+      dataset,
+      " / ",
+      level,
+      "%"
+    )
+
+    intervals[[dataset]]$Rnasieve[[key]] <-
+      load_rnasieve_level(
+        dataset = dataset,
+        gt = gt,
+        level = level
+      )
+  }
+}
+
+
+# ============================================================================
+# Per-cell-type coverage and interval width
+# ============================================================================
+
+summarise_interval <- function(
+    x,
+    dataset,
+    method,
+    level) {
+
+  celltypes <- colnames(
+    x$gt
+  )
+
+  out <- lapply(
+    celltypes,
+    function(cell) {
+
+      truth <- x$gt[
+        ,
+        cell
+      ]
+
+      lower <- x$lower[
+        ,
+        cell
+      ]
+
+      upper <- x$upper[
+        ,
+        cell
+      ]
+
+      valid <-
+        is.finite(truth) &
+        is.finite(lower) &
+        is.finite(upper)
+
+      n_total <- length(
+        truth
+      )
+
+      n_valid <- sum(
+        valid
+      )
+
+      if (!n_valid) {
+
+        return(
+          data.frame(
+            dataset = dataset,
+            method = method,
+            level = level,
+            celltype = cell,
+            coverage = NA_real_,
+            mean_width = NA_real_,
+            median_width = NA_real_,
+            n_total = n_total,
+            n_valid = 0L,
+            n_missing = n_total,
+            stringsAsFactors = FALSE
+          )
+        )
+      }
+
+      covered <-
+        truth[valid] >= lower[valid] &
+        truth[valid] <= upper[valid]
+
+      widths <-
+        upper[valid] -
+        lower[valid]
+
+      data.frame(
+        dataset = dataset,
+        method = method,
+        level = level,
+        celltype = cell,
+        coverage = mean(
+          covered
+        ),
+        mean_width = mean(
+          widths,
+          na.rm = TRUE
+        ),
+        median_width = stats::median(
+          widths,
+          na.rm = TRUE
+        ),
+        n_total = n_total,
+        n_valid = n_valid,
+        n_missing = n_total - n_valid,
+        stringsAsFactors = FALSE
+      )
+    }
+  )
+
+  dplyr::bind_rows(
+    out
+  )
+}
+
+
+summary_list <- list()
+
+for (dataset in DATASETS) {
+
+  for (method in METHOD_LEVELS) {
+
+    for (level in LEVELS) {
+
+      key <- as.character(
+        level
+      )
+
+      summary_list[[
+        length(summary_list) + 1L
+      ]] <- summarise_interval(
+        x = intervals[[dataset]][[method]][[key]],
+        dataset = dataset,
+        method = method,
+        level = level
+      )
+    }
+  }
+}
+
+celltype_summary <- dplyr::bind_rows(
+  summary_list
+)
+
+celltype_summary$dataset <- factor(
+  celltype_summary$dataset,
+  levels = DATASETS
+)
+
+celltype_summary$method <- factor(
+  celltype_summary$method,
+  levels = METHOD_LEVELS
+)
+
+celltype_summary$level <- factor(
+  celltype_summary$level,
+  levels = LEVELS,
+  labels = paste0(
+    LEVELS,
+    "%"
+  )
+)
+
+
+# ============================================================================
+# Print numerical summaries
+# ============================================================================
+
+print(
+  celltype_summary[
+    order(
+      celltype_summary$dataset,
+      celltype_summary$level,
+      celltype_summary$method,
+      celltype_summary$celltype
+    ),
+  ]
+)
+
+overall_summary <- celltype_summary |>
+  dplyr::group_by(
+    dataset,
+    method,
+    level
+  ) |>
+  dplyr::summarise(
+    mean_coverage = mean(
+      coverage,
+      na.rm = TRUE
+    ),
+    median_coverage = stats::median(
+      coverage,
+      na.rm = TRUE
+    ),
+    mean_interval_width = mean(
+      mean_width,
+      na.rm = TRUE
+    ),
+    median_interval_width = stats::median(
+      mean_width,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+print(
+  overall_summary
+)
+
+
+# ============================================================================
+# Coverage boxplots
+# ============================================================================
+
+coverage_boxplot <- ggplot2::ggplot(
+  celltype_summary,
+  ggplot2::aes(
+    x = level,
+    y = coverage,
+    fill = method
+  )
+) +
+  ggplot2::geom_boxplot(
+    position = ggplot2::position_dodge2(
+      width = 0.8,
+      preserve = "single"
+    ),
+    width = 0.65,
+    outlier.shape = NA,
+    alpha = 0.85
+  ) +
+  ggplot2::geom_point(
+    ggplot2::aes(
+      colour = method
+    ),
+    position = ggplot2::position_jitterdodge(
+      jitter.width = 0.08,
+      jitter.height = 0,
+      dodge.width = 0.8
+    ),
+    size = 1.5,
+    alpha = 0.75
+  ) +
+  ggplot2::facet_grid(
+    dataset ~ .
+  ) +
+  ggplot2::scale_fill_manual(
+    values = METHOD_COLS,
+    drop = FALSE,
+    name = NULL
+  ) +
+  ggplot2::scale_colour_manual(
+    values = METHOD_COLS,
+    drop = FALSE,
+    guide = "none"
+  ) +
+  ggplot2::scale_y_continuous(
+    limits = c(
+      0,
+      1
+    ),
+    breaks = seq(
+      0,
+      1,
+      by = 0.1
+    ),
+    labels = scales::label_percent(
+      accuracy = 1
+    )
+  ) +
+  ggplot2::labs(
+    title = "Coverage",
+    x = "Nominal interval level",
+    y = "Coverage"
+  ) +
+  ggplot2::theme_bw(
+    base_size = 12
+  ) +
+  ggplot2::theme(
+    panel.grid.minor =
+      ggplot2::element_blank(),
+    panel.grid.major.x =
+      ggplot2::element_blank(),
+    strip.background =
+      ggplot2::element_rect(
+        fill = "grey92",
+        colour = NA
+      ),
+    strip.text =
+      ggplot2::element_text(
+        face = "bold"
+      ),
+    plot.title =
+      ggplot2::element_text(
+        face = "bold",
+        hjust = 0.5
+      ),
+    legend.position = "bottom"
+  )
+
+
+# ============================================================================
+# Interval-width boxplots
+# ============================================================================
+
+width_boxplot <- ggplot2::ggplot(
+  celltype_summary,
+  ggplot2::aes(
+    x = level,
+    y = mean_width,
+    fill = method
+  )
+) +
+  ggplot2::geom_boxplot(
+    position = ggplot2::position_dodge2(
+      width = 0.8,
+      preserve = "single"
+    ),
+    width = 0.65,
+    outlier.shape = NA,
+    alpha = 0.85
+  ) +
+  ggplot2::geom_point(
+    ggplot2::aes(
+      colour = method
+    ),
+    position = ggplot2::position_jitterdodge(
+      jitter.width = 0.08,
+      jitter.height = 0,
+      dodge.width = 0.8
+    ),
+    size = 1.5,
+    alpha = 0.75
+  ) +
+  ggplot2::facet_grid(
+    dataset ~ .,
+    scales = "free_y"
+  ) +
+  ggplot2::scale_fill_manual(
+    values = METHOD_COLS,
+    drop = FALSE,
+    name = NULL
+  ) +
+  ggplot2::scale_colour_manual(
+    values = METHOD_COLS,
+    drop = FALSE,
+    guide = "none"
+  ) +
+  ggplot2::labs(
+    title = "Interval width",
+    x = "Nominal interval level",
+    y = "Mean interval width"
+  ) +
+  ggplot2::theme_bw(
+    base_size = 12
+  ) +
+  ggplot2::theme(
+    panel.grid.minor =
+      ggplot2::element_blank(),
+    panel.grid.major.x =
+      ggplot2::element_blank(),
+    strip.background =
+      ggplot2::element_rect(
+        fill = "grey92",
+        colour = NA
+      ),
+    strip.text =
+      ggplot2::element_text(
+        face = "bold"
+      ),
+    plot.title =
+      ggplot2::element_text(
+        face = "bold",
+        hjust = 0.5
+      ),
+    legend.position = "bottom"
+  )
+
+
+# ============================================================================
+# 4 rows x 2 columns
+# ============================================================================
+
+interval_summary_plot <-
+  coverage_boxplot +
+  width_boxplot +
+  patchwork::plot_layout(
+    ncol = 2,
+    guides = "collect"
+  ) &
+  ggplot2::theme(
+    legend.position = "bottom"
+  )
+
+print(
+  interval_summary_plot
+)
+
+
+# ============================================================================
+# quasar_coverage_plot
+# ============================================================================
+
+make_coverage_plot <- function(
+    x,
+    dataset,
+    method,
+    level) {
+
+  test_d <- list(
+    cell_proportions = x$mean
+  )
+
+  bulk <- list(
+    ground_truth_proportions = x$gt
+  )
+
+  if (method == "Quasar") {
+
+    quasar_coverage_plot(
+      test_d = test_d,
+      bulk = bulk,
+      pi = list(
+        lower = x$lower,
+        upper = x$upper
+      ),
+      na_action = "report",
+      na_quiet = FALSE,
+      show_coverage = TRUE,
+      coverage_show = "pi",
+      y_scale = "unit",
+      sort_by = "mean",
+      color_pi = METHOD_COLS[["Quasar"]],
+      title = paste0(
+        dataset,
+        " — Quasar — ",
+        level,
+        "% PI"
+      ),
+      subtitle = NA,
+      legend_position = "bottom"
+    )
+
+  } else {
+
+    quasar_coverage_plot(
+      test_d = test_d,
+      bulk = bulk,
+      ci = list(
+        lower = x$lower,
+        upper = x$upper
+      ),
+      na_action = "report",
+      na_quiet = FALSE,
+      show_coverage = TRUE,
+      coverage_show = "ci",
+      y_scale = "unit",
+      sort_by = "mean",
+      color_ci = METHOD_COLS[[method]],
+      title = paste0(
+        dataset,
+        " — ",
+        method,
+        " — ",
+        level,
+        "% CI"
+      ),
+      subtitle = NA,
+      legend_position = "bottom"
+    )
+  }
+}
+
+
+# ============================================================================
+# Create all coverage plots
+#
+# Examples:
+# coverage_plots$GSE107011[["80"]]$Quasar
+# coverage_plots$GSE107011[["90"]]$Mead
+# coverage_plots$GSE107011[["95"]]$Rnasieve
+# ============================================================================
+
+coverage_plots <- list()
+
+for (dataset in DATASETS) {
+
+  coverage_plots[[dataset]] <- list()
+
+  for (level in LEVELS) {
+
+    key <- as.character(
+      level
+    )
+
+    coverage_plots[[dataset]][[key]] <-
+      list()
+
+    for (method in METHOD_LEVELS) {
+
+      coverage_plots[[dataset]][[key]][[method]] <-
+        make_coverage_plot(
+          x = intervals[[dataset]][[method]][[key]],
+          dataset = dataset,
+          method = method,
+          level = level
+        )
+    }
+  }
+}
+
+
+# ============================================================================
+# Comparison grids
+#
+# One dataset / interval level:
+# Quasar | Mead | RNA-Sieve
+# ============================================================================
+
+coverage_grids <- list()
+
+for (dataset in DATASETS) {
+
+  coverage_grids[[dataset]] <-
+    list()
+
+  for (level in LEVELS) {
+
+    key <- as.character(
+      level
+    )
+
+    coverage_grids[[dataset]][[key]] <-
+      patchwork::wrap_plots(
+        coverage_plots[[dataset]][[key]]$Quasar,
+        coverage_plots[[dataset]][[key]]$Mead,
+        coverage_plots[[dataset]][[key]]$Rnasieve,
+        ncol = 3
+      ) +
+      patchwork::plot_annotation(
+        title = paste0(
+          dataset,
+          " — ",
+          level,
+          "% intervals"
+        )
+      )
+  }
+}
+
+
+# ============================================================================
+# Interactive examples
+# ============================================================================
+
+print(
+  interval_summary_plot
+)
+
+print(
+  coverage_grids$GSE107011[["80"]]
+)
+
+print(
+  coverage_grids$GSE107011[["90"]]
+)
+
+print(
+  coverage_grids$GSE107011[["95"]]
+)
