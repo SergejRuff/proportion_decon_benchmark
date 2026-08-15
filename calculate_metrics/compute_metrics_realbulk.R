@@ -58,7 +58,7 @@ FIG_DPI <- 300
 DIFF_NCOL <- 2L
 
 METHOD_SPEC <- list(
-  Quasar         = list(dir = "quasar",          pattern = "_quasar\\.tsv$"),
+  Quasar         = list(dir = "quasar/mean",          pattern = "_quasar\\.tsv$"),
   Bayesprism     = list(dir = "bayesprism_real_hpc",      pattern = "_bayesprism\\.tsv$"),
   Dissect        = list(dir = "dissect",         pattern = "_dissect.*\\.(tsv|txt)$"),
   Mead           = list(dir = "mead_hpc/mean",       pattern = "_mead_mean\\.tsv$"),

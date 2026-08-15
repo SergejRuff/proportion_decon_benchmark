@@ -54,7 +54,7 @@ set.seed(1)
 # Names are written so that lowercasing and title-casing round-trip to the same
 # label, so no method can appear twice in the figures.
 METHOD_SPEC <- list(
-  Quasar         = list(dir = "quasar",          pattern = "_quasar\\.tsv$|\\.rds$"),
+  Quasar         = list(dir = "quasar/mean",          pattern = "_quasar_mean\\.tsv$|\\.rds$"),
   Bayesprism     = list(dir = "bayesprism",      pattern = "_bayesprism\\.tsv$"),
   Dissect        = list(dir = "dissect",         pattern = "_dissect_fractions\\.txt$"),
   Mead           = list(dir = "mead/mean",       pattern = "_mead_mean\\.tsv$"),
