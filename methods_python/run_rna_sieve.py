@@ -99,8 +99,23 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_CI, OUT_INTERMEDIATE, OUT_LOG):
 # =============================================================================
 
 CELLTYPE_UNS_KEY = "cell_types"
-CI_SIG_LEVELS = [0.95, 0.90, 0.80]
+# Significance levels passed to RNA-Sieve, which halves them internally:
+#     c = norm.isf(sig / 2)
+# so sig = 0.05 gives a 95% interval. Earlier runs passed 0.95, 0.90 and 0.80
+# here, which produced 5%, 10% and 20% intervals under 95/90/80 filenames.
+CI_SIG_LEVELS = [0.05, 0.10, 0.20]
+
+
+def coverage_label(sig):
+    """Filename label from the coverage a significance level implies."""
+    return str(int(round((1.0 - sig) * 100)))
 MIN_COMPONENT_SUM = 0.0
+
+# Existing output is left alone unless this is set. The corrected significance
+# levels write to the same coverage-labelled filenames as the earlier run, so
+# without the guard a rerun would silently replace those results.
+OVERWRITE = False
+
 
 
 # =============================================================================
@@ -248,6 +263,20 @@ def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
 
+    pred_file = OUT_PRED / f"{run_id}_rnasieve_proportions.tsv"
+
+    if pred_file.exists() and not OVERWRITE:
+        print("\n" + "=" * 80, flush=True)
+        print(f"Skipping {run_id}: prediction already exists", flush=True)
+        print(" ", pred_file, flush=True)
+        print("=" * 80, flush=True)
+        return {
+            "test_file": str(test_path),
+            "run_id": run_id,
+            "prediction_file": str(pred_file),
+            "status": "skipped",
+        }
+
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
     print("=" * 80, flush=True)
@@ -294,7 +323,6 @@ def run_one_test_file(train_adata, test_path):
         celltypes=celltypes,
     )
 
-    pred_file = OUT_PRED / f"{run_id}_rnasieve_proportions.tsv"
     pred.to_csv(pred_file, sep="\t")
 
     print("Saved predictions:", pred_file, flush=True)
@@ -302,8 +330,14 @@ def run_one_test_file(train_adata, test_path):
     ci_files = []
 
     for sig in CI_SIG_LEVELS:
-        sig_label = str(int(round(sig * 100)))
+        sig_label = coverage_label(sig)
         ci_file = OUT_CI / f"{run_id}_rnasieve_ci_{sig_label}.tsv"
+
+        if ci_file.exists() and not OVERWRITE:
+            ci_files.append(str(ci_file))
+            print(f"Confidence intervals for {sig_label}% already exist:",
+                  ci_file, flush=True)
+            continue
 
         try:
             save_confidence_intervals(
@@ -315,11 +349,12 @@ def run_one_test_file(train_adata, test_path):
             )
 
             ci_files.append(str(ci_file))
-            print(f"Saved confidence intervals for sig={sig}:", ci_file, flush=True)
+            print(f"Saved {sig_label}% confidence intervals (sig={sig}):",
+                  ci_file, flush=True)
 
         except Exception as e:
             print(
-                f"WARNING: Could not compute confidence intervals for sig={sig}:",
+                f"WARNING: no {sig_label}% confidence intervals (sig={sig}):",
                 repr(e),
                 flush=True,
             )
@@ -403,6 +438,7 @@ def main():
         selected = [test_files[task_id]]
         tag = f"task{task_id}"
 
+    print("Overwrite existing:", OVERWRITE, flush=True)
     print("Training file:", TRAIN_PATH, flush=True)
     print("Total test files:", len(test_files), flush=True)
     print("This task processes:", [str(p) for p in selected], flush=True)

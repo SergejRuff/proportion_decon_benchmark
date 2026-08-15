@@ -101,7 +101,16 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_CI, OUT_INTERMEDIATE, OUT_LOG):
 # =============================================================================
 
 CELLTYPE_UNS_KEY = "cell_types"
-CI_SIG_LEVELS = [0.95, 0.90, 0.80]
+# Significance levels passed to RNA-Sieve, which halves them internally:
+#     c = norm.isf(sig / 2)
+# so sig = 0.05 gives a 95% interval. Earlier runs passed 0.95, 0.90 and 0.80
+# here, which produced 5%, 10% and 20% intervals under 95/90/80 filenames.
+CI_SIG_LEVELS = [0.05, 0.10, 0.20]
+
+
+def coverage_label(sig):
+    """Filename label from the coverage a significance level implies."""
+    return str(int(round((1.0 - sig) * 100)))
 MIN_COMPONENT_SUM = 0.0
 
 # When False, any dataset whose prediction file already exists is skipped, so a
@@ -396,8 +405,14 @@ def run_one_test_file(train_adata, test_path):
     ci_files = []
 
     for sig in CI_SIG_LEVELS:
-        sig_label = str(int(round(sig * 100)))
+        sig_label = coverage_label(sig)
         ci_file = OUT_CI / f"{run_id}_rnasieve_{RUN_LABEL}_ci_{sig_label}.tsv"
+
+        if ci_file.exists() and not OVERWRITE:
+            ci_files.append(str(ci_file))
+            print(f"Confidence intervals for {sig_label}% already exist:",
+                  ci_file, flush=True)
+            continue
 
         try:
             save_confidence_intervals(
@@ -414,7 +429,7 @@ def run_one_test_file(train_adata, test_path):
 
         except Exception as e:
             print(
-                f"WARNING: Could not compute confidence intervals for sig={sig}:",
+                f"WARNING: no {sig_label}% confidence intervals (sig={sig}):",
                 repr(e),
                 flush=True,
             )
