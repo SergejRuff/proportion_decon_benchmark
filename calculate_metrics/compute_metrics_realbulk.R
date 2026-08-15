@@ -58,7 +58,7 @@ FIG_DPI <- 300
 DIFF_NCOL <- 2L
 
 METHOD_SPEC <- list(
-  Quasar         = list(dir = "quasar/mean",          pattern = "_quasar\\.tsv$"),
+  Quasar         = list(dir = "quasar/mean",          pattern = "_quasar_mean\\.tsv$"),
   Bayesprism     = list(dir = "bayesprism_real_hpc",      pattern = "_bayesprism\\.tsv$"),
   Dissect        = list(dir = "dissect",         pattern = "_dissect.*\\.(tsv|txt)$"),
   Mead           = list(dir = "mead_hpc/mean",       pattern = "_mead_mean\\.tsv$"),
@@ -568,7 +568,15 @@ difference_panel <- function(d, s, dataset_label, x_limits,
                         position = ggplot2::position_jitter(height = 0.18,
                                                             width = 0)) +
     ggplot2::scale_colour_manual(values = pal, drop = FALSE, guide = "none") +
-    ggplot2::scale_x_continuous(limits = x_limits) +
+    # ggplot2::scale_x_continuous(limits = x_limits) +
+    ggplot2::scale_x_continuous(
+      limits = x_limits,
+      breaks = seq(
+        floor(x_limits[1] * 10) / 10,
+        ceiling(x_limits[2] * 10) / 10,
+        by = 0.1
+      )
+    )+
     ggplot2::facet_grid(celltype ~ ., switch = "y") +
     ggplot2::labs(x = "Difference from true proportion", y = NULL,
                   title = dataset_label) +
@@ -692,8 +700,9 @@ difference_panel <- function(d, s, dataset_label, x_limits,
 
 # A common x range keeps the panels comparable across datasets, and across the
 # combined figure and the single-dataset files.
-diff_limits <- range(per_ct$difference, finite = TRUE)
-diff_limits <- diff_limits + c(-1, 1) * 0.04 * diff(diff_limits)
+# diff_limits <- range(per_ct$difference, finite = TRUE)
+# diff_limits <- diff_limits + c(-1, 1) * 0.04 * diff(diff_limits)
+diff_limits <- c(-1, 1)
 
 diff_datasets <- ds_levels[vapply(ds_levels,
                                   function(ds) any(per_ct$dataset == ds),
