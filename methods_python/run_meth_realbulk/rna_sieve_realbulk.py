@@ -416,19 +416,6 @@ def run_one_test_file(train_adata, test_path):
     celltypes = get_celltypes(train_sub)
     print("Cell types:", celltypes, flush=True)
 
-    sd_file = OUT_SD / f"{run_id}_rnasieve_{RUN_LABEL}_sd.tsv"
-
-    if sd_file.exists() and not OVERWRITE:
-        print("Standard deviations already exist:", sd_file, flush=True)
-    else:
-        try:
-            sd_df = save_marginal_sd(model, sd_file)
-            print(f"Saved standard deviations ({sd_df.shape[0]} x "
-                  f"{sd_df.shape[1]}):", sd_file, flush=True)
-        except Exception as e:
-            print("WARNING: could not save standard deviations:", repr(e),
-                  flush=True)
-
     intermediate_dir = OUT_INTERMEDIATE / run_id
     intermediate_dir.mkdir(parents=True, exist_ok=True)
 
@@ -510,6 +497,19 @@ def run_one_test_file(train_adata, test_path):
                 repr(e),
                 flush=True,
             )
+
+    sd_file = OUT_SD / f"{run_id}_rnasieve_{RUN_LABEL}_sd.tsv"
+
+    if sd_file.exists() and not OVERWRITE:
+        print("Standard deviations already exist:", sd_file, flush=True)
+    else:
+        try:
+            sd_df = save_marginal_sd(model, sd_file)
+            print(f"Saved standard deviations ({sd_df.shape[0]} x "
+                  f"{sd_df.shape[1]}):", sd_file, flush=True)
+        except Exception as e:
+            print("WARNING: could not save standard deviations:", repr(e),
+                  flush=True)
 
     pd.Series(common_genes).to_csv(
         intermediate_dir / "genes.tsv",
