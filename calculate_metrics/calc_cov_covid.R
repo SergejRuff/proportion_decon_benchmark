@@ -72,6 +72,116 @@ LEVELS <- c(
   95L
 )
 
+FIG_DIR <- file.path(
+  "/home/sergej/Schreibtisch/program/proportion_decon_benchmark",
+  "methods_python",
+  "output",
+  "coverage_plots"
+)
+
+dir.create(
+  FIG_DIR,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+FIG_DPI <- 300
+
+
+# Every figure is written as PDF for the manuscript and TIFF for submission.
+# ragg carries its own encoder, so it is preferred over grDevices::tiff, whose
+# availability depends on how R was built.
+save_plot <- function(
+    plot,
+    name,
+    width,
+    height,
+    dir = FIG_DIR) {
+
+  base <- file.path(
+    dir,
+    name
+  )
+
+  pdf_path <- paste0(
+    base,
+    ".pdf"
+  )
+
+  tif_path <- paste0(
+    base,
+    ".tif"
+  )
+
+  ggplot2::ggsave(
+    pdf_path,
+    plot,
+    width = width,
+    height = height,
+    limitsize = FALSE
+  )
+
+  ok <- FALSE
+
+  if (requireNamespace("ragg", quietly = TRUE)) {
+
+    ragg::agg_tiff(
+      tif_path,
+      width = width,
+      height = height,
+      units = "in",
+      res = FIG_DPI,
+      compression = "lzw",
+      background = "white"
+    )
+
+    print(plot)
+
+    grDevices::dev.off()
+
+    ok <- file.exists(tif_path) &&
+      file.size(tif_path) > 0
+  }
+
+  if (!ok && isTRUE(capabilities("tiff"))) {
+
+    args <- list(
+      filename = tif_path,
+      width = width,
+      height = height,
+      units = "in",
+      res = FIG_DPI,
+      compression = "lzw"
+    )
+
+    if (isTRUE(capabilities("cairo"))) {
+      args$type <- "cairo"
+    }
+
+    do.call(
+      grDevices::tiff,
+      args
+    )
+
+    print(plot)
+
+    grDevices::dev.off()
+
+    ok <- file.exists(tif_path) &&
+      file.size(tif_path) > 0
+  }
+
+  if (!ok) {
+    message(
+      "[WARN] no TIFF device available, wrote PDF only: ",
+      basename(pdf_path)
+    )
+  }
+
+  invisible(base)
+}
+
+
 N_SIM <- 10000L
 
 SEED <- 1L
@@ -1688,9 +1798,20 @@ celltype_summary <- dplyr::bind_rows(
   summary_list
 )
 
+# The facet strips carry the dataset name, and "pseudobulk_run_7" is long
+# enough to force the panels apart. The run number is the only part that
+# varies, so the strips show that alone.
+DATASET_LABELS <- paste(
+  "Sim",
+  seq_along(DATASETS)
+)
+
+names(DATASET_LABELS) <- DATASETS
+
 celltype_summary$dataset <- factor(
   celltype_summary$dataset,
-  levels = DATASETS
+  levels = DATASETS,
+  labels = DATASET_LABELS
 )
 
 celltype_summary$method <- factor(
@@ -1755,8 +1876,87 @@ print(
 
 
 # ============================================================================
-# Coverage boxplots
+# Coverage and interval width
+#
+# Both panels put the metric on the x axis and the nominal level on the y, so
+# the levels read top to bottom in one column and the two panels sit side by
+# side sharing that axis. Coverage carries vertical guides at the three nominal
+# levels: a well calibrated method has its 95% box centred on the 95% guide.
 # ============================================================================
+
+# Sized for a figure roughly half a page wide in Word: larger type throughout
+# and margins trimmed, so the panels carry more ink per inch than the default.
+interval_theme <- ggplot2::theme_bw(
+  base_size = 15
+) +
+  ggplot2::theme(
+    panel.grid.minor =
+      ggplot2::element_blank(),
+    panel.grid.major.y =
+      ggplot2::element_blank(),
+    panel.spacing =
+      ggplot2::unit(
+        0.25,
+        "lines"
+      ),
+    plot.margin =
+      ggplot2::margin(
+        2,
+        4,
+        2,
+        2
+      ),
+    strip.background =
+      ggplot2::element_rect(
+        fill = "grey92",
+        colour = NA
+      ),
+    strip.text =
+      ggplot2::element_text(
+        face = "bold",
+        size = 13
+      ),
+    axis.text =
+      ggplot2::element_text(
+        size = 12
+      ),
+    axis.title =
+      ggplot2::element_text(
+        size = 15
+      ),
+    legend.text =
+      ggplot2::element_text(
+        size = 13
+      ),
+    legend.key.size =
+      ggplot2::unit(
+        0.9,
+        "lines"
+      ),
+    legend.margin =
+      ggplot2::margin(
+        0,
+        0,
+        0,
+        0
+      ),
+    legend.box.margin =
+      ggplot2::margin(
+        -10,
+        0,
+        -4,
+        0
+      ),
+    legend.box.spacing =
+      ggplot2::unit(
+        2,
+        "pt"
+      ),
+    legend.position = "bottom"
+  )
+
+nominal_guides <- LEVELS / 100
+
 
 coverage_boxplot <- ggplot2::ggplot(
   celltype_summary,
@@ -1766,12 +1966,18 @@ coverage_boxplot <- ggplot2::ggplot(
     fill = method
   )
 ) +
+  ggplot2::geom_hline(
+    yintercept = nominal_guides,
+    linetype = 2,
+    colour = "grey35",
+    linewidth = 0.45
+  ) +
   ggplot2::geom_boxplot(
     position = ggplot2::position_dodge2(
       width = 0.8,
       preserve = "single"
     ),
-    width = 0.65,
+    width = 0.85,
     outlier.shape = NA,
     alpha = 0.85
   ) +
@@ -1800,54 +2006,43 @@ coverage_boxplot <- ggplot2::ggplot(
     drop = FALSE,
     guide = "none"
   ) +
+  ggplot2::scale_x_discrete(
+    expand = ggplot2::expansion(
+      add = 0.45
+    )
+  ) +
   ggplot2::scale_y_continuous(
     limits = c(
       0,
       1
     ),
-    breaks = seq(
+    breaks = c(
       0,
-      1,
-      by = 0.1
+      0.5,
+      0.8,
+      0.9,
+      0.95
     ),
-    labels = scales::label_percent(
-      accuracy = 1
+    labels = function(x) {
+      x * 100
+    },
+    expand = ggplot2::expansion(
+      mult = 0.02
     )
   ) +
+  ggplot2::coord_flip() +
   ggplot2::labs(
-    title = "Coverage",
     x = "Nominal interval level",
-    y = "Coverage"
+    y = "Coverage [in %]"
   ) +
-  ggplot2::theme_bw(
-    base_size = 12
-  ) +
+  interval_theme +
   ggplot2::theme(
-    panel.grid.minor =
-      ggplot2::element_blank(),
-    panel.grid.major.x =
-      ggplot2::element_blank(),
     strip.background =
-      ggplot2::element_rect(
-        fill = "grey92",
-        colour = NA
-      ),
+      ggplot2::element_blank(),
     strip.text =
-      ggplot2::element_text(
-        face = "bold"
-      ),
-    plot.title =
-      ggplot2::element_text(
-        face = "bold",
-        hjust = 0.5
-      ),
-    legend.position = "bottom"
+      ggplot2::element_blank()
   )
 
-
-# ============================================================================
-# Interval-width boxplots
-# ============================================================================
 
 width_boxplot <- ggplot2::ggplot(
   celltype_summary,
@@ -1862,7 +2057,7 @@ width_boxplot <- ggplot2::ggplot(
       width = 0.8,
       preserve = "single"
     ),
-    width = 0.65,
+    width = 0.85,
     outlier.shape = NA,
     alpha = 0.85
   ) +
@@ -1880,7 +2075,7 @@ width_boxplot <- ggplot2::ggplot(
   ) +
   ggplot2::facet_grid(
     dataset ~ .,
-    scales = "free_y"
+    scales = "free_x"
   ) +
   ggplot2::scale_fill_manual(
     values = METHOD_COLS,
@@ -1892,50 +2087,55 @@ width_boxplot <- ggplot2::ggplot(
     drop = FALSE,
     guide = "none"
   ) +
+  ggplot2::scale_x_discrete(
+    expand = ggplot2::expansion(
+      add = 0.45
+    )
+  ) +
+  ggplot2::scale_y_continuous(
+    breaks = scales::breaks_pretty(
+      n = 3
+    ),
+    expand = ggplot2::expansion(
+      mult = 0.03
+    )
+  ) +
+  ggplot2::coord_flip() +
   ggplot2::labs(
-    title = "Interval width",
-    x = "Nominal interval level",
+    x = NULL,
     y = "Mean interval width"
   ) +
-  ggplot2::theme_bw(
-    base_size = 12
-  ) +
+  interval_theme +
   ggplot2::theme(
-    panel.grid.minor =
+    axis.text.y =
       ggplot2::element_blank(),
-    panel.grid.major.x =
-      ggplot2::element_blank(),
-    strip.background =
-      ggplot2::element_rect(
-        fill = "grey92",
-        colour = NA
-      ),
-    strip.text =
-      ggplot2::element_text(
-        face = "bold"
-      ),
-    plot.title =
-      ggplot2::element_text(
-        face = "bold",
-        hjust = 0.5
-      ),
-    legend.position = "bottom"
+    axis.ticks.y =
+      ggplot2::element_blank()
   )
 
 
-# ============================================================================
-# 4 rows x 2 columns
-# ============================================================================
-
+# The two panels share the level axis, so only the left one carries its labels.
 interval_summary_plot <-
   coverage_boxplot +
   width_boxplot +
   patchwork::plot_layout(
     ncol = 2,
+    widths = c(
+      1,
+      0.85
+    ),
     guides = "collect"
+  ) +
+  patchwork::plot_annotation(
+    tag_levels = "A"
   ) &
   ggplot2::theme(
-    legend.position = "bottom"
+    legend.position = "bottom",
+    plot.tag =
+      ggplot2::element_text(
+        face = "bold",
+        size = 18
+      )
   )
 
 print(
@@ -1977,12 +2177,7 @@ make_coverage_plot <- function(
       y_scale = "unit",
       sort_by = "mean",
       color_pi = METHOD_COLS[["Quasar"]],
-      title = paste0(
-        dataset,
-        " — Quasar — ",
-        level,
-        "% PI"
-      ),
+      title = NA,
       subtitle = NA,
       legend_position = "bottom"
     )
@@ -2003,14 +2198,7 @@ make_coverage_plot <- function(
       y_scale = "unit",
       sort_by = "mean",
       color_ci = METHOD_COLS[[method]],
-      title = paste0(
-        dataset,
-        " — ",
-        method,
-        " — ",
-        level,
-        "% CI"
-      ),
+      title = NA,
       subtitle = NA,
       legend_position = "bottom"
     )
@@ -2084,33 +2272,200 @@ for (dataset in DATASETS) {
         ncol = 3
       ) +
       patchwork::plot_annotation(
-        title = paste0(
-          dataset,
-          " — ",
-          level,
-          "% intervals"
-        )
+        tag_levels = "A"
       )
   }
 }
 
 
 # ============================================================================
-# Interactive examples
+# Export
+#
+# Every figure is written as PDF and TIFF. The faceted summary is additionally
+# split into one file per dataset, and each panel of every comparison grid is
+# also written on its own, so any of them can be used independently of the
+# composite.
 # ============================================================================
 
-print(
-  interval_summary_plot
+message(
+  "\n[INFO] Writing figures to ",
+  FIG_DIR
 )
 
-print(
-  coverage_grids$GSE107011[["80"]]
+n_datasets <- length(
+  DATASETS
 )
 
-print(
-  coverage_grids$GSE107011[["90"]]
+n_methods <- length(
+  METHOD_LEVELS
 )
 
-print(
-  coverage_grids$GSE107011[["95"]]
+
+# --- coverage and width, faceted across datasets -----------------------------
+
+# A narrower, shorter canvas with the enlarged type gives a figure that stays
+# legible at the width of a Word page.
+save_plot(
+  interval_summary_plot,
+  "interval_summary",
+  width = 9,
+  height = max(
+    5,
+    0.95 * n_datasets + 1.6
+  )
+)
+
+
+# --- the same, one file per dataset ------------------------------------------
+#
+# Subsetting the data and dropping the facet gives a standalone panel rather
+# than a one-row slice of the grid.
+
+summary_dir <- file.path(
+  FIG_DIR,
+  "interval_summary_by_dataset"
+)
+
+dir.create(
+  summary_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+for (dataset in DATASETS) {
+
+  # celltype_summary$dataset now holds the display label, so the filter uses
+  # that while the file name keeps the original identifier.
+  label <- DATASET_LABELS[[dataset]]
+
+  d <- celltype_summary[
+    celltype_summary$dataset == label,
+    ,
+    drop = FALSE
+  ]
+
+  if (!nrow(d)) {
+    next
+  }
+
+  cov_one <- coverage_boxplot %+% d +
+    ggplot2::facet_null()
+
+  wid_one <- width_boxplot %+% d +
+    ggplot2::facet_null()
+
+  one <- cov_one +
+    wid_one +
+    patchwork::plot_layout(
+      ncol = 2,
+      guides = "collect"
+    ) +
+    patchwork::plot_annotation(
+      tag_levels = "A"
+    ) &
+    ggplot2::theme(
+      legend.position = "bottom",
+      plot.tag =
+        ggplot2::element_text(
+          face = "bold",
+          size = 16
+        )
+    )
+
+  save_plot(
+    one,
+    paste0(
+      "interval_summary_",
+      dataset
+    ),
+    width = 9,
+    height = 4,
+    dir = summary_dir
+  )
+}
+
+
+# --- comparison grids, and each of their panels ------------------------------
+
+grid_dir <- file.path(
+  FIG_DIR,
+  "coverage_grids"
+)
+
+panel_dir <- file.path(
+  FIG_DIR,
+  "coverage_single"
+)
+
+dir.create(
+  grid_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+dir.create(
+  panel_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+for (dataset in DATASETS) {
+
+  for (level in LEVELS) {
+
+    key <- as.character(
+      level
+    )
+
+    save_plot(
+      coverage_grids[[dataset]][[key]],
+      paste0(
+        "coverage_grid_",
+        dataset,
+        "_",
+        key
+      ),
+      width = 5.5 * n_methods,
+      height = 6,
+      dir = grid_dir
+    )
+
+    for (method in METHOD_LEVELS) {
+
+      save_plot(
+        coverage_plots[[dataset]][[key]][[method]],
+        paste0(
+          "coverage_",
+          dataset,
+          "_",
+          method,
+          "_",
+          key
+        ),
+        width = 6.5,
+        height = 6,
+        dir = panel_dir
+      )
+    }
+  }
+}
+
+message(
+  "[DONE] figures:  ",
+  FIG_DIR
+)
+
+message(
+  "[DONE] by dataset: ",
+  summary_dir
+)
+
+message(
+  "[DONE] grids:    ",
+  grid_dir
+)
+
+message(
+  "[DONE] panels:   ",
+  panel_dir
 )
