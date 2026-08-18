@@ -65,6 +65,14 @@ FIG_DPI <- 300
 # Set to "se" for the standard error of that mean instead.
 ERROR_STAT <- "sd"
  
+# Print the value above each bar as mean +/- spread. The label sits above the
+# error bar, so the upper limit of the panel is extended to make room.
+SHOW_BAR_LABELS <- TRUE
+ 
+BAR_LABEL_DIGITS <- 3
+ 
+BAR_LABEL_SIZE <- 4.5
+ 
 METHOD_SPEC <- list(
   Quasar         = list(dir = "quasar/mean",      pattern = "_quasar_mean\\.tsv$|\\.rds$"),
   Bayesprism     = list(dir = "bayesprism",       pattern = "_bayesprism\\.tsv$"),
@@ -451,7 +459,13 @@ base_theme <- ggplot2::theme_bw(base_size = 15) +
     plot.margin = ggplot2::margin(4, 6, 2, 4)
   )
  
-bar_panel <- function(d, ylab, show_x = TRUE) {
+bar_panel <- function(d, ylab, show_x = TRUE,
+                      show_labels = SHOW_BAR_LABELS,
+                      digits = BAR_LABEL_DIGITS) {
+ 
+  # Extra headroom only when a label is drawn, so an unlabelled panel keeps the
+  # bars filling the axis.
+  top_expand <- if (isTRUE(show_labels)) 0.16 else 0.06
  
   p <- ggplot2::ggplot(d, ggplot2::aes(x = method, y = mean, fill = method)) +
     ggplot2::geom_col(width = 0.75) +
@@ -462,9 +476,37 @@ bar_panel <- function(d, ylab, show_x = TRUE) {
       colour = "grey25"
     ) +
     ggplot2::scale_fill_manual(values = pal, drop = FALSE, guide = "none") +
-    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.06))) +
+    ggplot2::scale_y_continuous(
+      expand = ggplot2::expansion(mult = c(0, top_expand))
+    ) +
     ggplot2::labs(x = NULL, y = ylab) +
     base_theme
+ 
+  if (isTRUE(show_labels)) {
+ 
+    fmt <- paste0("%.", digits, "f")
+ 
+    lab <- data.frame(
+      method = d$method,
+      y = d$mean + d$spread,
+      label = sprintf(
+        paste0(fmt, "\n\u00b1 ", fmt),
+        d$mean,
+        d$spread
+      ),
+      stringsAsFactors = FALSE
+    )
+ 
+    p <- p + ggplot2::geom_text(
+      data = lab,
+      ggplot2::aes(x = method, y = y, label = label),
+      inherit.aes = FALSE,
+      vjust = -0.25,
+      size = BAR_LABEL_SIZE,
+      lineheight = 0.9,
+      colour = "grey15"
+    )
+  }
  
   if (!show_x) {
     p <- p + ggplot2::theme(
