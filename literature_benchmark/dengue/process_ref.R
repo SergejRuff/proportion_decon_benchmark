@@ -1,0 +1,1 @@
+den_sc = readRDS("G:/tiergenomik/AG_bioinf/research/Ruff_Sergej/08_datacollection/dengue/sc/sc_2/dengue_blood.rds")
