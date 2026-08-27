@@ -1,11 +1,18 @@
-ROOT <- "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/methods_r/output/cov_seed"
+#ROOT <- "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/methods_r/output/cov_seed"
+ROOT <-'G:/tiergenomik/AG_bioinf/research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_r/output/cov_seed'
 PY_ROOT <- file.path(ROOT, "python")
 R_ROOT  <- file.path(ROOT, "r_impl")
 
+# TRUTH_DIR <- paste0(
+#   "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/",
+#   "analysis/data_derived/covid_immune_atlas/pseudo_bulk_all"
+# )
+
+
 TRUTH_DIR <- paste0(
-  "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/",
-  "analysis/data_derived/covid_immune_atlas/pseudo_bulk_all"
+  'G:/tiergenomik/AG_bioinf/research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/pseudo_bulk_all'
 )
+
 
 OUT_DIR  <- "calculate_metrics/output"
 OUT_NAME <- "r_python_comparison"
