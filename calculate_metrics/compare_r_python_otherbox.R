@@ -116,13 +116,30 @@ ccc <- function(x, y) {
     (stats::var(x) + stats::var(y) + (mean(x) - mean(y))^2)
 }
 
+# metrics_vs_truth <- function(M, G) {
+#   data.frame(
+#     pcc  = stats::cor(as.vector(M), as.vector(G)),
+#     ccc  = ccc(as.vector(M), as.vector(G)),
+#     rmse = sqrt(mean((M - G)^2)),
+#     mae  = mean(abs(M - G)),
+#     jsd  = mean(jsd_rows(M, G)),
+#     stringsAsFactors = FALSE
+#   )
+# }
+
 metrics_vs_truth <- function(M, G) {
+  pcc_ct <- vapply(seq_len(ncol(G)), function(j) {
+    if (stats::sd(M[, j]) == 0 || stats::sd(G[, j]) == 0) return(NA_real_)
+    stats::cor(M[, j], G[, j])
+  }, numeric(1))
+
   data.frame(
-    pcc  = stats::cor(as.vector(M), as.vector(G)),
-    ccc  = ccc(as.vector(M), as.vector(G)),
-    rmse = sqrt(mean((M - G)^2)),
-    mae  = mean(abs(M - G)),
-    jsd  = mean(jsd_rows(M, G)),
+    pcc      = mean(pcc_ct, na.rm = TRUE),   # per-celltype mean, matches heatmap
+    pcc_flat = stats::cor(as.vector(M), as.vector(G)),
+    ccc      = ccc(as.vector(M), as.vector(G)),
+    rmse     = sqrt(mean((M - G)^2)),
+    mae      = mean(abs(M - G)),
+    jsd      = mean(jsd_rows(M, G)),
     stringsAsFactors = FALSE
   )
 }
