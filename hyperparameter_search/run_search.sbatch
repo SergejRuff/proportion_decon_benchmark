@@ -61,9 +61,9 @@ export QUASAR_FORCE="${QUASAR_FORCE:-0}"
 mkdir -p "${OUTPUT_DIR}"
 
 JOB_CACHE_DIR="${TMPDIR:-/tmp}/quasar_hpo_${SLURM_ARRAY_JOB_ID:-local}_${SLURM_ARRAY_TASK_ID:-1}"
-mkdir -p "${JOB_CACHE_DIR}/cuda" "${JOB_CACHE_DIR}/torch"
+mkdir -p "${JOB_CACHE_DIR}/cuda"
 export CUDA_CACHE_PATH="${JOB_CACHE_DIR}/cuda"
-export TORCH_HOME="${JOB_CACHE_DIR}/torch"
+unset TORCH_HOME
 
 echo "host: $(hostname)"
 echo "job: ${SLURM_ARRAY_JOB_ID:-${SLURM_JOB_ID:-local}} task ${SLURM_ARRAY_TASK_ID:-1}"
@@ -109,7 +109,6 @@ APPTAINER_ARGS=(
   --env "LD_LIBRARY_PATH=${CONTAINER_LD_LIBRARY_PATH}"
   --env "QUASAR_NVRTC_LIBRARY=${CUDA_MOUNT}/libnvrtc.so.12"
   --env "CUDA_CACHE_PATH=${CUDA_CACHE_PATH}"
-  --env "TORCH_HOME=${TORCH_HOME}"
 )
 
 if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
