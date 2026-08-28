@@ -48,23 +48,25 @@ HPO$single_cell_file <- hpo_chr("QUASAR_SINGLE_CELL_FILE", file.path(HPO$project
 
 HPO$output_dir <- hpo_chr("QUASAR_SEARCH_OUTPUT", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search/output")
 
+HPO$run_version <- hpo_chr("QUASAR_RUN_VERSION", "quasar5000_v1")
+
 HPO$cache_dir <- file.path(HPO$output_dir, "cache")
 
-HPO$run_dir <- file.path(HPO$output_dir, "runs")
+HPO$run_dir <- file.path(HPO$output_dir, "runs", HPO$run_version)
 
-HPO$state_dir <- file.path(HPO$output_dir, "state")
+HPO$state_dir <- file.path(HPO$output_dir, "state", HPO$run_version)
 
-HPO$lock_dir <- file.path(HPO$output_dir, "locks")
+HPO$lock_dir <- file.path(HPO$output_dir, "locks", HPO$run_version)
 
-HPO$table_dir <- file.path(HPO$output_dir, "tables")
+HPO$table_dir <- file.path(HPO$output_dir, "tables", HPO$run_version)
 
-HPO$plot_dir <- file.path(HPO$output_dir, "plots")
+HPO$plot_dir <- file.path(HPO$output_dir, "plots", HPO$run_version)
 
-HPO$prepared_file <- file.path(HPO$cache_dir, "prepared_data.rds")
+HPO$prepared_file <- file.path(HPO$cache_dir, paste0("prepared_data_", HPO$run_version, ".rds"))
 
-HPO$setup_file <- file.path(HPO$cache_dir, "setup.rds")
+HPO$setup_file <- file.path(HPO$cache_dir, paste0("setup_", HPO$run_version, ".rds"))
 
-HPO$result_file <- file.path(HPO$output_dir, "quasar_hyperparameter_search_results.rds")
+HPO$result_file <- file.path(HPO$output_dir, paste0("quasar_hyperparameter_search_results_", HPO$run_version, ".rds"))
 
 HPO$bulk_index <- hpo_int("QUASAR_BULK_INDEX", 3L)
 
@@ -90,17 +92,17 @@ HPO$seed <- hpo_int("QUASAR_SEARCH_SEED", 123L)
 
 HPO$n_configs <- max(3L, hpo_int("QUASAR_SEARCH_CONFIGS", 24L))
 
-HPO$stage_steps <- hpo_int_vec("QUASAR_STAGE_STEPS", c(1200L, 3000L, 5000L))
+HPO$stage_steps <- hpo_int_vec("QUASAR_STAGE_STEPS", 5000L)
 
-HPO$stage_keep <- hpo_int_vec("QUASAR_STAGE_KEEP", c(8L, 3L, 1L))
+HPO$stage_keep <- hpo_int_vec("QUASAR_STAGE_KEEP", 1L)
 
 HPO$final_seeds <- unique(hpo_int_vec("QUASAR_FINAL_SEEDS", c(HPO$seed, HPO$seed + 1000L)))
 
 HPO$n_stages <- length(HPO$stage_steps)
 
-if (length(HPO$stage_steps) != length(HPO$stage_keep) || any(HPO$stage_steps < 2L) || any(HPO$stage_keep < 
-    1L)) {
-    stop("QUASAR_STAGE_STEPS and QUASAR_STAGE_KEEP must have equal length and positive entries")
+if (length(HPO$stage_steps) != 1L || HPO$stage_steps[[1]] != 5000L || length(HPO$stage_keep) != 1L || 
+    HPO$stage_keep[[1]] != 1L) {
+    stop("This search requires QUASAR_STAGE_STEPS=5000 and QUASAR_STAGE_KEEP=1")
 }
 
 HPO$batch_size <- hpo_int("QUASAR_BATCH_SIZE", 64L)
@@ -118,6 +120,12 @@ HPO$basis_attention_dim <- hpo_int("QUASAR_BASIS_ATTENTION_DIM", 64L)
 HPO$balance_every <- hpo_int("QUASAR_BALANCE_EVERY", 25L)
 
 HPO$balance_ema <- hpo_num("QUASAR_BALANCE_EMA", 0.8)
+
+HPO$torch_threads <- max(1L, hpo_int("QUASAR_TORCH_THREADS", 4L))
+
+HPO$train_verbose <- hpo_chr("QUASAR_TRAIN_VERBOSE", "1") != "0"
+
+HPO$log_every <- max(1L, hpo_int("QUASAR_LOG_EVERY", 250L))
 
 HPO$architectures <- list(m512 = list(c(512, 256, 128), c(0, 0, 0)))
 
@@ -314,8 +322,8 @@ hpo_train_args <- function(config, n_steps) {
         return(list(batch_size = HPO$batch_size, warmup_steps = expanded$warmup_steps, shuffle_buffer = HPO$shuffle_buffer, 
             lr = HPO$learning_rate, basis_dim = HPO$basis_dim, basis_attention_dim = HPO$basis_attention_dim, 
             lambda_rec = 0, lambda_direct = 0, lambda_bridge = 0, lambda_mix_rec = 0, lambda_rank = 0, 
-            max_da_grad_ratio = 0, normalization_per_batch = HPO$norm_per_batch, log_every = max(25L, 
-                as.integer(n_steps))))
+            max_da_grad_ratio = 0, normalization_per_batch = HPO$norm_per_batch, log_every = min(as.integer(n_steps), 
+                HPO$log_every)))
     }
     list(batch_size = HPO$batch_size, warmup_steps = expanded$warmup_steps, shuffle_buffer = HPO$shuffle_buffer, 
         lr = HPO$learning_rate, mix_lambda_range = c(0.7, 0.9), basis_dim = HPO$basis_dim, basis_attention_dim = HPO$basis_attention_dim, 
@@ -324,7 +332,7 @@ hpo_train_args <- function(config, n_steps) {
         lambda_rank = expanded$lambda_rank, bridge_ramp_steps = expanded$bridge_ramp_steps, max_da_grad_ratio = expanded$max_da_grad_ratio, 
         balance_every = HPO$balance_every, balance_ema = HPO$balance_ema, reg_anneal_fraction = 0.125, 
         normalization_per_batch = HPO$norm_per_batch, norm_log_base = "e", corr_weight = 0, evidence_shift = 1, 
-        log_every = max(25L, as.integer(n_steps)))
+        log_every = min(as.integer(n_steps), HPO$log_every))
 }
 
 hpo_stage_seeds <- function(stage) {
@@ -367,7 +375,8 @@ hpo_run_success <- function(path) {
     if (!file.exists(path)) 
         return(FALSE)
     record <- tryCatch(readRDS(path), error = function(e) NULL)
-    !is.null(record) && identical(record$status, "ok")
+    !is.null(record) && identical(record$status, "ok") && identical(record$run_version, HPO$run_version) && 
+        identical(as.integer(record$n_steps), 5000L)
 }
 
 hpo_read_runs <- function(stage = NULL) {
@@ -597,7 +606,7 @@ hpo_prepared <- function() {
 
 hpo_fit_job <- function(job) {
     hpo_load_workflow()
-    suppressWarnings(try(torch::torch_set_num_threads(max(1L, hpo_int("SLURM_CPUS_PER_TASK", 4L))), silent = TRUE))
+    suppressWarnings(try(torch::torch_set_num_threads(HPO$torch_threads), silent = TRUE))
     data <- hpo_prepared()
     config <- hpo_config(job$config_id)
     expanded <- hpo_expand_parameters(config, job$n_steps)
@@ -605,7 +614,7 @@ hpo_fit_job <- function(job) {
     fit_once <- function() {
         started <- Sys.time()
         fitted <- quasar_perform_deconv(data$prepared_target, data$prepared_pb, n_steps = as.integer(job$n_steps), 
-            verbose = FALSE, seed = as.integer(job$seed), architectures = HPO$architectures, n_ensemble = 1L, 
+            verbose = HPO$train_verbose, seed = as.integer(job$seed), architectures = HPO$architectures, n_ensemble = 1L, 
             uncertainty = FALSE, ci = 0.95, retrain_fraction = 0, reg_lambda = HPO$reg_lambda, n_sim = 1000L, 
             train_args = train_args)
         elapsed <- as.numeric(difftime(Sys.time(), started, units = "secs"))
@@ -627,7 +636,7 @@ hpo_fit_job <- function(job) {
         list(status = "error", error = conditionMessage(e), prediction = NULL, elapsed_seconds = NA_real_, 
             final_history = NULL, validation = NULL, test = NULL)
     })
-    record <- c(list(config_id = job$config_id, is_baseline = isTRUE(config$is_baseline), stage = as.integer(job$stage), 
+    record <- c(list(run_version = HPO$run_version, config_id = job$config_id, is_baseline = isTRUE(config$is_baseline), stage = as.integer(job$stage), 
         n_steps = as.integer(job$n_steps), seed = as.integer(job$seed), hyperparameters = config, expanded_hyperparameters = expanded, 
         train_args = train_args, worker = HPO$worker_id, host = Sys.info()[["nodename"]], slurm_job = HPO$job_id, 
         finished_at = Sys.time()), attempt)
@@ -896,7 +905,7 @@ hpo_step_analyze <- function() {
         s <- s[!s$is_baseline, , drop = FALSE]
         data.frame(stage = stages_present[[i]], n_configs = nrow(s), rmse = s$rmse_selection[1], pearson = s$pearson_selection[1])
     }))
-    open_png("successive_halving_progress.png", 1400, 700)
+    open_png("full_budget_search_summary.png", 1400, 700)
     par(mfrow = c(1, 2))
     plot(progress$stage, progress$rmse, type = "b", pch = 19, xaxt = "n", xlab = "Search stage", ylab = "Best validation RMSE")
     axis(1, at = progress$stage, labels = sprintf("%d\n(%d cfg)", progress$stage, progress$n_configs), 
@@ -934,7 +943,7 @@ hpo_step_analyze <- function() {
         las = 2, col = c("grey60", "#2E86AB"), ylab = "Held-out Pearson", main = "Cell-type Pearson")
     abline(h = 0, lty = 2)
     dev.off()
-    results <- list(created_at = Sys.time(), strategy = list(type = "stratified held-out multi-fidelity successive halving, self-coordinating sbatch array", 
+    results <- list(created_at = Sys.time(), strategy = list(type = "stratified held-out full-budget search with two-seed ensembles and a self-coordinating sbatch array", 
         stage_steps = HPO$stage_steps, stage_keep = HPO$stage_keep, screening_seed = HPO$seed, final_seeds = HPO$final_seeds, 
         selection_rule = "equal rank weight for lower RMSE and higher Pearson on the validation half", 
         transductive_target_features = TRUE, test_labels_used_for_selection = FALSE), inputs = setup[c("bulk_file", 

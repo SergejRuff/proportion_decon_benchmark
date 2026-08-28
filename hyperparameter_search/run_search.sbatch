@@ -5,9 +5,10 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --time=12:00:00
 #SBATCH --array=1-8%8
+#SBATCH --exclude=ggpu102
 #SBATCH --chdir=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search
-#SBATCH --output=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search/output/quasar_hpo_%A_%a.out
-#SBATCH --error=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search/output/quasar_hpo_%A_%a.err
+#SBATCH --output=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search/output/logs/quasar_hpo_%A_%a.out
+#SBATCH --error=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search/output/logs/quasar_hpo_%A_%a.err
 #SBATCH --open-mode=append
 
 set -uo pipefail
@@ -36,8 +37,9 @@ export QUASAR_BATCH_NORMALIZATION="${QUASAR_BATCH_NORMALIZATION:-log1p-minmax}"
 export QUASAR_VALIDATION_FRACTION="${QUASAR_VALIDATION_FRACTION:-0.5}"
 export QUASAR_SEARCH_SEED="${QUASAR_SEARCH_SEED:-123}"
 export QUASAR_SEARCH_CONFIGS="${QUASAR_SEARCH_CONFIGS:-24}"
-export QUASAR_STAGE_STEPS="${QUASAR_STAGE_STEPS:-1200,3000,5000}"
-export QUASAR_STAGE_KEEP="${QUASAR_STAGE_KEEP:-8,3,1}"
+export QUASAR_RUN_VERSION="quasar5000_v1"
+export QUASAR_STAGE_STEPS="5000"
+export QUASAR_STAGE_KEEP="1"
 export QUASAR_FINAL_SEEDS="${QUASAR_FINAL_SEEDS:-123,1123}"
 export QUASAR_BATCH_SIZE="${QUASAR_BATCH_SIZE:-64}"
 export QUASAR_LEARNING_RATE="${QUASAR_LEARNING_RATE:-1e-4}"
@@ -47,6 +49,9 @@ export QUASAR_BASIS_DIM="${QUASAR_BASIS_DIM:-30}"
 export QUASAR_BASIS_ATTENTION_DIM="${QUASAR_BASIS_ATTENTION_DIM:-64}"
 export QUASAR_BALANCE_EVERY="${QUASAR_BALANCE_EVERY:-25}"
 export QUASAR_BALANCE_EMA="${QUASAR_BALANCE_EMA:-0.8}"
+export QUASAR_TORCH_THREADS="${QUASAR_TORCH_THREADS:-4}"
+export QUASAR_TRAIN_VERBOSE="${QUASAR_TRAIN_VERBOSE:-1}"
+export QUASAR_LOG_EVERY="${QUASAR_LOG_EVERY:-250}"
 export QUASAR_BARRIER_MINUTES="${QUASAR_BARRIER_MINUTES:-360}"
 export QUASAR_STALE_MINUTES="${QUASAR_STALE_MINUTES:-240}"
 export QUASAR_COORDINATOR_STALE_MINUTES="${QUASAR_COORDINATOR_STALE_MINUTES:-10}"
@@ -55,6 +60,11 @@ export QUASAR_FORCE="${QUASAR_FORCE:-0}"
 
 mkdir -p "${OUTPUT_DIR}"
 
+JOB_CACHE_DIR="${TMPDIR:-/tmp}/quasar_hpo_${SLURM_ARRAY_JOB_ID:-local}_${SLURM_ARRAY_TASK_ID:-1}"
+mkdir -p "${JOB_CACHE_DIR}/cuda" "${JOB_CACHE_DIR}/torch"
+export CUDA_CACHE_PATH="${JOB_CACHE_DIR}/cuda"
+export TORCH_HOME="${JOB_CACHE_DIR}/torch"
+
 echo "host: $(hostname)"
 echo "job: ${SLURM_ARRAY_JOB_ID:-${SLURM_JOB_ID:-local}} task ${SLURM_ARRAY_TASK_ID:-1}"
 echo "script: ${HPO_DIR}/quasar_hpo.R"
@@ -62,6 +72,8 @@ echo "workflow: ${QUASAR_WORKFLOW_R}"
 echo "method: ${QUASAR_METHOD_FILE}"
 echo "output: ${QUASAR_SEARCH_OUTPUT}"
 echo "started: $(date --iso-8601=seconds)"
+echo "slurm job gpus: ${SLURM_JOB_GPUS:-unset}"
+echo "cuda visible devices: ${CUDA_VISIBLE_DEVICES:-unset}"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null || true
 
 module load ${MODULES}
@@ -96,7 +108,13 @@ APPTAINER_ARGS=(
   --pwd "${HPO_DIR}"
   --env "LD_LIBRARY_PATH=${CONTAINER_LD_LIBRARY_PATH}"
   --env "QUASAR_NVRTC_LIBRARY=${CUDA_MOUNT}/libnvrtc.so.12"
+  --env "CUDA_CACHE_PATH=${CUDA_CACHE_PATH}"
+  --env "TORCH_HOME=${TORCH_HOME}"
 )
+
+if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+  APPTAINER_ARGS+=(--env "CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES}")
+fi
 
 echo "cuda root: ${CUDA_ROOT_DIR}"
 echo "nvrtc: ${NVRTC_LIBRARY}"
@@ -104,7 +122,7 @@ echo "nvrtc: ${NVRTC_LIBRARY}"
 status=0
 apptainer "${APPTAINER_ARGS[@]}" \
   "${CONTAINER}" \
-  Rscript -e 'dyn.load(Sys.getenv("QUASAR_NVRTC_LIBRARY")); suppressPackageStartupMessages(library(torch)); if (!cuda_is_available()) stop("torch reports that CUDA is unavailable"); value <- torch_randn(c(2, 2), device = "cuda")$sum()$item(); cat(sprintf("CUDA preflight passed: %.6f\n", value))' || status=$?
+  Rscript -e 'dyn.load(Sys.getenv("QUASAR_NVRTC_LIBRARY")); suppressPackageStartupMessages(library(torch)); if (!cuda_is_available()) stop("torch reports that CUDA is unavailable"); value <- torch_randn(c(2, 2), device = "cuda")$sum()$item(); cat(sprintf("CUDA preflight passed | devices=%d | current=%d | value=%.6f\n", cuda_device_count(), cuda_current_device(), value))' || status=$?
 
 if [[ "${status}" -eq 0 ]]; then
   apptainer "${APPTAINER_ARGS[@]}" \
