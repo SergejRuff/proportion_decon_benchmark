@@ -69,10 +69,6 @@ HPO$result_file <- file.path(HPO$output_dir,
                              paste0("quasar_hpo_results_", HPO$run_version, ".rds"))
 
 # --------------------------------------------------------------- data prep ---
-HPO$top_perc            <- hpo_num("QUASAR_TOP_PERC", 0.9)
-HPO$top_n               <- hpo_int("QUASAR_TOP_N", 0L)
-HPO$var_cutoff          <- if (nzchar(Sys.getenv("QUASAR_VAR_CUTOFF")))
-                             hpo_num("QUASAR_VAR_CUTOFF", 0) else NULL
 HPO$max_source_samples  <- hpo_int("QUASAR_MAX_SOURCE_SAMPLES", 0L)   # 0 = keep all
 HPO$max_target_samples  <- hpo_int("QUASAR_MAX_TARGET_SAMPLES", 0L)   # 0 = keep all
 HPO$validation_frac     <- hpo_num("QUASAR_VALIDATION_FRACTION", 0.5)
@@ -135,23 +131,11 @@ HPO$parameter_plain <- c(
   warmup_steps = "Warm-up steps", lambda_rec = "lambda_rec"
 )
 
-# --------------------------------------------------------- fixed settings ---
+# ------------------------------------------------------------ run control ---
+# Everything not listed in the search space stays at quasar()'s default.
 HPO$n_steps          <- hpo_int("QUASAR_N_STEPS", 5000L)
-HPO$shuffle_buffer   <- hpo_int("QUASAR_SHUFFLE_BUFFER", 1000L)
-HPO$reg_lambda       <- hpo_num("QUASAR_REG_LAMBDA", 1.5)
-HPO$reg_anneal_frac  <- hpo_num("QUASAR_REG_ANNEAL_FRACTION", 0.125)
-HPO$nll_weight       <- hpo_num("QUASAR_NLL_WEIGHT", 1.0)
-HPO$evidence_shift   <- hpo_num("QUASAR_EVIDENCE_SHIFT", 1.0)
-HPO$predictor_hidden <- hpo_int("QUASAR_PREDICTOR_HIDDEN_DIM", 64L)
-HPO$basis_dim        <- hpo_int("QUASAR_BASIS_DIM", 30L)
-HPO$basis_hidden_dim <- hpo_int("QUASAR_BASIS_HIDDEN_DIM", 64L)
-HPO$basis_ridge      <- hpo_num("QUASAR_BASIS_RIDGE", 1.0)
-HPO$tau_basis        <- hpo_num("QUASAR_TAU_BASIS", 1.0)
-HPO$tau_rank         <- hpo_num("QUASAR_TAU_RANK", 1.0)
-HPO$norm_log_base    <- hpo_chr("QUASAR_NORM_LOG_BASE", "e")
 HPO$torch_threads    <- max(1L, hpo_int("QUASAR_TORCH_THREADS", 4L))
 HPO$train_verbose    <- hpo_chr("QUASAR_TRAIN_VERBOSE", "1") != "0"
-HPO$log_every        <- max(1L, hpo_int("QUASAR_LOG_EVERY", 250L))
 HPO$history_thin     <- max(1L, hpo_int("QUASAR_HISTORY_THIN", 10L))
 
 # --------------------------------------------------------- search control ---
@@ -216,11 +200,30 @@ hpo_load_workflow <- function() {
     if (!file.exists(HPO$method_file)) stop("Method file not found: ", HPO$method_file)
     sys.source(HPO$method_file, envir = globalenv())
   }
-  required <- c("quasar_perform_deconv", "quasar_build_pb", "normalize_bulks", "dtd_run")
+  required <- c("quasar")
   missing <- required[!vapply(required, exists, logical(1), mode = "function")]
   if (length(missing)) stop("Missing required functions: ", paste(missing, collapse = ", "))
+  for (f in c("quasar", "quasar_build_pb", "normalize_bulks", "dtd_run"))
+    if (exists(f, mode = "function"))
+      hpo_log("%s(%s)", f, paste(names(formals(get(f))), collapse = ", "))
   HPO$.workflow_loaded <- TRUE
   invisible(TRUE)
+}
+
+#' Drop named arguments the target function does not accept.
+#' Signatures drift between method versions, so the single call into the
+#' workflow goes through here rather than assuming a fixed one.
+hpo_supported_args <- function(fun, named, what = "function") {
+  formal_names <- names(formals(fun))
+  if ("..." %in% formal_names) return(named)
+  dropped <- setdiff(names(named), formal_names)
+  if (length(dropped))
+    hpo_log("NOTE: %s does not accept %s - dropping", what, paste(dropped, collapse = ", "))
+  named[!names(named) %in% dropped]
+}
+
+hpo_call <- function(fun, positional = list(), named = list(), what = "function") {
+  do.call(fun, c(positional, hpo_supported_args(fun, named, what)))
 }
 
 hpo_save <- function(object, path) {
@@ -356,28 +359,30 @@ hpo_config <- function(config_id) {
   row
 }
 
-hpo_train_args <- function(config) {
+#' The nine searched hyperparameters plus the minimum run control.
+#' Everything else is left at quasar()'s own defaults on purpose: if a
+#' parameter is not being optimised, this script should not have an opinion
+#' about it.
+hpo_quasar_args <- function(config, n_steps = HPO$n_steps, seed = HPO$seed) {
   prep <- HPO$preprocessing[[config$preprocessing]]
   list(
+    # run control
+    n_steps          = as.integer(n_steps),
+    seed_num         = as.integer(seed),
+    verbose          = HPO$train_verbose,
+    n_ensemble       = 1L,
+    uncertainty      = FALSE,
+    retrain_fraction = 0,
+    # searched
     batch_size              = as.integer(config$batch_size),
     lr                      = as.numeric(config$learning_rate),
     warmup_steps            = as.integer(config$warmup_steps),
-    shuffle_buffer          = HPO$shuffle_buffer,
-    predictor_hidden_dim    = HPO$predictor_hidden,
-    basis_dim               = HPO$basis_dim,
-    basis_hidden_dim        = HPO$basis_hidden_dim,
-    basis_ridge             = HPO$basis_ridge,
-    tau_basis               = HPO$tau_basis,
-    tau_rank                = HPO$tau_rank,
     lambda_rec              = as.numeric(config$lambda_rec),
     lambda_basis            = as.numeric(config$lambda_basis),
     lambda_rank             = as.numeric(config$lambda_rank),
-    reg_anneal_fraction     = HPO$reg_anneal_frac,
-    nll_weight              = HPO$nll_weight,
-    evidence_shift          = HPO$evidence_shift,
+    normalization           = prep$matrix_normalization,
     normalization_per_batch = prep$normalization_per_batch,
-    norm_log_base           = HPO$norm_log_base,
-    log_every               = min(HPO$n_steps, HPO$log_every)
+    architectures           = HPO$architectures[config$architecture]
   )
 }
 
@@ -461,15 +466,10 @@ hpo_metrics <- function(prediction, truth, samples = NULL, selection = NULL) {
 # ============================================================================ #
 #  Data preparation                                                            #
 # ============================================================================ #
-hpo_prepared_file <- function(preprocessing) {
-  file.path(HPO$cache_dir,
-            sprintf("prepared_%s_%s.rds", HPO$run_version, preprocessing))
-}
-hpo_prepare_done <- function() {
-  file.exists(HPO$setup_file) &&
-    all(vapply(names(HPO$preprocessing),
-               function(p) file.exists(hpo_prepared_file(p)), logical(1)))
-}
+hpo_prepared_file <- function()
+  file.path(HPO$cache_dir, sprintf("prepared_%s.rds", HPO$run_version))
+hpo_prepare_done <- function()
+  file.exists(HPO$setup_file) && file.exists(hpo_prepared_file())
 
 hpo_read_pseudobulk <- function(path, prefix) {
   if (!file.exists(path)) stop("Pseudobulk file not found: ", path)
@@ -573,43 +573,11 @@ hpo_step_prepare <- function() {
   target_expression <- target_pb$bulk_expression_profiles
   ground_truth      <- target_pb$ground_truth_proportions
 
-  prepared_meta <- list()
-  for (p in names(HPO$preprocessing)) {
-    path <- hpo_prepared_file(p)
-    if (file.exists(path) && !HPO$force) {
-      hpo_log("prepare: %s already cached", p)
-      prepared_meta[[p]] <- readRDS(path)$meta
-      next
-    }
-    spec <- HPO$preprocessing[[p]]
-    hpo_log("prepare: building '%s' (%s + %s)", p,
-            spec$matrix_normalization, spec$normalization_per_batch)
-
-    prep <- quasar_build_pb(target_expression, source_pb, NULL, shared_ct,
-                            HPO$top_n, HPO$top_perc, TRUE)
-    norm_out <- normalize_bulks(prep$pb$bulk_expression_profiles, prep$bulk_e,
-                                HPO$top_n, HPO$top_perc,
-                                spec$matrix_normalization, HPO$var_cutoff)
-    prepared_pb <- prep$pb
-    prepared_pb$bulk_expression_profiles <- norm_out$pseudobulk_norm
-    prepared_target <- norm_out$target_norm
-
-    if (!setequal(rownames(ground_truth), colnames(prepared_target)))
-      stop("Prepared target samples do not match the ground truth")
-
-    meta <- list(preprocessing = p,
-                 matrix_normalization = spec$matrix_normalization,
-                 normalization_per_batch = spec$normalization_per_batch,
-                 n_genes = nrow(prepared_target),
-                 genes = rownames(prepared_target),
-                 n_source = ncol(prepared_pb$bulk_expression_profiles),
-                 n_target = ncol(prepared_target))
-    hpo_save(list(prepared_target = prepared_target,
-                  prepared_pb = prepared_pb, meta = meta), path)
-    prepared_meta[[p]] <- meta
-    hpo_log("prepare: %s -> %d genes", p, meta$n_genes)
-    rm(prep, norm_out, prepared_pb, prepared_target); invisible(gc())
-  }
+  # No feature building here. quasar() does gene filtering and normalisation
+  # itself, and the matrix-level normalisation is a searched hyperparameter, so
+  # the cache holds the aligned inputs exactly as quasar() expects them.
+  hpo_save(list(source_pb = source_pb, target_expression = target_expression),
+           hpo_prepared_file())
 
   ground_truth <- ground_truth[sort(rownames(ground_truth)), , drop = FALSE]
   split <- hpo_make_split(ground_truth, HPO$validation_frac, HPO$seed + 9000L)
@@ -625,11 +593,13 @@ hpo_step_prepare <- function() {
     split = split, celltypes = shared_ct, selection_celltypes = selection_celltypes,
     configurations = hpo_configurations(), search_space = HPO$search_space,
     preprocessing = HPO$preprocessing, architectures = HPO$architectures,
-    prepared_meta = prepared_meta,
+    n_source = ncol(source_pb$bulk_expression_profiles),
+    n_target = ncol(target_expression),
+    n_genes_raw = nrow(target_expression),
     stage_steps = HPO$stage_steps, stage_keep = HPO$stage_keep,
     final_seeds = HPO$final_seeds,
     settings = as.list(HPO)[setdiff(ls(HPO),
-                 c(".configurations", ".workflow_loaded", ".prepared"))]
+                 c(".configurations", ".workflow_loaded", ".prepared", ".setup"))]
   )
   hpo_save(setup, HPO$setup_file)
 
@@ -647,12 +617,11 @@ hpo_step_prepare <- function() {
   hpo_write_csv(data.frame(sample_id = rownames(ground_truth),
                            as.data.frame(ground_truth), check.names = FALSE),
                 "target_ground_truth.csv")
-  hpo_write_csv(do.call(rbind, lapply(prepared_meta, function(m)
-    data.frame(preprocessing = m$preprocessing,
-               matrix_normalization = m$matrix_normalization,
-               normalization_per_batch = m$normalization_per_batch,
-               n_genes = m$n_genes, n_source = m$n_source, n_target = m$n_target))),
-    "prepared_datasets.csv")
+  hpo_write_csv(data.frame(
+    n_source_bulks = ncol(source_pb$bulk_expression_profiles),
+    n_target_bulks = ncol(target_expression),
+    n_genes_before_filtering = nrow(target_expression),
+    n_celltypes = length(shared_ct)), "input_summary.csv")
 
   hpo_log("prepare: finished | %d validation / %d held-out target bulks",
           length(split$validation), length(split$test))
@@ -667,14 +636,13 @@ hpo_setup <- function() {
   HPO$.setup
 }
 
-hpo_prepared <- function(preprocessing) {
-  if (!is.null(HPO$.prepared) && identical(HPO$.prepared$meta$preprocessing, preprocessing))
-    return(HPO$.prepared)
-  HPO$.prepared <- NULL; invisible(gc())
-  path <- hpo_prepared_file(preprocessing)
-  if (!file.exists(path)) stop("Prepared data missing for ", preprocessing)
-  hpo_log("loading prepared data (%s)", preprocessing)
-  HPO$.prepared <- readRDS(path)
+hpo_prepared <- function() {
+  if (is.null(HPO$.prepared)) {
+    path <- hpo_prepared_file()
+    if (!file.exists(path)) stop("Prepared data missing; run the prepare step first")
+    hpo_log("loading prepared inputs")
+    HPO$.prepared <- readRDS(path)
+  }
   HPO$.prepared
 }
 
@@ -700,14 +668,11 @@ hpo_manifest <- function(stage) {
   ids <- hpo_promoted(stage)
   grid <- expand.grid(seed = hpo_stage_seeds(stage), config_id = ids,
                       stringsAsFactors = FALSE)
-  cfg <- hpo_configurations()
   manifest <- data.frame(
     config_id = grid$config_id, seed = as.integer(grid$seed),
     stage = stage, n_steps = as.integer(HPO$stage_steps[[stage]]),
-    preprocessing = cfg$preprocessing[match(grid$config_id, cfg$config_id)],
     stringsAsFactors = FALSE)
-  # group by preprocessing so a worker reloads the big prepared matrices rarely
-  manifest[order(manifest$preprocessing, manifest$config_id, manifest$seed), , drop = FALSE]
+  manifest[order(manifest$config_id, manifest$seed), , drop = FALSE]
 }
 
 hpo_run_key <- function(stage, config_id, seed)
@@ -744,41 +709,42 @@ hpo_fit_job <- function(job) {
   suppressWarnings(try(torch::torch_set_num_threads(HPO$torch_threads), silent = TRUE))
   setup  <- hpo_setup()
   config <- hpo_config(job$config_id)
-  data   <- hpo_prepared(config$preprocessing)
-  train_args <- hpo_train_args(config)
-  arch <- HPO$architectures[config$architecture]
+  data   <- hpo_prepared()
+  quasar_args <- hpo_quasar_args(config, n_steps = job$n_steps, seed = job$seed)
 
   fit_once <- function() {
     started <- Sys.time()
-    fitted <- quasar_perform_deconv(
-      data$prepared_target, data$prepared_pb,
-      n_steps = as.integer(job$n_steps), verbose = HPO$train_verbose,
-      seed = as.integer(job$seed), architectures = arch,
-      n_ensemble = 1L, uncertainty = FALSE, ci = 0.95,
-      retrain_fraction = 0, reg_lambda = HPO$reg_lambda,
-      n_sim = 1000L, train_args = train_args)
+    fitted <- hpo_call(
+      quasar,
+      positional = list(data$target_expression, data$source_pb),
+      named = quasar_args,
+      what = "quasar")
     elapsed <- as.numeric(difftime(Sys.time(), started, units = "secs"))
     prediction <- fitted$cell_proportions
+    if (is.null(prediction)) stop("quasar() returned no cell_proportions")
     histories <- tryCatch({
       h <- fitted$model[[1]]$loss_histories
       idx <- seq(1L, length(h[[1]]), by = HPO$history_thin)
       lapply(h, function(x) as.numeric(x[idx]))
     }, error = function(e) NULL)
+    n_genes <- tryCatch(nrow(fitted$bulks$target_norm), error = function(e) NA_integer_)
     rm(fitted); invisible(gc())
-    list(prediction = prediction, elapsed_seconds = elapsed, histories = histories)
+    list(prediction = prediction, elapsed_seconds = elapsed,
+         histories = histories, n_genes = n_genes)
   }
 
   attempt <- tryCatch({
     fit <- fit_once()
     list(status = "ok", error = NULL, prediction = fit$prediction,
          elapsed_seconds = fit$elapsed_seconds, histories = fit$histories,
+         n_genes = fit$n_genes,
          validation = hpo_evaluate(fit$prediction, setup$split$validation_samples,
                                    setup$ground_truth, setup$selection_celltypes),
          test = hpo_evaluate(fit$prediction, setup$split$test_samples,
                              setup$ground_truth, setup$selection_celltypes))
   }, error = function(e) {
     list(status = "error", error = conditionMessage(e), prediction = NULL,
-         elapsed_seconds = NA_real_, histories = NULL,
+         elapsed_seconds = NA_real_, histories = NULL, n_genes = NA_integer_,
          validation = NULL, test = NULL)
   })
 
@@ -786,8 +752,9 @@ hpo_fit_job <- function(job) {
                    is_baseline = isTRUE(config$is_baseline),
                    stage = as.integer(job$stage), n_steps = as.integer(job$n_steps),
                    seed = as.integer(job$seed), hyperparameters = config,
-                   train_args = train_args, architecture = config$architecture,
-                   hidden_dims = arch[[1]][[1]], worker = HPO$worker_id,
+                   quasar_args = quasar_args, architecture = config$architecture,
+                   hidden_dims = HPO$architectures[[config$architecture]][[1]],
+                   worker = HPO$worker_id,
                    host = Sys.info()[["nodename"]], slurm_job = HPO$job_id,
                    finished_at = Sys.time()), attempt)
   hpo_save(record, hpo_run_file(job$stage, job$config_id, job$seed))
@@ -863,6 +830,7 @@ hpo_run_table <- function(records) {
                        status = r$status,
                        error = if (is.null(r$error)) "" else r$error,
                        elapsed_seconds = if (ok) r$elapsed_seconds else NA_real_,
+                       n_genes = if (is.null(r$n_genes)) NA_integer_ else r$n_genes,
                        stringsAsFactors = FALSE)
     metrics <- as.data.frame(as.list(c(setNames(v, paste0("val_", names(v))),
                                        setNames(t, paste0("test_", names(t))))))
@@ -1311,16 +1279,18 @@ hpo_step_analyze <- function() {
   hpo_write_csv(comparison, "final_comparison.csv")
   hpo_write_csv(cbind(best_config, n_seeds = best_ens$n), "best_hyperparameters.csv")
 
-  best_train_args <- hpo_train_args(best_config)
-  snippet <- file.path(HPO$output_dir, sprintf("best_train_args_%s.R", HPO$run_version))
+  best_quasar_args <- hpo_quasar_args(best_config,
+                                      n_steps = HPO$stage_steps[[final_stage]],
+                                      seed = HPO$seed)
+  snippet <- file.path(HPO$output_dir, sprintf("best_quasar_call_%s.R", HPO$run_version))
   writeLines(c(
     sprintf("# selected configuration: %s (run %s)", best_id, HPO$run_version),
-    sprintf("architectures <- list(%s = list(c(%s), c(%s)))", best_config$architecture,
-            paste(HPO$architectures[[best_config$architecture]][[1]], collapse = ", "),
-            paste(HPO$architectures[[best_config$architecture]][[2]], collapse = ", ")),
-    sprintf("matrix_normalization <- \"%s\"",
-            HPO$preprocessing[[best_config$preprocessing]]$matrix_normalization),
-    paste0("train_args <- ", paste(deparse(best_train_args), collapse = "\n"))), snippet)
+    "# drop-in call reproducing the selected settings",
+    paste0("quasar_args <- ", paste(deparse(best_quasar_args), collapse = "\n")),
+    "",
+    "fit <- do.call(quasar, c(list(bulk_e = <target matrix>,",
+    "                              ref    = <source pseudobulk list>),",
+    "                         quasar_args))"), snippet)
 
   # ======================================================================== #
   #  Figures                                                                 #
@@ -1668,7 +1638,7 @@ hpo_step_analyze <- function() {
       selection_rule = "equal rank weight on lower RMSE and higher Pearson over the validation half of the target bulks",
       transductive_target_features = TRUE, heldout_labels_used_for_selection = FALSE),
     inputs = setup[c("train_bulk_file", "test_bulk_file", "celltypes",
-                     "selection_celltypes", "prepared_meta")],
+                     "selection_celltypes", "n_source", "n_target")],
     settings = setup$settings, split = split, search_space = HPO$search_space,
     configurations = hpo_configurations(), run_table = run_table,
     run_details = records, stage_summaries = stage_summaries,
@@ -1681,7 +1651,7 @@ hpo_step_analyze <- function() {
                     prediction = baseline_ens$prediction,
                     validation = baseline_validation, test = baseline_test),
     best = list(config_id = best_id, hyperparameters = best_config,
-                train_args = best_train_args, seeds = best_ens$seeds,
+                quasar_args = best_quasar_args, seeds = best_ens$seeds,
                 prediction = best_ens$prediction, validation = best_validation,
                 test = best_test),
     comparison = comparison, per_celltype = per_ct,
@@ -1800,6 +1770,29 @@ hpo_status <- function() {
   invisible(TRUE)
 }
 
+hpo_doctor <- function() {
+  hpo_load_workflow()
+  cat("\nWorkflow directory: ", HPO$workflow_dir, "\n", sep = "")
+  for (f in c("quasar", "quasar_build_pb", "normalize_bulks",
+              "dtd_run", "quasar_perform_deconv")) {
+    if (exists(f, mode = "function")) {
+      cat("\n", f, ":\n  ", paste(names(formals(get(f))), collapse = ", "), "\n", sep = "")
+    } else {
+      cat("\n", f, ": NOT FOUND\n", sep = "")
+    }
+  }
+  probe <- hpo_quasar_args(hpo_configurations()[1, ])
+  cat("\nArguments this script would send to quasar():\n  ",
+      paste(names(probe), collapse = ", "), "\n", sep = "")
+  dropped <- setdiff(names(probe), names(formals(quasar)))
+  cat("  unsupported (would be dropped): ",
+      if (length(dropped)) paste(dropped, collapse = ", ") else "none", "\n", sep = "")
+  cat("\nInputs:\n")
+  for (f in c(HPO$train_bulk_file, HPO$test_bulk_file))
+    cat(sprintf("  %-90s %s\n", f, if (file.exists(f)) "found" else "MISSING"))
+  invisible(TRUE)
+}
+
 if (sys.nframe() == 0L) {
   args <- commandArgs(trailingOnly = TRUE)
   command <- if (length(args)) args[[1]] else "pipeline"
@@ -1810,6 +1803,7 @@ if (sys.nframe() == 0L) {
     select   = { hpo_make_dirs(); hpo_step_select(as.integer(args[[2]])) },
     analyze  = { hpo_make_dirs(); hpo_step_analyze() },
     status   = hpo_status(),
+    doctor   = hpo_doctor(),
     configs  = print(hpo_configurations(), row.names = FALSE),
     `reset-locks` = {
       locks <- list.dirs(HPO$lock_dir, recursive = FALSE)
@@ -1817,5 +1811,5 @@ if (sys.nframe() == 0L) {
       cat("removed", length(locks), "lock(s)\n")
     },
     stop("Unknown command: ", command,
-         "\nuse one of: pipeline, prepare, stage <n>, select <n>, analyze, status, configs, reset-locks"))
+         "\nuse one of: pipeline, prepare, stage <n>, select <n>, analyze, status, doctor, configs, reset-locks"))
 }
