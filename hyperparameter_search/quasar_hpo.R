@@ -129,6 +129,8 @@ HPO$barrier_minutes <- hpo_num("QUASAR_BARRIER_MINUTES", 360)
 
 HPO$stale_minutes <- hpo_num("QUASAR_STALE_MINUTES", 240)
 
+HPO$coordinator_stale_minutes <- hpo_num("QUASAR_COORDINATOR_STALE_MINUTES", 10)
+
 HPO$poll_seconds <- hpo_num("QUASAR_POLL_SECONDS", 20)
 
 HPO$force <- hpo_chr("QUASAR_FORCE", "0") != "0"
@@ -215,9 +217,9 @@ hpo_lock_age_minutes <- function(name) {
     as.numeric(difftime(Sys.time(), info$mtime[1], units = "mins"))
 }
 
-hpo_reclaim_if_stale <- function(name) {
+hpo_reclaim_if_stale <- function(name, stale_minutes = HPO$stale_minutes) {
     age <- hpo_lock_age_minutes(name)
-    if (!is.na(age) && age > HPO$stale_minutes) {
+    if (!is.na(age) && age > stale_minutes) {
         hpo_log("reclaiming stale lock %s (%.0f min old)", name, age)
         hpo_unlock(name)
         return(TRUE)
@@ -727,7 +729,10 @@ hpo_step_select <- function(stage) {
     }
     tmp <- sprintf("%s.tmp%d", promoted_file, Sys.getpid())
     writeLines(promoted, tmp)
-    file.rename(tmp, promoted_file)
+    if (!file.rename(tmp, promoted_file)) {
+        unlink(tmp)
+        stop("Could not create promotion marker: ", promoted_file)
+    }
     hpo_log("select %d: promoted %s", stage, paste(promoted, collapse = ", "))
     invisible(promoted)
 }
@@ -971,17 +976,37 @@ hpo_once <- function(name, is_done, run, wait_for_result = TRUE, attempts = 3L) 
             on.exit(hpo_unlock(name), add = FALSE)
             if (!is_done()) 
                 run()
+            if (!is_done()) 
+                stop(name, " finished without producing its completion marker")
             hpo_unlock(name)
             on.exit()
             return(TRUE)
         }
-        hpo_reclaim_if_stale(name)
+        if (hpo_reclaim_if_stale(name, HPO$coordinator_stale_minutes)) 
+            next
         if (!wait_for_result) 
             return(FALSE)
-        if (hpo_wait_until(is_done, sprintf("%s (another worker is running it)", name))) 
-            return(TRUE)
-        hpo_log("%s: lock holder appears dead, retrying (attempt %d/%d)", name, attempt, attempts)
-        hpo_unlock(name)
+        hpo_log("waiting for %s (another worker is running it)", name)
+        deadline <- Sys.time() + HPO$barrier_minutes * 60
+        repeat {
+            Sys.sleep(HPO$poll_seconds)
+            if (is_done()) {
+                hpo_log("done waiting for %s", name)
+                return(TRUE)
+            }
+            if (!dir.exists(hpo_lock_path(name))) {
+                hpo_log("%s: owner exited without output, retrying (attempt %d/%d)", name, attempt, attempts)
+                break
+            }
+            if (hpo_reclaim_if_stale(name, HPO$coordinator_stale_minutes)) {
+                hpo_log("%s: reclaimed dead owner, retrying (attempt %d/%d)", name, attempt, attempts)
+                break
+            }
+            if (Sys.time() > deadline) {
+                hpo_log("TIMEOUT after %.0f min waiting for %s", HPO$barrier_minutes, name)
+                return(FALSE)
+            }
+        }
     }
     is_done()
 }
