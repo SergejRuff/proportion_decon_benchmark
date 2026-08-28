@@ -15,7 +15,7 @@ set -uo pipefail
 HPO_DIR="/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search"
 OUTPUT_DIR="${HPO_DIR}/output"
 PROJECT_DIR="${QUASAR_PROJECT_DIR:-/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution}"
-CONTAINER="${HPO_CONTAINER:-${HPO_DIR}/r-torch.sif}"
+CONTAINER="${HPO_CONTAINER:-${PROJECT_DIR}/code/container/r-torch.sif}"
 BIND_ROOT="${HPO_BIND:-/mnt/ceph-hdd/cold/nhr_ni_starter_26854}"
 MODULES="${HPO_MODULES:-cuda apptainer}"
 
