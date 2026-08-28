@@ -363,6 +363,13 @@ hpo_run_file <- function(stage, config_id, seed) {
     file.path(HPO$run_dir, paste0(hpo_run_key(stage, config_id, seed), ".rds"))
 }
 
+hpo_run_success <- function(path) {
+    if (!file.exists(path)) 
+        return(FALSE)
+    record <- tryCatch(readRDS(path), error = function(e) NULL)
+    !is.null(record) && identical(record$status, "ok")
+}
+
 hpo_read_runs <- function(stage = NULL) {
     pattern <- if (is.null(stage)) 
         "^stage[0-9]+_.*[.]rds$"
@@ -641,7 +648,7 @@ hpo_claim_next <- function(manifest) {
     for (i in seq_len(nrow(manifest))) {
         job <- manifest[i, ]
         run_file <- hpo_run_file(job$stage, job$config_id, job$seed)
-        if (file.exists(run_file)) 
+        if (hpo_run_success(run_file)) 
             next
         lock <- hpo_run_key(job$stage, job$config_id, job$seed)
         if (!hpo_try_lock(lock)) {
@@ -650,7 +657,7 @@ hpo_claim_next <- function(manifest) {
             if (!hpo_try_lock(lock)) 
                 next
         }
-        if (file.exists(run_file)) {
+        if (hpo_run_success(run_file)) {
             hpo_unlock(lock)
             next
         }
@@ -661,13 +668,13 @@ hpo_claim_next <- function(manifest) {
 
 hpo_stage_complete <- function(manifest) {
     all(vapply(seq_len(nrow(manifest)), function(i) {
-        file.exists(hpo_run_file(manifest$stage[i], manifest$config_id[i], manifest$seed[i]))
+        hpo_run_success(hpo_run_file(manifest$stage[i], manifest$config_id[i], manifest$seed[i]))
     }, logical(1)))
 }
 
 hpo_stage_progress <- function(manifest) {
     sum(vapply(seq_len(nrow(manifest)), function(i) {
-        file.exists(hpo_run_file(manifest$stage[i], manifest$config_id[i], manifest$seed[i]))
+        hpo_run_success(hpo_run_file(manifest$stage[i], manifest$config_id[i], manifest$seed[i]))
     }, logical(1)))
 }
 
