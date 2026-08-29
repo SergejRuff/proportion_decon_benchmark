@@ -37,15 +37,15 @@ N_PSEUDO        <- 3L     # bootstrap cells used to fill each short reference gr
 # ---- memory helpers ---------------------------------------------------------
 # VmHWM is the kernel's peak resident set size: the honest number for
 # "RAM used", including allocations R's gc does not account for.
-read_status_gb <- function(field) {
+read_status_mb <- function(field) {
   status <- tryCatch(readLines("/proc/self/status", warn = FALSE),
                      error = function(e) character())
   line <- grep(paste0("^", field, ":"), status, value = TRUE)
   if (!length(line)) return(NA_real_)
-  as.numeric(sub("[^0-9]*([0-9]+).*", "\\1", line[1])) / 1024^2   # kB -> GB
+  as.numeric(sub("[^0-9]*([0-9]+).*", "\\1", line[1])) / 1024   # kB -> MiB
 }
-peak_rss_gb    <- function() read_status_gb("VmHWM")
-current_rss_gb <- function() read_status_gb("VmRSS")
+peak_rss_mb    <- function() read_status_mb("VmHWM")
+current_rss_mb <- function() read_status_mb("VmRSS")
 
 reset_peak_rss <- function() {
   tryCatch({
@@ -54,7 +54,8 @@ reset_peak_rss <- function() {
   }, error = function(e) FALSE)
 }
 
-gc_peak_gb <- function() sum(gc(full = TRUE)[, 6]) / 1024
+# gc() column 6 is already MiB
+gc_peak_mb <- function() sum(gc(full = TRUE)[, 6])
 
 # ---- helpers carried over from the reference implementation -----------------
 # collapse make.unique'd duplicate gene symbols (A1CF, A1CF.1, ...) into one row
@@ -166,8 +167,8 @@ n_individuals  <- length(unique(colData(sce)$individual))
 cat(sprintf("bulk: %d genes x %d samples | ref: %d cells, %d cell types, %d individuals\n",
             n_genes, n_bulk_samples, n_cells, n_celltypes, n_individuals))
 
-rss_after_load  <- current_rss_gb()
-peak_after_load <- peak_rss_gb()
+rss_after_load  <- current_rss_mb()
+peak_after_load <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 invisible(gc(reset = TRUE, full = TRUE))
 
@@ -206,9 +207,9 @@ user_seconds    <- unname((cpu_after - cpu_before)[["user.self"]])
 system_seconds  <- unname((cpu_after - cpu_before)[["sys.self"]])
 wall_cpu        <- unname((cpu_after - cpu_before)[["elapsed"]])
 
-peak_mead  <- peak_rss_gb()
+peak_mead  <- peak_rss_mb()
 peak_total <- suppressWarnings(max(c(peak_after_load, peak_mead), na.rm = TRUE))
-gc_peak    <- gc_peak_gb()
+gc_peak    <- gc_peak_mb()
 
 cat("status:", status, "\n")
 
@@ -216,6 +217,7 @@ cat("status:", status, "\n")
 lines <- c(
   "method: MEAD",
   paste0("status: ", status),
+  "units: time in milliseconds, memory in MiB (1 MiB = 1024 KiB, as sacct reports)",
   paste0("bulk_file: ", basename(bulk_file)),
   paste0("sc_file: ", basename(SC_FILE)),
   sprintf("ci_level: %.2f", CI_LEVEL),
@@ -226,23 +228,23 @@ lines <- c(
   sprintf("n_individuals: %d", n_individuals),
   sprintf("n_pseudo_cells_added: %s", n_pseudo_added),
   "",
-  sprintf("load_seconds: %.3f", load_seconds),
-  sprintf("design_completion_seconds: %.3f", design_seconds),
-  sprintf("get_R01_seconds: %.3f", r01_seconds),
-  sprintf("mead_seconds: %.3f", mead_seconds),
-  sprintf("get_ci_seconds: %.3f", ci_seconds),
+  sprintf("load_ms: %.3f", (load_seconds) * 1000),
+  sprintf("design_completion_ms: %.3f", (design_seconds) * 1000),
+  sprintf("get_R01_ms: %.3f", (r01_seconds) * 1000),
+  sprintf("mead_ms: %.3f", (mead_seconds) * 1000),
+  sprintf("get_ci_ms: %.3f", (ci_seconds) * 1000),
+  sprintf("elapsed_ms: %.3f", elapsed_seconds * 1000),
   sprintf("elapsed_seconds: %.3f", elapsed_seconds),
   sprintf("elapsed_minutes: %.3f", elapsed_seconds / 60),
-  sprintf("elapsed_hours: %.4f", elapsed_seconds / 3600),
-  sprintf("user_cpu_seconds: %.3f", user_seconds),
-  sprintf("system_cpu_seconds: %.3f", system_seconds),
-  sprintf("wall_cpu_seconds: %.3f", wall_cpu),
+  sprintf("user_cpu_ms: %.3f", (user_seconds) * 1000),
+  sprintf("system_cpu_ms: %.3f", (system_seconds) * 1000),
+  sprintf("wall_cpu_ms: %.3f", (wall_cpu) * 1000),
   "",
-  sprintf("rss_after_load_gb: %.3f", rss_after_load),
-  sprintf("peak_rss_after_load_gb: %.3f", peak_after_load),
-  sprintf("peak_rss_mead_gb: %.3f", peak_mead),
-  sprintf("peak_rss_total_gb: %.3f", peak_total),
-  sprintf("gc_peak_gb: %.3f", gc_peak),
+  sprintf("rss_after_load_mb: %.1f", rss_after_load),
+  sprintf("peak_rss_after_load_mb: %.1f", peak_after_load),
+  sprintf("peak_rss_mead_mb: %.1f", peak_mead),
+  sprintf("peak_rss_total_mb: %.1f", peak_total),
+  sprintf("gc_peak_mb: %.1f", gc_peak),
   paste0("peak_reset_supported: ", reset_ok),
   "",
   paste0("host: ", Sys.info()[["nodename"]]),

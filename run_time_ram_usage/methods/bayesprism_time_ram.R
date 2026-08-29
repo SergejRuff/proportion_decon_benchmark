@@ -37,15 +37,15 @@ if (is.na(N_CORES) || N_CORES < 1L) N_CORES <- 20L
 # ---- memory helpers ---------------------------------------------------------
 # VmHWM is the kernel's peak resident set size: the honest number for
 # "RAM used", including allocations R's gc does not account for.
-read_status_gb <- function(field) {
+read_status_mb <- function(field) {
   status <- tryCatch(readLines("/proc/self/status", warn = FALSE),
                      error = function(e) character())
   line <- grep(paste0("^", field, ":"), status, value = TRUE)
   if (!length(line)) return(NA_real_)
-  as.numeric(sub("[^0-9]*([0-9]+).*", "\\1", line[1])) / 1024^2   # kB -> GB
+  as.numeric(sub("[^0-9]*([0-9]+).*", "\\1", line[1])) / 1024   # kB -> MiB
 }
-peak_rss_gb    <- function() read_status_gb("VmHWM")
-current_rss_gb <- function() read_status_gb("VmRSS")
+peak_rss_mb    <- function() read_status_mb("VmHWM")
+current_rss_mb <- function() read_status_mb("VmRSS")
 
 reset_peak_rss <- function() {
   tryCatch({
@@ -54,7 +54,8 @@ reset_peak_rss <- function() {
   }, error = function(e) FALSE)
 }
 
-gc_peak_gb <- function() sum(gc(full = TRUE)[, 6]) / 1024
+# gc() column 6 is already MiB
+gc_peak_mb <- function() sum(gc(full = TRUE)[, 6])
 
 # ---- reference extraction ---------------------------------------------------
 validate_and_extract_sc_data <- function(sc_object) {
@@ -124,8 +125,8 @@ load_seconds <- as.numeric(difftime(Sys.time(), load_start, units = "secs"))
 cat(sprintf("mixture: %d samples x %d genes | reference: %d cells x %d genes, %d cell types\n",
             n_bulk_samples, n_genes, n_cells, ncol(sc_exprs), n_celltypes))
 
-rss_after_load  <- current_rss_gb()
-peak_after_load <- peak_rss_gb()
+rss_after_load  <- current_rss_mb()
+peak_after_load <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 invisible(gc(reset = TRUE, full = TRUE))
 
@@ -165,9 +166,9 @@ system_seconds  <- unname((cpu_after - cpu_before)[["sys.self"]])
 child_user      <- unname((cpu_after - cpu_before)[["user.child"]])
 child_system    <- unname((cpu_after - cpu_before)[["sys.child"]])
 
-peak_bp    <- peak_rss_gb()
+peak_bp    <- peak_rss_mb()
 peak_total <- suppressWarnings(max(c(peak_after_load, peak_bp), na.rm = TRUE))
-gc_peak    <- gc_peak_gb()
+gc_peak    <- gc_peak_mb()
 
 cat("status:", status, "\n")
 
@@ -175,6 +176,7 @@ cat("status:", status, "\n")
 lines <- c(
   "method: BayesPrism",
   paste0("status: ", status),
+  "units: time in milliseconds, memory in MiB (1 MiB = 1024 KiB, as sacct reports)",
   paste0("bulk_file: ", basename(bulk_file)),
   paste0("sc_file: ", basename(SC_FILE)),
   sprintf("n_cores: %d", N_CORES),
@@ -185,22 +187,22 @@ lines <- c(
   sprintf("n_cells: %d", n_cells),
   sprintf("n_celltypes: %d", n_celltypes),
   "",
-  sprintf("load_seconds: %.3f", load_seconds),
-  sprintf("new_prism_seconds: %.3f", prism_seconds),
-  sprintf("run_prism_seconds: %.3f", run_seconds),
+  sprintf("load_ms: %.3f", (load_seconds) * 1000),
+  sprintf("new_prism_ms: %.3f", (prism_seconds) * 1000),
+  sprintf("run_prism_ms: %.3f", (run_seconds) * 1000),
+  sprintf("elapsed_ms: %.3f", elapsed_seconds * 1000),
   sprintf("elapsed_seconds: %.3f", elapsed_seconds),
   sprintf("elapsed_minutes: %.3f", elapsed_seconds / 60),
-  sprintf("elapsed_hours: %.4f", elapsed_seconds / 3600),
-  sprintf("user_cpu_seconds: %.3f", user_seconds),
-  sprintf("system_cpu_seconds: %.3f", system_seconds),
-  sprintf("child_user_cpu_seconds: %.3f", child_user),
-  sprintf("child_system_cpu_seconds: %.3f", child_system),
+  sprintf("user_cpu_ms: %.3f", (user_seconds) * 1000),
+  sprintf("system_cpu_ms: %.3f", (system_seconds) * 1000),
+  sprintf("child_user_cpu_ms: %.3f", (child_user) * 1000),
+  sprintf("child_system_cpu_ms: %.3f", (child_system) * 1000),
   "",
-  sprintf("rss_after_load_gb: %.3f", rss_after_load),
-  sprintf("peak_rss_after_load_gb: %.3f", peak_after_load),
-  sprintf("peak_rss_bayesprism_gb: %.3f", peak_bp),
-  sprintf("peak_rss_total_gb: %.3f", peak_total),
-  sprintf("gc_peak_gb: %.3f", gc_peak),
+  sprintf("rss_after_load_mb: %.1f", rss_after_load),
+  sprintf("peak_rss_after_load_mb: %.1f", peak_after_load),
+  sprintf("peak_rss_bayesprism_mb: %.1f", peak_bp),
+  sprintf("peak_rss_total_mb: %.1f", peak_total),
+  sprintf("gc_peak_mb: %.1f", gc_peak),
   paste0("peak_reset_supported: ", reset_ok),
   "note: peak_rss covers this process only; run.prism forks workers whose",
   "      resident memory is not included in VmHWM",
