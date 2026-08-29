@@ -1,0 +1,88 @@
+#!/bin/bash
+#SBATCH --job-name=tape_highres_time_ram
+#SBATCH --partition=grete:shared
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=16
+#SBATCH --gpus=A100:1
+#SBATCH --time=48:00:00
+#SBATCH --array=0-20%4
+#SBATCH --output=/dev/null
+#SBATCH --error=/dev/null
+
+# TAPE (Python), adaptive mode = "high-resolution"
+#
+# tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
+# tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
+# task  20     REFERENCE     : 10,000 train / 1,000 test
+
+set -uo pipefail
+
+PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
+CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
+TAPE=${PROJ}/bulk_deconvolution/TAPE
+SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
+
+OUTPUT_ROOT=${CODE}/output/tape_highres
+LOG_DIR=${OUTPUT_ROOT}/slurm_logs
+
+mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
+
+LOG_BASE=${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
+exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
+    2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
+
+echo "Array job:  ${SLURM_ARRAY_JOB_ID}"
+echo "Task ID:    ${SLURM_ARRAY_TASK_ID}"
+echo "Adaptive:   high-resolution"
+echo "Node:       $(hostname)"
+echo "Started:    $(date)"
+echo "Code:       ${CODE}"
+echo "Container:  ${SIF}"
+echo "Output:     ${OUTPUT_ROOT}"
+echo "CUDA:       ${CUDA_VISIBLE_DEVICES:-not set}"
+
+module load cuda/12.6.2 apptainer
+
+apptainer exec --nv \
+  --bind "${PROJ}:${PROJ}" \
+  --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
+  --env PYTHONPATH="${TAPE}" \
+  --env MPLBACKEND=Agg \
+  --env TAPE_EPOCHS="${TAPE_EPOCHS:-128}" \
+  --env TAPE_BATCH_SIZE="${TAPE_BATCH_SIZE:-128}" \
+  --env TAPE_SCALER="${TAPE_SCALER:-mms}" \
+  --env OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" \
+  --env MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" \
+  --pwd "${CODE}" \
+  "${SIF}" \
+  bash -lc '
+        set -uo pipefail
+
+        echo "Inside container"
+        echo "Python: $(which python)"
+        python --version
+
+        python - <<PY_CHECK
+import torch
+print("PyTorch:", torch.__version__)
+print("CUDA available:", torch.cuda.is_available())
+if torch.cuda.is_available():
+    print("CUDA device:", torch.cuda.get_device_name(0))
+try:
+    from TAPE.train import train_model, predict
+    print("TAPE: import ok")
+except Exception as e:
+    print("TAPE: IMPORT FAILED", repr(e))
+PY_CHECK
+
+        python -u methods/tape_highres_time_ram.py "${SLURM_ARRAY_TASK_ID}"
+    '
+
+exit_code=$?
+
+echo "Finished: $(date) | exit ${exit_code}"
+echo
+echo "Measurements written:"
+ls -la "${OUTPUT_ROOT}"/*.txt 2>/dev/null || true
+
+exit "${exit_code}"
