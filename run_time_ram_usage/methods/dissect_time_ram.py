@@ -1,0 +1,394 @@
+#!/usr/bin/env python
+"""
+dissect_time_ram.py
+
+Runtime / memory benchmark for DISSECT, using the .h5ad files written by
+convert_time_ram_to_h5ad.R. Predictions are written by DISSECT itself into a
+scratch experiment folder and discarded; only timings and memory are kept.
+
+Training and inference are timed apart by calling dissect_train() and
+dissect_predict() directly.
+
+  --phase both     train, then predict, and record all three times (default)
+  --phase train    train and export the ensemble, record T_train
+  --phase predict  load the exported ensemble and score, record T_inference
+
+Two scaling experiments (task -> condition):
+  tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
+  tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
+  task  20     REFERENCE     : 10,000 train / 1,000 test
+
+Building the datasets folder that DISSECT expects is run but never counted
+towards any reported time.
+
+Units: time in milliseconds, memory in MiB.
+"""
+
+import argparse
+import copy
+import os
+import shutil
+import sys
+import time
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import scipy.sparse as sp
+import scanpy as sc
+
+warnings.filterwarnings("ignore")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+
+import tensorflow as tf
+
+from run_dissect_frac import dissect_train, dissect_predict, load_datasets
+
+PROJ = Path("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
+H5AD = PROJ / "data/data_derived/dengue/time_ram/h5ad"
+TRAIN_DIR = H5AD / "train_time_ram"
+TEST_DIR = H5AD / "test_time_ram"
+STD_TRAIN = H5AD / "standard" / "train_bulk_n10000_trainstandard.h5ad"
+STD_TEST = H5AD / "standard" / "test_bulk_n1000_teststandard.h5ad"
+
+BASE = PROJ / "proportion_decon_benchmark/run_time_ram_usage"
+OUT_DIR = BASE / "output/dissect"
+EXPERIMENT_ROOT = BASE / "experiments/dissect"
+
+OUT_DIR.mkdir(parents=True, exist_ok=True)
+EXPERIMENT_ROOT.mkdir(parents=True, exist_ok=True)
+
+TRAIN_SIZES = [1000, 1668, 2783, 4642, 7743, 12915, 21544, 35938, 59948, 100000]
+TEST_SIZES = [100, 278, 774, 2154, 5995, 16681, 46416, 129155, 359381, 1000000]
+STD_TRAIN_N = 10000
+STD_TEST_N = 1000
+
+CELLTYPE_UNS_KEY = "cell_types"
+N_STEPS = int(os.environ.get("DISSECT_N_STEPS", 0))          # 0 = keep config
+N_MODELS = int(os.environ.get("DISSECT_N_MODELS", 0))        # 0 = keep config
+KEEP_EXPERIMENT = os.environ.get("DISSECT_KEEP_EXPERIMENT", "0") != "0"
+
+
+# ---------------------------------------------------------------- memory ----
+
+def _status_mb(field):
+    try:
+        with open("/proc/self/status") as fh:
+            for line in fh:
+                if line.startswith(field + ":"):
+                    return int(line.split()[1]) / 1024          # kB -> MiB
+    except OSError:
+        pass
+    return float("nan")
+
+
+def peak_rss_mb():
+    return _status_mb("VmHWM")
+
+
+def current_rss_mb():
+    return _status_mb("VmRSS")
+
+
+def reset_peak_rss():
+    try:
+        with open("/proc/self/clear_refs", "w") as fh:
+            fh.write("5")
+        return True
+    except OSError:
+        return False
+
+
+def gpu_peak_mb():
+    try:
+        if not tf.config.list_physical_devices("GPU"):
+            return float("nan")
+        return tf.config.experimental.get_memory_info("GPU:0")["peak"] / 1024 ** 2
+    except Exception:
+        return float("nan")
+
+
+def gpu_reset():
+    try:
+        if tf.config.list_physical_devices("GPU"):
+            tf.config.experimental.reset_memory_stats("GPU:0")
+    except Exception:
+        pass
+
+
+# ----------------------------------------------------------- preparation ----
+
+def densify(x):
+    return x.toarray() if sp.issparse(x) else np.asarray(x)
+
+
+def get_celltypes(adata):
+    uns_ct = adata.uns.get(CELLTYPE_UNS_KEY, None)
+    if uns_ct is not None and len(list(uns_ct)) > 0:
+        return list(uns_ct)
+    numeric = adata.obs.select_dtypes(include=[np.number])
+    if numeric.shape[1] == 0:
+        raise SystemExit(
+            "\nThe training .h5ad has no cell-type proportion columns in .obs "
+            "and no uns['cell_types'].\nDISSECT trains its regression head "
+            "supervised and cannot run without ground-truth fractions."
+        )
+    return list(numeric.columns)
+
+
+def build_datasets(train_path, test_path, experiment_folder):
+    """
+    Write the datasets folder prepare_data.py would normally produce.
+
+    X_sim / y_sim come from the training pseudobulk and its proportions.
+    X_real_train and X_real_test are both the target bulk: DISSECT consumes
+    the target during training for its consistency term and again at
+    prediction time.
+    """
+    dataset_path = os.path.join(experiment_folder, "datasets")
+    os.makedirs(dataset_path, exist_ok=True)
+
+    train_adata = sc.read_h5ad(train_path)
+    train_adata.var_names_make_unique()
+    test_adata = sc.read_h5ad(test_path)
+    test_adata.var_names_make_unique()
+
+    test_genes = set(map(str, test_adata.var_names))
+    common = [g for g in map(str, train_adata.var_names) if g in test_genes]
+    if not common:
+        raise SystemExit("No intersecting genes between train and test.")
+    train_sub = train_adata[:, common].copy()
+    test_sub = test_adata[:, common].copy()
+    print("Intersected gene number:", len(common), flush=True)
+
+    celltypes = get_celltypes(train_sub)
+
+    X_sim = densify(train_sub.X).astype(np.float32)
+    y_sim = train_sub.obs.loc[:, celltypes].apply(pd.to_numeric) \
+        .to_numpy(dtype=np.float32)
+    X_real = densify(test_sub.X).astype(np.float32)
+
+    np.save(os.path.join(dataset_path, "X_sim.npy"), X_sim)
+    np.save(os.path.join(dataset_path, "y_sim.npy"), y_sim)
+    np.save(os.path.join(dataset_path, "X_real_train.npy"), X_real)
+    np.save(os.path.join(dataset_path, "X_real_test.npy"), X_real)
+
+    pd.DataFrame(index=[str(s) for s in test_sub.obs_names]) \
+        .to_csv(os.path.join(dataset_path, "sample_names.txt"), sep="\t")
+    pd.DataFrame(index=[str(c) for c in celltypes]) \
+        .to_csv(os.path.join(dataset_path, "celltypes.txt"), sep="\t")
+
+    print(f"X_sim {X_sim.shape} | y_sim {y_sim.shape} | X_real {X_real.shape}",
+          flush=True)
+
+    return {
+        "n_train_samples": int(X_sim.shape[0]),
+        "n_test_samples": int(X_real.shape[0]),
+        "n_genes": int(X_sim.shape[1]),
+        "n_celltypes": len(celltypes),
+    }
+
+
+def make_config(experiment_folder):
+    """Take the project's config and point it at this run's scratch folder."""
+    from configs.main_config import config as base_config
+
+    config = copy.deepcopy(base_config)
+    config["experiment_folder"] = str(experiment_folder)
+
+    if N_STEPS > 0:
+        config["deconv_params"]["network_params"]["n_steps"] = N_STEPS
+    if N_MODELS > 0:
+        config["deconv_params"]["models"] = \
+            list(config["deconv_params"]["models"])[:N_MODELS]
+
+    return config
+
+
+# ------------------------------------------------------------------ jobs ----
+
+def build_jobs():
+    jobs = [("training_size", n, STD_TEST_N) for n in TRAIN_SIZES]
+    jobs += [("test_size", STD_TRAIN_N, n) for n in TEST_SIZES]
+    jobs.append(("reference", STD_TRAIN_N, STD_TEST_N))
+    return jobs
+
+
+def train_file_for(series, n):
+    return TRAIN_DIR / f"train_bulk_n{n}.h5ad" if series == "training_size" else STD_TRAIN
+
+
+def test_file_for(series, n):
+    return TEST_DIR / f"test_bulk_n{n}.h5ad" if series == "test_size" else STD_TEST
+
+
+# ------------------------------------------------------------------ main ----
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("task", nargs="?", type=int, default=None)
+    ap.add_argument("--phase", choices=["train", "predict", "both"], default="both")
+    ap.add_argument("--list", action="store_true")
+    opts = ap.parse_args()
+
+    jobs = build_jobs()
+
+    if opts.list:
+        for i, (series, tr, te) in enumerate(jobs):
+            print(f"  task {i:2d}  {series:14s} train={tr:>7}  test={te:>7}")
+        return
+
+    task = opts.task
+    if task is None:
+        task = int(os.environ.get("SLURM_ARRAY_TASK_ID", -1))
+    if not 0 <= task < len(jobs):
+        raise SystemExit(f"task id {task} out of range (0-{len(jobs) - 1})")
+
+    series, train_n, test_n = jobs[task]
+    train_path = train_file_for(series, train_n)
+    test_path = test_file_for(series, test_n)
+
+    condition = f"{series}_train{train_n:09d}_test{test_n:09d}"
+    experiment_folder = EXPERIMENT_ROOT / condition
+    out_file = OUT_DIR / f"dissect_{opts.phase}_{condition}.txt"
+
+    print(f"phase:      {opts.phase}\nseries:     {series}\n"
+          f"train:      {train_path}\ntest:       {test_path}\n"
+          f"experiment: {experiment_folder}\nout:        {out_file}", flush=True)
+
+    # ---- preparation (never timed) -----------------------------------------
+    prep_start = time.perf_counter()
+
+    datasets_dir = experiment_folder / "datasets"
+    if opts.phase == "predict" and datasets_dir.exists():
+        experiment_folder.mkdir(parents=True, exist_ok=True)
+        config = make_config(experiment_folder)
+        data = load_datasets(config)
+        shapes = {
+            "n_train_samples": int(data["X_sim_np"].shape[0]),
+            "n_test_samples": int(data["X_real_test"].shape[0]),
+            "n_genes": int(data["n_features"]),
+            "n_celltypes": int(data["n_celltypes"]),
+        }
+        print("reused the datasets folder from the train phase", flush=True)
+    else:
+        for p in (train_path, test_path):
+            if not p.exists():
+                raise SystemExit(
+                    f"{p} not found - run convert_time_ram_to_h5ad.R first"
+                )
+        experiment_folder.mkdir(parents=True, exist_ok=True)
+        shapes = build_datasets(train_path, test_path, experiment_folder)
+        config = make_config(experiment_folder)
+        data = load_datasets(config)
+
+    n_models = len(config["deconv_params"]["models"])
+    n_steps = config["deconv_params"]["network_params"]["n_steps"]
+    use_consistency = config["deconv_params"]["network_params"].get(
+        "use_consistency", True
+    )
+
+    prep_seconds = time.perf_counter() - prep_start
+
+    rss_after_prep = current_rss_mb()
+    peak_after_prep = peak_rss_mb()
+    reset_ok = reset_peak_rss()
+    gpu_reset()
+
+    status = "ok"
+    t_train = float("nan")
+    t_inference = float("nan")
+    peak_train = float("nan")
+    gpu_train = float("nan")
+
+    # ---- T_train ------------------------------------------------------------
+    if opts.phase in ("train", "both"):
+        print("\n=== training ===", flush=True)
+        t0 = time.perf_counter()
+        try:
+            dissect_train(config, data=data)
+            t_train = time.perf_counter() - t0
+        except Exception as exc:
+            t_train = time.perf_counter() - t0
+            status = f"train error: {exc!r}"
+        peak_train = peak_rss_mb()
+        gpu_train = gpu_peak_mb()
+
+    # ---- T_inference --------------------------------------------------------
+    if opts.phase in ("predict", "both") and not status.startswith("train error"):
+        print("\n=== inference ===", flush=True)
+        gpu_reset()
+        t1 = time.perf_counter()
+        try:
+            dissect_predict(config, data=data)
+            t_inference = time.perf_counter() - t1
+            status = f"ok ({shapes['n_test_samples']} samples predicted)"
+        except Exception as exc:
+            t_inference = time.perf_counter() - t1
+            status = f"predict error: {exc!r}"
+
+    t_total = np.nansum([t_train, t_inference])
+
+    peak_total = np.nanmax([peak_after_prep, peak_rss_mb()])
+    gpu_total = gpu_peak_mb()
+
+    print("\nstatus:", status, flush=True)
+
+    # ---- write measurements -------------------------------------------------
+    lines = [
+        "method: DISSECT",
+        f"status: {status}",
+        f"phase: {opts.phase}",
+        "units: time in milliseconds, memory in MiB (1 MiB = 1024 KiB, as sacct reports)",
+        "note: building the datasets folder is excluded from all reported times",
+        "note: DISSECT consumes the target during training for its consistency",
+        "      term, so t_train varies with test size as well as train size",
+        f"series: {series}",
+        f"train_file: {train_path.name}",
+        f"test_file: {test_path.name}",
+        f"experiment_folder: {experiment_folder}",
+        f"n_train_samples: {shapes['n_train_samples']}",
+        f"n_test_samples: {shapes['n_test_samples']}",
+        f"n_genes: {shapes['n_genes']}",
+        f"n_celltypes: {shapes['n_celltypes']}",
+        f"n_models: {n_models}",
+        f"n_steps: {n_steps}",
+        f"use_consistency: {use_consistency}",
+        "",
+        f"t_train_ms: {t_train * 1000:.3f}",
+        f"t_inference_ms: {t_inference * 1000:.3f}",
+        f"t_total_ms: {t_total * 1000:.3f}",
+        f"t_train_seconds: {t_train:.3f}",
+        f"t_inference_seconds: {t_inference:.3f}",
+        f"t_total_seconds: {t_total:.3f}",
+        f"preprocessing_seconds_not_counted: {prep_seconds:.3f}",
+        "",
+        f"rss_after_preprocessing_mb: {rss_after_prep:.1f}",
+        f"peak_rss_after_preprocessing_mb: {peak_after_prep:.1f}",
+        f"peak_rss_train_mb: {peak_train:.1f}",
+        f"peak_rss_total_mb: {peak_total:.1f}",
+        f"gpu_peak_train_mb: {gpu_train:.1f}",
+        f"gpu_peak_total_mb: {gpu_total:.1f}",
+        f"peak_reset_supported: {reset_ok}",
+        "",
+        f"host: {os.uname().nodename}",
+        f"slurm_job: {os.environ.get('SLURM_ARRAY_JOB_ID', 'local')}",
+        f"slurm_task: {os.environ.get('SLURM_ARRAY_TASK_ID', 'NA')}",
+        f"cpus: {os.environ.get('SLURM_CPUS_PER_TASK', 'NA')}",
+        f"python_version: {sys.version.split()[0]}",
+        f"tensorflow_version: {tf.__version__}",
+        f"finished_at: {time.strftime('%Y-%m-%d %H:%M:%S')}",
+    ]
+
+    out_file.write_text("\n".join(lines) + "\n")
+    print("\n" + "\n".join(lines), flush=True)
+    print(f"\nwrote {out_file}", flush=True)
+
+    if not KEEP_EXPERIMENT and opts.phase in ("predict", "both"):
+        shutil.rmtree(experiment_folder, ignore_errors=True)
+        print(f"removed scratch {experiment_folder}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
