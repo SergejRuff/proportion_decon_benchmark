@@ -1,129 +1,165 @@
 #!/usr/bin/env Rscript
-
-# Run MuSiC on one pseudobulk matrix.
-# The estimated proportions are deliberately not written to disk.
+# =============================================================================
+# music_time_ram.R
+#
+# Runs MuSiC on one test pseudobulk file using train_dengue.RDS as the
+# single-cell reference, and writes ONLY the runtime and memory measurements.
+# The estimated proportions are deliberately discarded.
+#
+#   Rscript music_time_ram.R <n_bulk_samples>
+#     e.g. Rscript music_time_ram.R 46416
+# =============================================================================
 
 rm(list = ls())
 
 suppressPackageStartupMessages({
   library(Seurat)
   library(SingleCellExperiment)
-  library(MuSiC)
   library(Matrix)
+  library(MuSiC)
 })
 
-# ---- fixed paths ------------------------------------------------------------
-TRAIN_FILE <- paste0(
-  "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/",
-  "data/data_derived/dengue/time_ram/train_dengue.RDS"
-)
+# ---- settings ---------------------------------------------------------------
+PROJ     <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
+BULK_DIR <- file.path(PROJ, "data/data_derived/dengue/time_ram/test_time_ram")
+SC_FILE  <- file.path(PROJ, "data/data_derived/dengue/time_ram/train_dengue.RDS")
+OUT_DIR  <- file.path(PROJ, "proportion_decon_benchmark/run_time_ram_usage/output/music")
+
+CELLTYPE_COLUMN <- "cell_type"
+PATIENT_COLUMN  <- "sample_id"
+
+# ---- memory helpers ---------------------------------------------------------
+# VmHWM is the kernel's peak resident set size for this process: the honest
+# number for "RAM used", including allocations R's gc does not account for.
+read_status_gb <- function(field) {
+  status <- tryCatch(readLines("/proc/self/status", warn = FALSE),
+                     error = function(e) character())
+  line <- grep(paste0("^", field, ":"), status, value = TRUE)
+  if (!length(line)) return(NA_real_)
+  as.numeric(sub("[^0-9]*([0-9]+).*", "\\1", line[1])) / 1024^2   # kB -> GB
+}
+peak_rss_gb    <- function() read_status_gb("VmHWM")
+current_rss_gb <- function() read_status_gb("VmRSS")
+
+# Resetting the high-water mark isolates the peak of the MuSiC call from the
+# peak of loading the inputs. Silently ignored where the kernel disallows it.
+reset_peak_rss <- function() {
+  tryCatch({
+    con <- file("/proc/self/clear_refs", "w")
+    writeLines("5", con); close(con); TRUE
+  }, error = function(e) FALSE)
+}
+
+gc_peak_gb <- function() sum(gc(full = TRUE)[, 6]) / 1024
 
 # ---- arguments --------------------------------------------------------------
 args <- commandArgs(trailingOnly = TRUE)
+if (!length(args)) stop("usage: Rscript music_time_ram.R <n_bulk_samples>")
+n_bulks <- as.integer(args[[1]])
 
-if (length(args) < 1L || length(args) > 3L) {
-  stop(
-    paste(
-      "usage: Rscript music_time_ram.R <bulk_file>",
-      "[celltype_column] [patient_column]"
-    ),
-    call. = FALSE
-  )
-}
+bulk_file <- file.path(BULK_DIR, sprintf("test_bulk_n%d.rds", n_bulks))
+dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
+out_file <- file.path(OUT_DIR, sprintf("music_test_n%09d.txt", n_bulks))
 
-bulk_file       <- normalizePath(args[[1]], mustWork = TRUE)
-celltype_column <- if (length(args) >= 2L) args[[2]] else "cell_type"
-patient_column  <- if (length(args) >= 3L) args[[3]] else "patient"
+cat(sprintf("bulk: %s\nsc:   %s\nout:  %s\n", bulk_file, SC_FILE, out_file))
+if (!file.exists(bulk_file)) stop("Bulk file not found: ", bulk_file)
+if (!file.exists(SC_FILE))   stop("Reference not found: ", SC_FILE)
 
-cat("bulk file:      ", bulk_file, "\n", sep = "")
-cat("single-cell ref:", TRAIN_FILE, "\n")
-cat("cell-type field:", celltype_column, "\n")
-cat("patient field:  ", patient_column, "\n", sep = "")
+# ---- load -------------------------------------------------------------------
+load_start <- Sys.time()
 
-# ---- import -----------------------------------------------------------------
-bulk_matrix <- readRDS(bulk_file)
-single_cell <- readRDS(TRAIN_FILE)
+bulk_matrix <- as.matrix(readRDS(bulk_file))
 
-if (is.data.frame(bulk_matrix)) {
-  bulk_matrix <- as.matrix(bulk_matrix)
-}
-if (!is.matrix(bulk_matrix) && !inherits(bulk_matrix, "Matrix")) {
-  stop("bulk_file must contain a genes x samples matrix", call. = FALSE)
-}
-if (is.null(rownames(bulk_matrix))) {
-  stop("bulk matrix has no gene names", call. = FALSE)
-}
-if (is.null(colnames(bulk_matrix))) {
-  colnames(bulk_matrix) <- sprintf("bulk_%d", seq_len(ncol(bulk_matrix)))
-}
-if (anyDuplicated(rownames(bulk_matrix))) {
-  stop("bulk matrix contains duplicated gene names", call. = FALSE)
-}
-if (!inherits(single_cell, "Seurat")) {
-  stop("TRAIN_FILE does not contain a Seurat object", call. = FALSE)
-}
-if (!"RNA" %in% Assays(single_cell)) {
-  stop("single-cell reference has no RNA assay", call. = FALSE)
-}
+single_cell <- readRDS(SC_FILE)
+sce <- as.SingleCellExperiment(single_cell)
+rm(single_cell); invisible(gc())
 
-missing_metadata <- setdiff(
-  c(celltype_column, patient_column),
-  colnames(single_cell[[]])
+load_seconds <- as.numeric(difftime(Sys.time(), load_start, units = "secs"))
+
+n_bulk_samples <- ncol(bulk_matrix)
+n_genes_bulk   <- nrow(bulk_matrix)
+n_cells        <- ncol(sce)
+n_genes_sc     <- nrow(sce)
+n_shared       <- length(intersect(rownames(bulk_matrix), rownames(sce)))
+n_celltypes    <- length(unique(as.character(SummarizedExperiment::colData(sce)[[CELLTYPE_COLUMN]])))
+n_patients     <- length(unique(as.character(SummarizedExperiment::colData(sce)[[PATIENT_COLUMN]])))
+
+cat(sprintf("bulk: %d genes x %d samples | sc: %d genes x %d cells | shared: %d\n",
+            n_genes_bulk, n_bulk_samples, n_genes_sc, n_cells, n_shared))
+
+rss_after_load  <- current_rss_gb()
+peak_after_load <- peak_rss_gb()
+reset_ok <- reset_peak_rss()
+invisible(gc(reset = TRUE, full = TRUE))
+
+# ---- run MuSiC --------------------------------------------------------------
+cat("running MuSiC\n"); flush(stdout())
+
+started    <- Sys.time()
+cpu_before <- proc.time()
+
+status <- tryCatch({
+  proportions <- MuSiC::music_prop(
+    bulk.mtx = bulk_matrix,
+    sc.sce   = sce,
+    clusters = CELLTYPE_COLUMN,
+    samples  = PATIENT_COLUMN
+  )$Est.prop.weighted
+  n_out <- if (is.null(dim(proportions))) NA_integer_ else nrow(proportions)
+  rm(proportions)          # results are not exported
+  sprintf("ok (%s rows estimated)", n_out)
+}, error = function(e) paste0("error: ", conditionMessage(e)))
+
+cpu_after       <- proc.time()
+elapsed_seconds <- as.numeric(difftime(Sys.time(), started, units = "secs"))
+user_seconds    <- unname((cpu_after - cpu_before)[["user.self"]])
+system_seconds  <- unname((cpu_after - cpu_before)[["sys.self"]])
+wall_cpu        <- unname((cpu_after - cpu_before)[["elapsed"]])
+
+peak_music <- peak_rss_gb()
+peak_total <- suppressWarnings(max(c(peak_after_load, peak_music), na.rm = TRUE))
+gc_peak    <- gc_peak_gb()
+
+cat("status:", status, "\n")
+
+# ---- write measurements -----------------------------------------------------
+lines <- c(
+  "method: MuSiC",
+  paste0("status: ", status),
+  paste0("bulk_file: ", basename(bulk_file)),
+  paste0("sc_file: ", basename(SC_FILE)),
+  sprintf("n_bulk_samples: %d", n_bulk_samples),
+  sprintf("n_genes_bulk: %d", n_genes_bulk),
+  sprintf("n_genes_sc: %d", n_genes_sc),
+  sprintf("n_genes_shared: %d", n_shared),
+  sprintf("n_cells: %d", n_cells),
+  sprintf("n_celltypes: %d", n_celltypes),
+  sprintf("n_patients: %d", n_patients),
+  "",
+  sprintf("load_seconds: %.3f", load_seconds),
+  sprintf("elapsed_seconds: %.3f", elapsed_seconds),
+  sprintf("elapsed_minutes: %.3f", elapsed_seconds / 60),
+  sprintf("elapsed_hours: %.4f", elapsed_seconds / 3600),
+  sprintf("user_cpu_seconds: %.3f", user_seconds),
+  sprintf("system_cpu_seconds: %.3f", system_seconds),
+  sprintf("wall_cpu_seconds: %.3f", wall_cpu),
+  "",
+  sprintf("rss_after_load_gb: %.3f", rss_after_load),
+  sprintf("peak_rss_after_load_gb: %.3f", peak_after_load),
+  sprintf("peak_rss_music_gb: %.3f", peak_music),
+  sprintf("peak_rss_total_gb: %.3f", peak_total),
+  sprintf("gc_peak_gb: %.3f", gc_peak),
+  paste0("peak_reset_supported: ", reset_ok),
+  "",
+  paste0("host: ", Sys.info()[["nodename"]]),
+  paste0("slurm_job: ", Sys.getenv("SLURM_ARRAY_JOB_ID", "local")),
+  paste0("slurm_task: ", Sys.getenv("SLURM_ARRAY_TASK_ID", "NA")),
+  paste0("cpus: ", Sys.getenv("SLURM_CPUS_PER_TASK", "NA")),
+  paste0("r_version: ", R.version.string),
+  paste0("music_version: ", as.character(packageVersion("MuSiC"))),
+  paste0("finished_at: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
 )
-if (length(missing_metadata) > 0L) {
-  stop(
-    sprintf(
-      "missing single-cell metadata column(s): %s; available columns: %s",
-      paste(missing_metadata, collapse = ", "),
-      paste(colnames(single_cell[[]]), collapse = ", ")
-    ),
-    call. = FALSE
-  )
-}
 
-# Keep only shared genes. This also reduces conversion time and RAM usage.
-common_genes <- rownames(bulk_matrix)[
-  rownames(bulk_matrix) %in% rownames(single_cell[["RNA"]])
-]
-if (length(common_genes) == 0L) {
-  stop("bulk matrix and single-cell reference share no genes", call. = FALSE)
-}
-
-bulk_matrix <- bulk_matrix[common_genes, , drop = FALSE]
-DefaultAssay(single_cell) <- "RNA"
-single_cell <- subset(single_cell, features = common_genes)
-
-# MuSiC uses these two metadata fields as categorical labels.
-single_cell[[celltype_column]] <- factor(
-  single_cell[[celltype_column]][, 1]
-)
-single_cell[[patient_column]] <- factor(
-  single_cell[[patient_column]][, 1]
-)
-
-cat(sprintf(
-  "running MuSiC on %d genes x %d pseudobulk samples\n",
-  nrow(bulk_matrix), ncol(bulk_matrix)
-))
-
-# ---- deconvolution ----------------------------------------------------------
-single_cell_sce <- as.SingleCellExperiment(single_cell, assay = "RNA")
-rm(single_cell)
-invisible(gc())
-
-estimated_proportions <- MuSiC::music_prop(
-  bulk.mtx = bulk_matrix,
-  sc.sce = single_cell_sce,
-  clusters = celltype_column,
-  samples = patient_column,
-  verbose = FALSE
-)$Est.prop.weighted
-
-if (nrow(estimated_proportions) != ncol(bulk_matrix)) {
-  stop("MuSiC returned an unexpected number of samples", call. = FALSE)
-}
-
-cat(sprintf(
-  "completed: %d samples x %d estimated cell types (not exported)\n",
-  nrow(estimated_proportions), ncol(estimated_proportions)
-))
+writeLines(lines, out_file)
+cat("\n"); cat(lines, sep = "\n"); cat("\n")
+cat("wrote ", out_file, "\n", sep = "")
