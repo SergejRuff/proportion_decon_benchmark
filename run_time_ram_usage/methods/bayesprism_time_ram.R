@@ -1,0 +1,219 @@
+#!/usr/bin/env Rscript
+# =============================================================================
+# bayesprism_time_ram.R
+#
+# Runs BayesPrism on one test pseudobulk file using train_dengue.RDS as the
+# single-cell reference, and writes ONLY the runtime and memory measurements.
+# The posterior estimates are deliberately discarded.
+#
+#   Rscript bayesprism_time_ram.R <n_bulk_samples>
+#     e.g. Rscript bayesprism_time_ram.R 46416
+# =============================================================================
+
+rm(list = ls())
+
+suppressPackageStartupMessages({
+  library(BayesPrism)
+  library(SingleCellExperiment)
+  library(Seurat)
+  library(Matrix)
+})
+
+set.seed(0)
+
+# ---- settings ---------------------------------------------------------------
+PROJ     <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
+BULK_DIR <- file.path(PROJ, "data/data_derived/dengue/time_ram/test_time_ram")
+SC_FILE  <- file.path(PROJ, "data/data_derived/dengue/time_ram/train_dengue.RDS")
+OUT_DIR  <- file.path(PROJ, "proportion_decon_benchmark/run_time_ram_usage/output/bayesprism")
+
+CELLTYPE_COLUMN  <- "cell_type"
+OUTLIER_CUT      <- 0.01
+OUTLIER_FRACTION <- 0.1
+
+N_CORES <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", unset = "20"))
+if (is.na(N_CORES) || N_CORES < 1L) N_CORES <- 20L
+
+# ---- memory helpers ---------------------------------------------------------
+# VmHWM is the kernel's peak resident set size: the honest number for
+# "RAM used", including allocations R's gc does not account for.
+read_status_gb <- function(field) {
+  status <- tryCatch(readLines("/proc/self/status", warn = FALSE),
+                     error = function(e) character())
+  line <- grep(paste0("^", field, ":"), status, value = TRUE)
+  if (!length(line)) return(NA_real_)
+  as.numeric(sub("[^0-9]*([0-9]+).*", "\\1", line[1])) / 1024^2   # kB -> GB
+}
+peak_rss_gb    <- function() read_status_gb("VmHWM")
+current_rss_gb <- function() read_status_gb("VmRSS")
+
+reset_peak_rss <- function() {
+  tryCatch({
+    con <- file("/proc/self/clear_refs", "w")
+    writeLines("5", con); close(con); TRUE
+  }, error = function(e) FALSE)
+}
+
+gc_peak_gb <- function() sum(gc(full = TRUE)[, 6]) / 1024
+
+# ---- reference extraction ---------------------------------------------------
+validate_and_extract_sc_data <- function(sc_object) {
+  if (!inherits(sc_object, "SingleCellExperiment") && !inherits(sc_object, "Seurat"))
+    stop("Single-cell reference must be SingleCellExperiment or Seurat object")
+  if (inherits(sc_object, "SingleCellExperiment")) {
+    list(expression = SingleCellExperiment::counts(sc_object),
+         metadata   = as.data.frame(SummarizedExperiment::colData(sc_object)))
+  } else {
+    # input.type below is "count.matrix", so counts are used rather than the
+    # normalised data layer.
+    list(expression = sc_object[["RNA"]]$counts,
+         metadata   = sc_object@meta.data)
+  }
+}
+
+# ---- arguments --------------------------------------------------------------
+args <- commandArgs(trailingOnly = TRUE)
+if (!length(args)) stop("usage: Rscript bayesprism_time_ram.R <n_bulk_samples>")
+n_bulks <- as.integer(args[[1]])
+
+bulk_file <- file.path(BULK_DIR, sprintf("test_bulk_n%d.rds", n_bulks))
+dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
+out_file <- file.path(OUT_DIR, sprintf("bayesprism_test_n%09d.txt", n_bulks))
+
+cat(sprintf("bulk:  %s\nsc:    %s\nout:   %s\ncores: %d\n",
+            bulk_file, SC_FILE, out_file, N_CORES))
+if (!file.exists(bulk_file)) stop("Bulk file not found: ", bulk_file)
+if (!file.exists(SC_FILE))   stop("Reference not found: ", SC_FILE)
+
+# ---- load + prepare (not part of the measured method time) ------------------
+load_start <- Sys.time()
+
+bulks <- as.matrix(readRDS(bulk_file))          # genes x samples
+
+single_cell <- readRDS(SC_FILE)
+extract_sc  <- validate_and_extract_sc_data(single_cell)
+sc_exprs    <- extract_sc$expression            # genes x cells
+meta        <- extract_sc$metadata
+rm(single_cell); invisible(gc())
+
+if (!CELLTYPE_COLUMN %in% colnames(meta))
+  stop("metadata has no column '", CELLTYPE_COLUMN, "'")
+
+common_genes <- intersect(rownames(bulks), rownames(sc_exprs))
+if (length(common_genes) < 50)
+  stop("only ", length(common_genes), " shared genes -- aborting")
+bulks    <- bulks[common_genes, , drop = FALSE]
+sc_exprs <- sc_exprs[common_genes, , drop = FALSE]
+
+ct_col <- as.character(meta[[CELLTYPE_COLUMN]])
+names(ct_col) <- colnames(sc_exprs)
+
+# BayesPrism wants cells as rows and genes as columns
+sc_exprs <- t(as.matrix(sc_exprs))
+mixture  <- t(bulks)
+
+n_bulk_samples <- nrow(mixture)
+n_genes        <- ncol(mixture)
+n_cells        <- nrow(sc_exprs)
+n_celltypes    <- length(unique(ct_col))
+
+rm(bulks, meta, extract_sc); invisible(gc())
+
+load_seconds <- as.numeric(difftime(Sys.time(), load_start, units = "secs"))
+
+cat(sprintf("mixture: %d samples x %d genes | reference: %d cells x %d genes, %d cell types\n",
+            n_bulk_samples, n_genes, n_cells, ncol(sc_exprs), n_celltypes))
+
+rss_after_load  <- current_rss_gb()
+peak_after_load <- peak_rss_gb()
+reset_ok <- reset_peak_rss()
+invisible(gc(reset = TRUE, full = TRUE))
+
+# ---- run BayesPrism ---------------------------------------------------------
+cat("running BayesPrism\n"); flush(stdout())
+
+started    <- Sys.time()
+cpu_before <- proc.time()
+prism_seconds <- run_seconds <- NA_real_
+
+status <- tryCatch({
+  t0 <- Sys.time()
+  myPrism <- new.prism(
+    reference        = sc_exprs,
+    mixture          = mixture,
+    input.type       = "count.matrix",
+    cell.type.labels = ct_col,
+    cell.state.labels = ct_col,
+    key              = NULL,
+    outlier.cut      = OUTLIER_CUT,
+    outlier.fraction = OUTLIER_FRACTION
+  )
+  prism_seconds <<- as.numeric(difftime(Sys.time(), t0, units = "secs"))
+
+  t1 <- Sys.time()
+  bp_res <- run.prism(prism = myPrism, n.cores = N_CORES)
+  run_seconds <<- as.numeric(difftime(Sys.time(), t1, units = "secs"))
+
+  rm(bp_res, myPrism)          # results are not exported
+  "ok"
+}, error = function(e) paste0("error: ", conditionMessage(e)))
+
+cpu_after       <- proc.time()
+elapsed_seconds <- as.numeric(difftime(Sys.time(), started, units = "secs"))
+user_seconds    <- unname((cpu_after - cpu_before)[["user.self"]])
+system_seconds  <- unname((cpu_after - cpu_before)[["sys.self"]])
+child_user      <- unname((cpu_after - cpu_before)[["user.child"]])
+child_system    <- unname((cpu_after - cpu_before)[["sys.child"]])
+
+peak_bp    <- peak_rss_gb()
+peak_total <- suppressWarnings(max(c(peak_after_load, peak_bp), na.rm = TRUE))
+gc_peak    <- gc_peak_gb()
+
+cat("status:", status, "\n")
+
+# ---- write measurements -----------------------------------------------------
+lines <- c(
+  "method: BayesPrism",
+  paste0("status: ", status),
+  paste0("bulk_file: ", basename(bulk_file)),
+  paste0("sc_file: ", basename(SC_FILE)),
+  sprintf("n_cores: %d", N_CORES),
+  sprintf("outlier_cut: %s", OUTLIER_CUT),
+  sprintf("outlier_fraction: %s", OUTLIER_FRACTION),
+  sprintf("n_bulk_samples: %d", n_bulk_samples),
+  sprintf("n_genes_shared: %d", n_genes),
+  sprintf("n_cells: %d", n_cells),
+  sprintf("n_celltypes: %d", n_celltypes),
+  "",
+  sprintf("load_seconds: %.3f", load_seconds),
+  sprintf("new_prism_seconds: %.3f", prism_seconds),
+  sprintf("run_prism_seconds: %.3f", run_seconds),
+  sprintf("elapsed_seconds: %.3f", elapsed_seconds),
+  sprintf("elapsed_minutes: %.3f", elapsed_seconds / 60),
+  sprintf("elapsed_hours: %.4f", elapsed_seconds / 3600),
+  sprintf("user_cpu_seconds: %.3f", user_seconds),
+  sprintf("system_cpu_seconds: %.3f", system_seconds),
+  sprintf("child_user_cpu_seconds: %.3f", child_user),
+  sprintf("child_system_cpu_seconds: %.3f", child_system),
+  "",
+  sprintf("rss_after_load_gb: %.3f", rss_after_load),
+  sprintf("peak_rss_after_load_gb: %.3f", peak_after_load),
+  sprintf("peak_rss_bayesprism_gb: %.3f", peak_bp),
+  sprintf("peak_rss_total_gb: %.3f", peak_total),
+  sprintf("gc_peak_gb: %.3f", gc_peak),
+  paste0("peak_reset_supported: ", reset_ok),
+  "note: peak_rss covers this process only; run.prism forks workers whose",
+  "      resident memory is not included in VmHWM",
+  "",
+  paste0("host: ", Sys.info()[["nodename"]]),
+  paste0("slurm_job: ", Sys.getenv("SLURM_ARRAY_JOB_ID", "local")),
+  paste0("slurm_task: ", Sys.getenv("SLURM_ARRAY_TASK_ID", "NA")),
+  paste0("cpus: ", Sys.getenv("SLURM_CPUS_PER_TASK", "NA")),
+  paste0("r_version: ", R.version.string),
+  paste0("bayesprism_version: ", as.character(packageVersion("BayesPrism"))),
+  paste0("finished_at: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
+)
+
+writeLines(lines, out_file)
+cat("\n"); cat(lines, sep = "\n"); cat("\n")
+cat("wrote ", out_file, "\n", sep = "")
