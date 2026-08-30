@@ -43,7 +43,7 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
 import tensorflow as tf
 
-from run_dissect_frac import dissect_train, dissect_predict, load_datasets
+from dissect.dissect_frac import dissect_train, dissect_predict, load_datasets
 
 PROJ = Path("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 H5AD = PROJ / "data/data_derived/dengue/time_ram/h5ad"
