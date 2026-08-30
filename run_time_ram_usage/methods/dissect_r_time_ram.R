@@ -503,12 +503,21 @@ jobs <- rbind(
 )
 jobs$task_id <- seq_len(nrow(jobs)) - 1L
 
-train_file_for <- function(series, n)
-  if (series == "training_size") file.path(TRAIN_DIR, sprintf("train_bulk_n%d.rds", n))
-  else STD_TRAIN
-test_file_for <- function(series, n)
-  if (series == "test_size") file.path(TEST_DIR, sprintf("test_bulk_n%d.rds", n))
-  else STD_TEST
+train_file_for <- function(series, n) {
+  if (series == "training_size") {
+    file.path(TRAIN_DIR, sprintf("train_bulk_n%d.rds", n))
+  } else {
+    STD_TRAIN
+  }
+}
+
+test_file_for <- function(series, n) {
+  if (series == "test_size") {
+    file.path(TEST_DIR, sprintf("test_bulk_n%d.rds", n))
+  } else {
+    STD_TEST
+  }
+}
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) && identical(tolower(args[[1]]), "list")) {
