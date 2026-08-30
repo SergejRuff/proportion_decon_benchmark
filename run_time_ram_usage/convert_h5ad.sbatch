@@ -61,7 +61,7 @@ Rscript -e 'cat("R version:", R.version.string, "\n");
               cat(p, ":", as.character(tryCatch(packageVersion(p),
                   error = function(e) "MISSING")), "\n")'
 
-Rscript methods/convert_time_ram_to_h5ad.R "${TASK_ID}"
+Rscript convert_time_ram_to_h5ad.R "${TASK_ID}"
 CONTAINER_SCRIPT
 
 status=$?
