@@ -10,7 +10,7 @@
 #SBATCH --error=/dev/null
 set -euo pipefail
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
-CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/run_meth_realbulk
+CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/run_meth_realbulk/dissect_tape_baseline
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 OUTPUT_ROOT=${PROJ}/bulk_deconvolution/output/tape_realdata_results
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
