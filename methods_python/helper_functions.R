@@ -109,52 +109,158 @@ validate_and_extract_sc_data <- function(sc_object) {
   }
 }
 
-fit_bulks_bayesPrism <- function(bulks, sccounts, celltype = NULL) {
+prepare_bayesprism_reference <- function(sccounts,
+                                         celltype   = NULL,
+                                         gene.group = c("Rb", "Mrp", "MALAT1",
+                                                        "other_Rb", "chrM",
+                                                        "chrX", "chrY"),
+                                         exp.cells  = 5,
+                                         verbose    = TRUE) {
+ 
   # Validate and extract single-cell reference
   extract_sc <- validate_and_extract_sc_data(sccounts)
   sc_exprs <- extract_sc$expression
-  meta <- extract_sc$metadata
-
-  sc_exprs <- as.matrix(sc_exprs)
-  bulks    <- as.matrix(bulks)
-
+  meta     <- extract_sc$metadata
+ 
+  sc_exprs <- as.matrix(sc_exprs)          # genes x cells
+ 
   # Cell type mapping
   ct_col <- meta[[celltype]]
+  if (is.null(ct_col)) {
+    stop("Cell type column not found in metadata: ", celltype)
+  }
+  ct_col <- as.character(ct_col)
   names(ct_col) <- colnames(sc_exprs)
-
+ 
   # BayesPrism: cells as rows, genes as columns
-  sc_exprs <- t(sc_exprs)
-
+  sc_exprs <- t(sc_exprs)                  # cells x genes
+ 
+  if (verbose) {
+    message("[BayesPrism] Reference before cleanup: ",
+            nrow(sc_exprs), " cells x ", ncol(sc_exprs), " genes")
+  }
+ 
+  # ---- cleanup.genes -------------------------------------------------------
+  # Removes ribosomal, mitochondrial, MALAT1 and sex-chromosome transcripts,
+  # and genes expressed in fewer than `exp.cells` cells.
+  # select.gene.type() is deliberately omitted here: the reference has already
+  # been restricted to protein-coding genes.
+  sc_exprs <- cleanup.genes(input      = sc_exprs,
+                            input.type = "count.matrix",
+                            species    = "hs",
+                            gene.group = gene.group,
+                            exp.cells  = exp.cells)
+ 
+  if (verbose) {
+    message("[BayesPrism] Reference after cleanup.genes(exp.cells = ",
+            exp.cells, "): ", nrow(sc_exprs), " cells x ", ncol(sc_exprs), " genes")
+    chk <- colnames(sc_exprs)
+    message("[BayesPrism]   remaining MT-: ",        sum(grepl("^MT-|^mt-", chk)),
+            " | RPL/RPS: ",                          sum(grepl("^RPL[0-9]|^RPS[0-9]", chk)),
+            " | MRPL/MRPS: ",                        sum(grepl("^MRPL[0-9]|^MRPS[0-9]", chk)),
+            " | MALAT1: ",                           "MALAT1" %in% chk)
+  }
+ 
+  if (ncol(sc_exprs) == 0) {
+    stop("cleanup.genes() removed all genes from the reference.")
+  }
+ 
+  # cleanup.genes only drops columns, so the cell order is unchanged
+  stopifnot(identical(rownames(sc_exprs), names(ct_col)))
+ 
+  invisible(gc())
+ 
+  list(reference = sc_exprs, labels = ct_col)
+}
+ 
+# ============================================================================ #
+# Fit one bulk matrix                                                          #
+# ============================================================================ #
+fit_bulks_bayesPrism <- function(bulks,
+                                 sccounts   = NULL,
+                                 celltype   = NULL,
+                                 prepared   = NULL,
+                                 n.cores    = 20,
+                                 gene.group = c("Rb", "Mrp", "MALAT1",
+                                                "other_Rb", "chrM",
+                                                "chrX", "chrY"),
+                                 exp.cells  = 5,
+                                 verbose    = TRUE) {
+ 
+  # Reuse a prepared reference if given, otherwise build it from sccounts
+  if (is.null(prepared)) {
+    if (is.null(sccounts)) {
+      stop("Either `sccounts` or `prepared` must be supplied.")
+    }
+    prepared <- prepare_bayesprism_reference(sccounts   = sccounts,
+                                             celltype   = celltype,
+                                             gene.group = gene.group,
+                                             exp.cells  = exp.cells,
+                                             verbose    = verbose)
+  }
+ 
+  sc_exprs <- prepared$reference          # cells x genes
+  ct_col   <- prepared$labels
+ 
+  bulks <- as.matrix(bulks)               # genes x samples
+  mixture <- t(bulks)                     # samples x genes
+ 
+  # ---- align reference and mixture on shared genes -------------------------
+  shared_genes <- intersect(colnames(sc_exprs), colnames(mixture))
+ 
+  if (verbose) {
+    message("[BayesPrism] Shared genes reference/mixture: ", length(shared_genes),
+            " (reference ", ncol(sc_exprs), ", mixture ", ncol(mixture), ")")
+  }
+ 
+  if (length(shared_genes) == 0) {
+    stop("No shared genes between the cleaned reference and the mixture. ",
+         "Check that both use the same gene identifiers.")
+  }
+ 
+  sc_ref  <- sc_exprs[, shared_genes, drop = FALSE]
+  mixture <- mixture[, shared_genes, drop = FALSE]
+ 
   myPrism <- new.prism(
-    reference = sc_exprs,
-    mixture = t(bulks),
-    input.type = "count.matrix",
+    reference        = sc_ref,
+    mixture          = mixture,
+    input.type       = "count.matrix",
     cell.type.labels = ct_col,
     cell.state.labels = ct_col,
-    key = NULL,
-    outlier.cut = 0.01,
+    key              = NULL,
+    outlier.cut      = 0.01,
     outlier.fraction = 0.1
   )
-
-  bp.res <- run.prism(prism = myPrism, n.cores = 20)
+ 
+  bp.res <- run.prism(prism = myPrism, n.cores = n.cores)
+ 
   return(bp.res)
 }
-
-
+ 
+# ============================================================================ #
+# Loop over bulk files                                                         #
+# ============================================================================ #
 run_bayesprism_bulk <- function(single_cell_path,
                                 bulk_dir,
                                 output_dir,
-                                base_name = "bulk_result",
-                                celltype = NULL,
-                                select_gene_file = NULL) {
+                                base_name        = "bulk_result",
+                                celltype         = NULL,
+                                select_gene_file = NULL,
+                                n.cores          = 20,
+                                gene.group       = c("Rb", "Mrp", "MALAT1",
+                                                     "other_Rb", "chrM",
+                                                     "chrX", "chrY"),
+                                exp.cells        = 5,
+                                save_fractions   = TRUE) {
+ 
   if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
-
+ 
   log_file  <- file.path(output_dir, "bayesprism_results_log.txt")
   log_lines <- character()
-
+ 
   # Load reference like in Quasar
   ref <- readRDS(single_cell_path)
-
+ 
   if (!is.null(select_gene_file)) {
     message("[INFO] Loading selected genes from: ", select_gene_file)
     select_genes <- readRDS(select_gene_file)
@@ -162,33 +268,57 @@ run_bayesprism_bulk <- function(single_cell_path,
     message("[INFO] Using ", length(genes_vec), " selected genes for BayesPrism run.")
     ref <- ref[genes_vec, ]
   }
-
+ 
   if ("Seurat" %in% class(ref)) {
-    if (!is.matrix(ref@assays$RNA@counts)) {
-      message("[INFO] Converting ref@assays$RNA@counts to matrix...")
-      ref@assays$RNA@counts <- as.matrix(ref@assays$RNA@counts)
-    }
+    # Seurat v4 objects only: v5 assays have no @counts slot, so this is a no-op there
+    try({
+      if (inherits(ref@assays$RNA, "Assay") && !is.matrix(ref@assays$RNA@counts)) {
+        message("[INFO] Converting ref@assays$RNA@counts to matrix...")
+        ref@assays$RNA@counts <- as.matrix(ref@assays$RNA@counts)
+      }
+    }, silent = TRUE)
   }
-
+ 
+  # ---- clean the reference ONCE, not per bulk file -------------------------
+  message("[INFO] Preparing BayesPrism reference (cleanup.genes, exp.cells = ",
+          exp.cells, ") ...")
+  prepared <- prepare_bayesprism_reference(sccounts   = ref,
+                                           celltype   = celltype,
+                                           gene.group = gene.group,
+                                           exp.cells  = exp.cells,
+                                           verbose    = TRUE)
+ 
+  log_lines <- c(log_lines,
+                 paste0("Reference after cleanup.genes(exp.cells=", exp.cells, "): ",
+                        nrow(prepared$reference), " cells x ",
+                        ncol(prepared$reference), " genes"))
+ 
+  write.csv(data.frame(gene = colnames(prepared$reference)),
+            file = file.path(output_dir, "bayesprism_reference_genes_used.csv"),
+            row.names = FALSE)
+ 
+  rm(ref); invisible(gc())
+ 
   # Get bulk files
   bulk_files   <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE)
   bulk_numbers <- as.numeric(gsub("\\D", "", basename(bulk_files)))
   bulk_files   <- bulk_files[order(bulk_numbers)]
   bulk_numbers <- bulk_numbers[order(bulk_numbers)]
-
+ 
   for (i in seq_along(bulk_files)) {
     bulk_file <- bulk_files[i]
     run_num   <- bulk_numbers[i]
     message("[BayesPrism] Processing: ", bulk_file)
-
+ 
     test_mat <- readRDS(bulk_file)
-
+ 
     if (!is.null(select_gene_file)) {
       bulk_e <- test_mat$bulk_expression_profiles[genes_vec, , drop = FALSE]
-
+ 
       # Guard against zero matches
       if (nrow(bulk_e) == 0) {
-        warn_msg <- paste0("[WARN] No matching genes found in bulk file ", basename(bulk_file), " — skipping.")
+        warn_msg <- paste0("[WARN] No matching genes found in bulk file ",
+                           basename(bulk_file), " - skipping.")
         warning(warn_msg)
         log_lines <- c(log_lines, warn_msg)
         next
@@ -196,20 +326,144 @@ run_bayesprism_bulk <- function(single_cell_path,
     } else {
       bulk_e <- test_mat$bulk_expression_profiles
     }
-
+ 
     bulk_e <- as.matrix(bulk_e)  # Only now convert to matrix
-
-    bp_res <- fit_bulks_bayesPrism(bulk_e, ref, celltype)
-
+ 
+    bp_res <- fit_bulks_bayesPrism(bulks    = bulk_e,
+                                   prepared = prepared,
+                                   celltype = celltype,
+                                   n.cores  = n.cores,
+                                   verbose  = TRUE)
+ 
     result_name <- paste0(base_name, "_", run_num, "_bayesprism_result.rds")
     saveRDS(bp_res, file.path(output_dir, result_name))
-    log_lines <- c(log_lines, paste0("Saving ", basename(bulk_file), " ----> ", result_name))
+    log_lines <- c(log_lines,
+                   paste0("Saving ", basename(bulk_file), " ----> ", result_name))
+ 
+    if (save_fractions) {
+      preds <- get.fraction(bp            = bp_res,
+                            which.theta   = "final",
+                            state.or.type = "type")
+ 
+      pred_name <- paste0(base_name, "_", run_num, "_bayesprism_fractions.rds")
+      saveRDS(preds, file.path(output_dir, pred_name))
+      write.csv(as.data.frame(preds),
+                file.path(output_dir,
+                          paste0(base_name, "_", run_num, "_bayesprism_fractions.csv")))
+ 
+      log_lines <- c(log_lines,
+                     paste0("Saving ", basename(bulk_file), " ----> ", pred_name))
+    }
+ 
+    rm(bp_res, test_mat, bulk_e); invisible(gc())
   }
-
+ 
   writeLines(log_lines, log_file)
   message("[INFO] Log written to: ", log_file)
   message("[DONE] BayesPrism run complete: ", output_dir)
 }
+
+# fit_bulks_bayesPrism <- function(bulks, sccounts, celltype = NULL) {
+#   # Validate and extract single-cell reference
+#   extract_sc <- validate_and_extract_sc_data(sccounts)
+#   sc_exprs <- extract_sc$expression
+#   meta <- extract_sc$metadata
+
+#   sc_exprs <- as.matrix(sc_exprs)
+#   bulks    <- as.matrix(bulks)
+
+#   # Cell type mapping
+#   ct_col <- meta[[celltype]]
+#   names(ct_col) <- colnames(sc_exprs)
+
+#   # BayesPrism: cells as rows, genes as columns
+#   sc_exprs <- t(sc_exprs)
+
+#   myPrism <- new.prism(
+#     reference = sc_exprs,
+#     mixture = t(bulks),
+#     input.type = "count.matrix",
+#     cell.type.labels = ct_col,
+#     cell.state.labels = ct_col,
+#     key = NULL,
+#     outlier.cut = 0.01,
+#     outlier.fraction = 0.1
+#   )
+
+#   bp.res <- run.prism(prism = myPrism, n.cores = 20)
+#   return(bp.res)
+# }
+
+
+# run_bayesprism_bulk <- function(single_cell_path,
+#                                 bulk_dir,
+#                                 output_dir,
+#                                 base_name = "bulk_result",
+#                                 celltype = NULL,
+#                                 select_gene_file = NULL) {
+#   if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
+
+#   log_file  <- file.path(output_dir, "bayesprism_results_log.txt")
+#   log_lines <- character()
+
+#   # Load reference like in Quasar
+#   ref <- readRDS(single_cell_path)
+
+#   if (!is.null(select_gene_file)) {
+#     message("[INFO] Loading selected genes from: ", select_gene_file)
+#     select_genes <- readRDS(select_gene_file)
+#     genes_vec <- select_genes$genes
+#     message("[INFO] Using ", length(genes_vec), " selected genes for BayesPrism run.")
+#     ref <- ref[genes_vec, ]
+#   }
+
+#   if ("Seurat" %in% class(ref)) {
+#     if (!is.matrix(ref@assays$RNA@counts)) {
+#       message("[INFO] Converting ref@assays$RNA@counts to matrix...")
+#       ref@assays$RNA@counts <- as.matrix(ref@assays$RNA@counts)
+#     }
+#   }
+
+#   # Get bulk files
+#   bulk_files   <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE)
+#   bulk_numbers <- as.numeric(gsub("\\D", "", basename(bulk_files)))
+#   bulk_files   <- bulk_files[order(bulk_numbers)]
+#   bulk_numbers <- bulk_numbers[order(bulk_numbers)]
+
+#   for (i in seq_along(bulk_files)) {
+#     bulk_file <- bulk_files[i]
+#     run_num   <- bulk_numbers[i]
+#     message("[BayesPrism] Processing: ", bulk_file)
+
+#     test_mat <- readRDS(bulk_file)
+
+#     if (!is.null(select_gene_file)) {
+#       bulk_e <- test_mat$bulk_expression_profiles[genes_vec, , drop = FALSE]
+
+#       # Guard against zero matches
+#       if (nrow(bulk_e) == 0) {
+#         warn_msg <- paste0("[WARN] No matching genes found in bulk file ", basename(bulk_file), " — skipping.")
+#         warning(warn_msg)
+#         log_lines <- c(log_lines, warn_msg)
+#         next
+#       }
+#     } else {
+#       bulk_e <- test_mat$bulk_expression_profiles
+#     }
+
+#     bulk_e <- as.matrix(bulk_e)  # Only now convert to matrix
+
+#     bp_res <- fit_bulks_bayesPrism(bulk_e, ref, celltype)
+
+#     result_name <- paste0(base_name, "_", run_num, "_bayesprism_result.rds")
+#     saveRDS(bp_res, file.path(output_dir, result_name))
+#     log_lines <- c(log_lines, paste0("Saving ", basename(bulk_file), " ----> ", result_name))
+#   }
+
+#   writeLines(log_lines, log_file)
+#   message("[INFO] Log written to: ", log_file)
+#   message("[DONE] BayesPrism run complete: ", output_dir)
+# }
 
 run_quasar_scenario <- function(ref_path,
                                 bulk_dir,
