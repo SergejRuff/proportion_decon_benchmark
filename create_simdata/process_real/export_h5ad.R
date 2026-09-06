@@ -1,10 +1,23 @@
 rm(list = ls())
 
+# =====================================================================
+# 0) User configuration
+# =====================================================================
+
+# GSE65133 was deposited with Illumina HumanHT-12 V4 probe IDs (ILMN_*).
+# Set to TRUE only if the RDS still holds probe IDs; if the stored matrix
+# is already indexed by gene symbols, leave this FALSE.
+annotate_GSE65133 <- FALSE
+
 library(Seurat)
-library(illuminaHumanv4.db)
 library(AnnotationDbi)
 library(Matrix)
 library(BayesPrism)
+
+# only needed for the probe -> symbol mapping
+if (isTRUE(annotate_GSE65133)) {
+  library(illuminaHumanv4.db)
+}
 
 quasar <- list.files(
   "/home/sergej/Schreibtisch/program/quasar/R/",
@@ -77,6 +90,65 @@ get_counts <- function(obj, assay = "RNA") {
     error = function(e) GetAssayData(obj, assay = assay, slot = "counts")
   )
 }
+
+# BayesPrism's assign.category() uppercases gene symbols and then sets them as
+# data.frame rownames, so symbols that differ only in case (C2orf15 / C2ORF15)
+# abort cleanup.genes(). Merging references built on different annotation
+# releases produces exactly this. Collapse the variants first.
+collapse_case_dups <- function(obj,
+                               assay  = DefaultAssay(obj),
+                               method = c("sum", "mean"),
+                               renormalize = TRUE) {
+  method <- match.arg(method)
+
+  cts <- get_counts(obj, assay)
+  g   <- rownames(cts)
+  up  <- toupper(g)
+  dup_up <- unique(up[duplicated(up)])
+
+  if (length(dup_up) == 0L) {
+    message("No case-insensitive duplicate symbols; object unchanged.")
+    return(obj)
+  }
+
+  for (u in dup_up) {
+    idx <- which(up == u)
+    message(sprintf("%s: [%s] -> %s | cells with >1 variant: %d",
+                    u, paste(g[idx], collapse = ", "), method,
+                    sum(Matrix::colSums(cts[idx, , drop = FALSE] > 0) > 1)))
+  }
+
+  agg <- lapply(dup_up, function(u) {
+    idx <- which(up == u)
+    sub <- cts[idx, , drop = FALSE]
+    v   <- Matrix::colSums(sub)
+    if (method == "mean") v <- v / length(idx)
+    # canonical name = variant with the higher total count
+    list(name = g[idx][which.max(Matrix::rowSums(sub))], values = v)
+  })
+
+  agg_mat <- Matrix::Matrix(do.call(rbind, lapply(agg, `[[`, "values")),
+                            sparse = TRUE)
+  rownames(agg_mat) <- vapply(agg, `[[`, character(1), "name")
+  colnames(agg_mat) <- colnames(cts)
+
+  new_cts <- rbind(cts[!(up %in% dup_up), , drop = FALSE], agg_mat)
+  new_cts <- new_cts[order(match(toupper(rownames(new_cts)), up)), , drop = FALSE]
+
+  new_assay <- if (utils::packageVersion("SeuratObject") >= "5.0.0") {
+    SeuratObject::CreateAssay5Object(counts = new_cts)
+  } else {
+    SeuratObject::CreateAssayObject(counts = new_cts)
+  }
+
+  obj[[assay]] <- new_assay
+  DefaultAssay(obj) <- assay
+  if (renormalize) obj <- NormalizeData(obj, assay = assay, verbose = FALSE)
+  obj
+}
+
+healthy_only <- collapse_case_dups(healthy_only, method = "sum")
+stopifnot(!any(duplicated(toupper(rownames(healthy_only)))))
 
 counts_ref <- get_counts(healthy_only, assay_use)   # genes x cells (sparse)
 stopifnot(!is.null(rownames(counts_ref)))
@@ -188,7 +260,7 @@ health_bulk <- quasar_sim_bulk(
   cells_per_bulk = 500,
   cell_type_column = 'celltype',
   # patient_id_column = 'donor_id',
-  seet = 100,
+  seet = 100,   # <- kept verbatim; see note, this is probably meant to be seed
   return_used_samples = TRUE,
   return_patient_metadata = TRUE,
   verbose = TRUE
@@ -196,6 +268,10 @@ health_bulk <- quasar_sim_bulk(
 
 saveRDS(health_bulk, file.path(pb_out_dir, "pbmc_healthy_pb.RDS"))
 message("Saved pseudo-bulk RDS: ", file.path(pb_out_dir, "pbmc_healthy_pb.RDS"))
+
+ref_out_rds <- file.path(pb_out_dir, "pbmc_ref_filtered.RDS")
+saveRDS(healthy_only, ref_out_rds)
+message("Saved filtered reference: ", ref_out_rds)
 
 rm(healthy_only); gc()
 
@@ -332,13 +408,20 @@ for (f in bulk_files) {
 
   bulk <- readRDS(file.path(bulk_dir, f))
 
-  if (identical(ds, "GSE65133")) {
-    message("Mapping Illumina probe IDs to gene symbols")
-    bulk <- map_illumina_probes(bulk)
-  }
-
+  # printed before any remapping so the stored IDs are always visible
   message("First rownames: ", paste(head(rownames(bulk$bulk_expression_profiles), 5),
                                     collapse = ", "))
+
+  if (identical(ds, "GSE65133")) {
+    if (isTRUE(annotate_GSE65133)) {
+      message("annotate_GSE65133 = TRUE -> mapping Illumina probe IDs to gene symbols")
+      bulk <- map_illumina_probes(bulk)
+      message("Rownames after mapping: ",
+              paste(head(rownames(bulk$bulk_expression_profiles), 5), collapse = ", "))
+    } else {
+      message("annotate_GSE65133 = FALSE -> rownames used as stored, no probe mapping")
+    }
+  }
 
   export_bulk_h5ad(
     bulk = bulk,
@@ -350,3 +433,4 @@ for (f in bulk_files) {
 }
 
 message("\nFinished. h5ad files in: ", output_dir)
+
