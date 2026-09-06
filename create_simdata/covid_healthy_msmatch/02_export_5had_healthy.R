@@ -2,10 +2,14 @@ rm(list = ls())
 
 
 
-quasar <- list.files(
-  "/home/sergej/Schreibtisch/program/quasar/R/",
-  full.names = TRUE)
-invisible(lapply(quasar, source))
+# quasar <- list.files(
+#   "/home/sergej/Schreibtisch/program/quasar/R/",
+#   full.names = TRUE)
+# invisible(lapply(quasar, source))
+
+
+quasar <- list.files("/home/sergej/Schreibtisch/program/quasar/R/", full.names = TRUE)
+lapply(quasar, source)
 
 ensure_dir <- function(path) {
   if (!dir.exists(path)) {
@@ -16,13 +20,20 @@ ensure_dir <- function(path) {
   }
 }
 
-healthy_pb_path <- paste0(
-  "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/train_healthy_pb.RDS"
-)
+# healthy_pb_path <- paste0(
+#   "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/train_healthy_pb.RDS"
+# )
 
-output_dir <- paste0(
-  "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/h5ad_files"
-)
+# output_dir <- paste0(
+#   "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/h5ad_files"
+# )
+
+healthy_pb_path <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/train_healthy_pb.RDS"
+
+
+output_dir <- 
+  "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/"
+
 ensure_dir(output_dir)
 
 if (!file.exists(healthy_pb_path)) {

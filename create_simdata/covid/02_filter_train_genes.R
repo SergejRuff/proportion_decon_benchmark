@@ -11,12 +11,7 @@
 
 rm(list = ls())
 
-# ==== path handling for linux server/windows pc ==== #
-if (.Platform$OS.type == "unix") {
-  os_prefix <- "/home/ag_bioinf/"
-} else {
-  os_prefix <- "G:/tiergenomik/AG_bioinf/"
-}
+
 
 # ==== Import libraries ==== #
 library(Seurat)
@@ -30,10 +25,10 @@ set.seed(666)
 # ============================= #
 # Paths                          #
 # ============================= #
-output_dir_base <- paste0(os_prefix,
-                          'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/data_derived')
-output_cov  <- file.path(output_dir_base, 'covid_immune_atlas/split')
-train_file  <- file.path(output_cov, 'train_cov_imm.RDS')
+output_dir_base <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived"
+output_cov  <- file.path(output_dir_base, 'covid_immune_atlas/split/filtered/')
+input_cov  <- file.path(output_dir_base, 'covid_immune_atlas/split/')
+train_file  <- file.path(input_cov, 'train_cov_imm.RDS')
 
 stopifnot(file.exists(train_file))
 
