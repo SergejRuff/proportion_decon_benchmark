@@ -70,6 +70,8 @@ cat("Loading:", train_file, "\n")
 cov_train <- readRDS(train_file)
 DefaultAssay(cov_train) <- assay_use
 
+cov_train$cell_type <- droplevels(cov_train$cell_type)
+
 cat("Input object:", nrow(cov_train), "genes x", ncol(cov_train), "cells\n\n")
 
 # counts accessor that works for Seurat v5 and v4
