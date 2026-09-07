@@ -1,3 +1,5 @@
+#!/usr/bin/env python3
+
 import os
 import sys
 import warnings
@@ -50,8 +52,12 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_INTERMEDIATE, OUT_LOG):
 SCALE = True
 BATCH_SIZE = 128
 EPOCHS = 30
+DEVICE = None
+SEED = 42
 
 CELLTYPE_UNS_KEY = "cell_types"
+
+ARCHITECTURE_ORDER = ["m256", "m512", "m1024"]
 
 # Optimal-transport loss weights to sweep. The array task id indexes this list.
 OT_WEIGHTS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 2, 3, 4, 5]
@@ -75,7 +81,7 @@ def get_celltypes(train_adata):
     """Return the list of cell-type proportion columns for the source."""
     uns_ct = train_adata.uns.get(CELLTYPE_UNS_KEY, None)
     if uns_ct is not None and len(list(uns_ct)) > 0:
-        return list(uns_ct)
+        return [str(c) for c in uns_ct]
 
     numeric = train_adata.obs.select_dtypes(include=[np.number])
     if numeric.shape[1] == 0:
@@ -83,7 +89,7 @@ def get_celltypes(train_adata):
             "No numeric proportion columns found in the training .obs and "
             "no uns['cell_types']. Cannot determine cell types."
         )
-    return list(numeric.columns)
+    return [str(c) for c in numeric.columns]
 
 
 def get_test_truth(test_adata):
@@ -108,8 +114,8 @@ def intersect_genes(train_adata, test_adata):
     if len(common) == 0:
         raise ValueError(
             "No intersecting genes between train and test. "
-            f"train e.g. {list(train_adata.var_names[:3])}, "
-            f"test e.g. {list(test_adata.var_names[:3])}"
+            f"train {train_adata.shape} var[:3]={list(train_adata.var_names[:3])} | "
+            f"test {test_adata.shape} var[:3]={list(test_adata.var_names[:3])}"
         )
 
     train_sub = train_adata[:, common].copy()
@@ -124,35 +130,100 @@ def attach_dummy_target_obs(test_sub, train_sub, celltypes):
     do not affect the real prediction).
     """
     n = test_sub.n_obs
-    reps = int(np.ceil(n / max(train_sub.n_obs, 1)))
-    dummy = pd.concat([train_sub.obs] * reps, axis=0).iloc[:n].copy()
+    if train_sub.n_obs == 0:
+        raise ValueError("The training AnnData object contains no samples.")
+
+    reps = int(np.ceil(n / train_sub.n_obs))
+    dummy = pd.concat([train_sub.obs.loc[:, celltypes]] * reps,
+                      axis=0).iloc[:n].copy()
     dummy.index = test_sub.obs_names
+
     for ct in celltypes:
         if ct not in dummy.columns:
             dummy[ct] = 0.0
-    test_sub.obs = dummy
+
+    test_sub.obs = (
+        dummy.loc[:, celltypes]
+        .apply(pd.to_numeric, errors="raise")
+        .astype(np.float32)
+    )
     return test_sub
 
 
-def average_predictions(predict_output, index, columns):
-    """Mean of the ensemble predictions -> a single proportions DataFrame."""
-    if isinstance(predict_output, (list, tuple)):
-        frames = list(predict_output)
+def _as_frame(obj, index, columns, what):
+    """Coerce one prediction table to a DataFrame with the wanted labels."""
+    if isinstance(obj, pd.DataFrame):
+        obj_cols = [str(c) for c in obj.columns]
+        if obj_cols != list(columns) and set(obj_cols) == set(columns):
+            obj = obj.loc[:, [c for c in columns]]
+        array = obj.to_numpy()
     else:
-        frames = [predict_output]
+        array = np.asarray(obj)
 
-    aligned = []
-    for fr in frames:
-        arr = np.asarray(fr)
-        aligned.append(arr)
-    mean_arr = sum(aligned) / len(aligned)
+    if array.ndim != 2:
+        raise ValueError(f"{what} is not a 2-D table: shape {array.shape}.")
 
-    mean_df = pd.DataFrame(mean_arr, columns=columns)
-    mean_df.index = index
+    if array.shape[1] != len(columns):
+        raise ValueError(
+            f"{what} has {array.shape[1]} columns but {len(columns)} cell "
+            f"types were expected."
+        )
 
-    row_sums = mean_df.sum(axis=1).replace(0, np.nan)
-    mean_df = mean_df.div(row_sums, axis=0).fillna(0.0)
-    return mean_df, frames
+    if array.shape[0] != len(index):
+        print(
+            f"WARNING: {what} has {array.shape[0]} rows but {len(index)} "
+            f"target samples; falling back to a positional index.",
+            flush=True,
+        )
+        row_index = pd.RangeIndex(array.shape[0])
+    else:
+        row_index = pd.Index(index)
+
+    return pd.DataFrame(array, index=row_index, columns=list(columns))
+
+
+def unpack_result(result, index, columns):
+    """
+    Turn the dict returned by deconvolution.mian into the averaged
+    proportions and the per-architecture tables.
+    """
+    if not isinstance(result, dict):
+        raise TypeError(
+            "deconvolution.mian did not return a dict; got "
+            f"{type(result).__name__}. This script expects the ensemble API "
+            "with keys 'average', 'per_model' and 'ground_truth'."
+        )
+
+    for key in ("average", "per_model"):
+        if key not in result:
+            raise KeyError(
+                f"deconvolution.mian returned no '{key}'; keys were "
+                f"{sorted(result)}."
+            )
+
+    average = _as_frame(result["average"], index, columns, "average")
+
+    raw_per_model = result["per_model"]
+    if not isinstance(raw_per_model, dict):
+        raw_per_model = {
+            f"model_{i}": frame for i, frame in enumerate(raw_per_model)
+        }
+
+    if len(raw_per_model) == 0:
+        raise ValueError("OmicsTweezer returned no prediction matrices.")
+
+    ordered_keys = [k for k in ARCHITECTURE_ORDER if k in raw_per_model]
+    ordered_keys += [k for k in raw_per_model if k not in ordered_keys]
+
+    per_model = {
+        key: _as_frame(raw_per_model[key], index, columns, f"per_model[{key}]")
+        for key in ordered_keys
+    }
+
+    row_sums = average.sum(axis=1).replace(0, np.nan)
+    average = average.div(row_sums, axis=0).fillna(0.0)
+
+    return average, per_model
 
 
 # =============================================================================
@@ -204,8 +275,11 @@ def run_one_test_file(train_adata, test_path, ot_weight):
     else:
         print("No numeric truth columns found in test .obs", flush=True)
 
-    train_sub.obs = train_sub.obs.loc[:, celltypes].copy()
-    train_sub.obs = train_sub.obs.apply(pd.to_numeric).astype(np.float32)
+    train_sub.obs = (
+        train_sub.obs.loc[:, celltypes]
+        .apply(pd.to_numeric, errors="raise")
+        .astype(np.float32)
+    )
 
     train_sub.X = _densify(train_sub.X).astype(np.float32)
     test_sub.X = _densify(test_sub.X).astype(np.float32)
@@ -221,28 +295,26 @@ def run_one_test_file(train_adata, test_path, ot_weight):
 
     print(f"Training + predicting with OmicsTweezer (OT weight {ot_weight})",
           flush=True)
-    predict_output, _ground_truth = deconvolution.mian(
-        train_sub,
-        test_sub,
-        ot_weight,
+    result = deconvolution.mian(
+        necessary_data=train_sub,
+        real_bulk=test_sub,
+        ot_weight=ot_weight,
         sep="\t",
         batch_size=BATCH_SIZE,
         epochs=EPOCHS,
+        device=DEVICE,
+        seed=SEED,
     )
 
-    pred, per_model_frames = average_predictions(
-        predict_output, index=sample_names, columns=celltypes
-    )
+    pred, per_model = unpack_result(result, sample_names, celltypes)
 
     pred.to_csv(pred_file, sep="\t")
     print("Saved averaged proportions:", pred_file, flush=True)
 
     per_model_dir = OUT_PER_MODEL / tag / run_id
     per_model_dir.mkdir(parents=True, exist_ok=True)
-    for i, fr in enumerate(per_model_frames):
-        fr = pd.DataFrame(np.asarray(fr), columns=celltypes)
-        fr.index = sample_names
-        fr.to_csv(per_model_dir / f"model_{i}.tsv", sep="\t")
+    for key, frame in per_model.items():
+        frame.to_csv(per_model_dir / f"{key}.tsv", sep="\t")
 
     return {
         "run_label": RUN_LABEL,
@@ -256,11 +328,13 @@ def run_one_test_file(train_adata, test_path, ot_weight):
         "n_test_samples": int(test_sub.n_obs),
         "n_genes": len(common),
         "n_celltypes": len(celltypes),
-        "n_ensemble_models": len(per_model_frames),
+        "n_ensemble_models": len(per_model),
+        "ensemble_models": ",".join(per_model),
         "has_truth": test_truth is not None,
         "scaled": SCALE,
         "batch_size": BATCH_SIZE,
         "epochs": EPOCHS,
+        "seed": SEED,
     }
 
 
