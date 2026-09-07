@@ -16,7 +16,7 @@ DROP_CELLTYPES <- c("Dendritics")
 bulk_dir <- file.path(PROJ, "data/data_derived/real_bulk/bulk")
 
 sc_ref <- file.path(PROJ,
-                    "data/data_derived/real_bulk/pbmc6k_8k_10k_combined_processed.rds")
+                    "data/data_derived/real_bulk/pbmc6k_8k_10k_combined_processed.RDS")
 
 out_root <- file.path(PROJ, "output/bayesprism_real")
 

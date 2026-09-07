@@ -19,7 +19,7 @@ set.seed(0)
 bulk_dir <- file.path(PROJ, "data/data_derived/real_bulk/bulk")
 
 sc_ref <- file.path(PROJ,
-                    "data/data_derived/real_bulk/pbmc6k_8k_10k_combined_processed.rds")
+                    "data/data_derived/real_bulk/pbmc6k_8k_10k_combined_processed.RDS")
 
 CELLTYPE_COL <- "celltype"
 PATIENT_COL  <- "donor_id"
