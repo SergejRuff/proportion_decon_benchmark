@@ -15,6 +15,7 @@ set.seed(123)
 
 output_dengue <- "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/hyperparameter_search/data"
 output_sc     <- "/home/sergej/Schreibtisch/program/dengue_sc"
+output_tt     <- "/home/sergej/Schreibtisch/program/dengue_sc/train_test"
 
 N_TEST_SETS       <- 10L
 N_TEST_SAMPLES    <- 1000L
@@ -80,8 +81,8 @@ subsample_report <- function(obj, cells, by_patient = FALSE) {
   sid <- as.character(obj$sample_id)
   sel <- colnames(obj) %in% cells
   if (by_patient) {
-    d <- data.frame(cell_type = ct, sample_id = sid, kept = sel)
-    d %>% dplyr::group_by(cell_type, sample_id) %>%
+    data.frame(cell_type = ct, sample_id = sid, kept = sel) %>%
+      dplyr::group_by(cell_type, sample_id) %>%
       dplyr::summarise(before = dplyr::n(), after = sum(kept), .groups = "drop") %>%
       dplyr::group_by(cell_type) %>%
       dplyr::summarise(before = sum(before), after = sum(after),
@@ -96,7 +97,7 @@ subsample_report <- function(obj, cells, by_patient = FALSE) {
   }
 }
 
-load_test_panel <- function(dir = file.path(output_dengue, "pseudobulk", "test")) {
+load_test_panel <- function(dir = file.path(output_tt, "pseudobulk", "test")) {
   fs <- sort(list.files(dir, pattern = "^test_pseudobulk_\\d+\\.RDS$", full.names = TRUE))
   panel <- lapply(fs, function(f) {
     x <- readRDS(f)
@@ -109,10 +110,12 @@ load_test_panel <- function(dir = file.path(output_dengue, "pseudobulk", "test")
 }
 
 
-pb_dir   <- file.path(output_dengue, "pseudobulk")
+pb_dir   <- file.path(output_tt, "pseudobulk")
 pb_train <- file.path(pb_dir, "train")
 pb_test  <- file.path(pb_dir, "test")
-for (d in c(output_dengue, output_sc, pb_dir, pb_train, pb_test)) ensure_dir(d)
+sc_dir   <- file.path(output_tt, "singlecell")
+for (d in c(output_dengue, output_sc, output_tt, pb_dir, pb_train, pb_test, sc_dir))
+  ensure_dir(d)
 
 mem_report("start")
 
@@ -139,6 +142,11 @@ print(patient_meta %>%
         dplyr::mutate(split = ifelse(sample_id %in% train_patients, "train", "test")) %>%
         dplyr::count(disease_subtype, split) %>%
         tidyr::pivot_wider(names_from = split, values_from = n, values_fill = 0))
+
+write.csv(data.frame(sample_id = c(train_patients, test_patients),
+                     split = rep(c("train", "test"),
+                                 c(length(train_patients), length(test_patients)))),
+          file.path(output_tt, "patient_split.csv"), row.names = FALSE)
 
 sid <- as.character(deng_b$sample_id)
 train_cells <- colnames(deng_b)[sid %in% train_patients]
@@ -222,9 +230,9 @@ cat("  XIST present:        ", "XIST" %in% chk, "\n")
 rm(chk); gc(full = TRUE)
 
 write.csv(data.frame(gene = genes_keep),
-          file.path(output_dengue, "genes_kept_bayesprism.csv"), row.names = FALSE)
+          file.path(output_tt, "genes_kept_bayesprism.csv"), row.names = FALSE)
 write.csv(data.frame(gene = genes_removed),
-          file.path(output_dengue, "genes_removed_bayesprism.csv"), row.names = FALSE)
+          file.path(output_tt, "genes_removed_bayesprism.csv"), row.names = FALSE)
 rm(genes_keep, genes_removed); gc(full = TRUE)
 mem_report("after gene filter")
 
@@ -240,6 +248,7 @@ deng_b_test$cell_type  <- droplevels(factor(deng_b_test$cell_type))
 rm(keep_ct)
 
 celltype_order <- sort(unique(as.character(deng_b_train$cell_type)))
+writeLines(celltype_order, file.path(output_tt, "celltype_order.txt"))
 
 summary_df <- data.frame(
   cell_type   = celltype_order,
@@ -291,6 +300,12 @@ patient_contrib_long <- dplyr::bind_rows(
   dplyr::select(split, cell_type, sample_id, n_cells, pct_within_celltype)
 
 write.csv(summary_df,
+          file.path(output_tt, "balanced_celltype_summary_dengue_filtered.csv"),
+          row.names = FALSE)
+write.csv(patient_contrib_long,
+          file.path(output_tt, "patient_contribution_per_celltype_long.csv"),
+          row.names = FALSE)
+write.csv(summary_df,
           file.path(output_dengue, "balanced_celltype_summary_dengue_filtered.csv"),
           row.names = FALSE)
 write.csv(patient_contrib_long,
@@ -299,8 +314,8 @@ write.csv(patient_contrib_long,
 
 rm(summary_df, patient_contrib_long, train_contrib, test_contrib); gc(full = TRUE)
 
-saveRDS(deng_b_train, file.path(output_sc, "train_dengue.RDS"))
-saveRDS(deng_b_test,  file.path(output_sc, "test_dengue.RDS"))
+saveRDS(deng_b_train, file.path(sc_dir, "train_dengue.RDS"))
+saveRDS(deng_b_test,  file.path(sc_dir, "test_dengue.RDS"))
 mem_report("after celltype filter")
 
 
@@ -308,14 +323,18 @@ train_sub <- subsample_cells(deng_b_train, KEEP_FRACTION, MIN_CELLS_TRAIN,
                              SEED_TRAIN, by_patient = FALSE)
 cat(sprintf("\nTrain subsampling: %.0f%% per cell type, floor %d\n",
             100 * KEEP_FRACTION, MIN_CELLS_TRAIN))
-print(as.data.frame(subsample_report(deng_b_train, train_sub, by_patient = FALSE)))
+train_sub_rep <- as.data.frame(subsample_report(deng_b_train, train_sub, by_patient = FALSE))
+print(train_sub_rep)
 cat(sprintf("Train pool: %d of %d cells\n", length(train_sub), ncol(deng_b_train)))
+write.csv(train_sub_rep, file.path(output_tt, "subsample_report_train.csv"),
+          row.names = FALSE)
+rm(train_sub_rep)
 
 if (length(train_sub) < ncol(deng_b_train)) {
   deng_b_train <- subset(deng_b_train, cells = train_sub); gc(full = TRUE)
 }
 rm(train_sub); gc(full = TRUE)
-saveRDS(deng_b_train, file.path(output_sc, "train_dengue_subsampled.RDS"))
+saveRDS(deng_b_train, file.path(sc_dir, "train_dengue_subsampled.RDS"))
 mem_report("train subsampled")
 
 cat("\nSimulating TRAIN pseudobulks...\n")
@@ -348,14 +367,18 @@ test_sub <- subsample_cells(deng_b_test, KEEP_FRACTION, MIN_CELLS_TEST,
                             SEED_TEST_BASE, by_patient = TRUE)
 cat(sprintf("\nTest subsampling: %.0f%% per cell type per patient, floor %d\n",
             100 * KEEP_FRACTION, MIN_CELLS_TEST))
-print(as.data.frame(subsample_report(deng_b_test, test_sub, by_patient = TRUE)))
+test_sub_rep <- as.data.frame(subsample_report(deng_b_test, test_sub, by_patient = TRUE))
+print(test_sub_rep)
 cat(sprintf("Test pool: %d of %d cells\n", length(test_sub), ncol(deng_b_test)))
+write.csv(test_sub_rep, file.path(output_tt, "subsample_report_test.csv"),
+          row.names = FALSE)
+rm(test_sub_rep)
 
 if (length(test_sub) < ncol(deng_b_test)) {
   deng_b_test <- subset(deng_b_test, cells = test_sub); gc(full = TRUE)
 }
 rm(test_sub); gc(full = TRUE)
-saveRDS(deng_b_test, file.path(output_sc, "test_dengue_subsampled.RDS"))
+saveRDS(deng_b_test, file.path(sc_dir, "test_dengue_subsampled.RDS"))
 mem_report("test subsampled")
 
 cat(sprintf("\nSimulating %d TEST pseudobulk sets...\n", N_TEST_SETS))
@@ -412,6 +435,7 @@ if (any(manifest$n_celltypes != length(train_cts)))
   warning("Not every test set covers all ", length(train_cts), " training cell types.")
 
 mem_report("done")
-cat("\nSingle-cell objects ->", output_sc, "\n")
+cat("\nSingle-cell objects ->", sc_dir, "\n")
 cat("Train pseudobulk    ->", pb_train, "\n")
 cat("Test panel          ->", pb_test, "\n")
+cat("Tables              ->", output_tt, "\n")
