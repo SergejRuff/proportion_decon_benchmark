@@ -2,7 +2,6 @@
 
 import os
 
-# Must be set before importing torch or initializing CUDA.
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 import random
@@ -60,8 +59,8 @@ DEVICE = None
 
 CELLTYPE_UNS_KEY = "cell_types"
 
-# Ten complete OmicsTweezer runs. Each run trains the internal
-# m256, m512, and m1024 ensemble using the specified run seed.
+ARCHITECTURE_ORDER = ["m256", "m512", "m1024"]
+
 SEEDS = list(range(2021, 2031))
 
 CONTINUE_ON_ERROR = True
@@ -86,8 +85,6 @@ def set_seed(seed: int) -> None:
     cudnn.deterministic = True
     cudnn.benchmark = False
 
-    # Warn rather than terminate if an unavailable deterministic CUDA
-    # implementation is encountered.
     torch.use_deterministic_algorithms(True, warn_only=True)
 
 
@@ -132,7 +129,9 @@ def intersect_genes(train_adata, test_adata):
 
     if len(common_genes) == 0:
         raise ValueError(
-            "No intersecting genes were found between training and test data."
+            "No intersecting genes were found between training and test data. "
+            f"train {train_adata.shape} var[:3]={list(train_adata.var_names[:3])} | "
+            f"test {test_adata.shape} var[:3]={list(test_adata.var_names[:3])}"
         )
 
     train_sub = train_adata[:, common_genes].copy()
@@ -178,39 +177,82 @@ def attach_dummy_target_obs(test_sub, train_sub, celltypes):
     return test_sub
 
 
-def average_predictions(predict_output, index, columns):
-    """Average the internal OmicsTweezer architecture predictions."""
-    if isinstance(predict_output, (list, tuple)):
-        frames = list(predict_output)
+def _as_frame(obj, index, columns, what):
+    """Coerce one prediction table to a DataFrame with the wanted labels."""
+    if isinstance(obj, pd.DataFrame):
+        obj_cols = [str(c) for c in obj.columns]
+        if obj_cols != list(columns) and set(obj_cols) == set(columns):
+            obj = obj.loc[:, [c for c in columns]]
+        array = obj.to_numpy()
     else:
-        frames = [predict_output]
+        array = np.asarray(obj)
 
-    if len(frames) == 0:
-        raise ValueError("OmicsTweezer returned no prediction matrices.")
+    array = np.asarray(array, dtype=np.float64)
 
-    arrays = [np.asarray(frame, dtype=np.float64) for frame in frames]
+    if array.ndim != 2:
+        raise ValueError(f"{what} is not a 2-D table: shape {array.shape}.")
 
-    expected_shape = (len(index), len(columns))
-    for model_index, array in enumerate(arrays):
-        if array.shape != expected_shape:
-            raise ValueError(
-                f"Prediction from internal model {model_index} has shape "
-                f"{array.shape}; expected {expected_shape}."
+    if array.shape[1] != len(columns):
+        raise ValueError(
+            f"{what} has {array.shape[1]} columns but {len(columns)} cell "
+            f"types were expected."
+        )
+
+    if array.shape[0] != len(index):
+        print(
+            f"WARNING: {what} has {array.shape[0]} rows but {len(index)} "
+            f"target samples; falling back to a positional index.",
+            flush=True,
+        )
+        row_index = pd.RangeIndex(array.shape[0])
+    else:
+        row_index = pd.Index(index)
+
+    return pd.DataFrame(array, index=row_index, columns=list(columns))
+
+
+def unpack_result(result, index, columns):
+    """
+    Turn the dict returned by deconvolution.mian into the averaged
+    proportions and the per-architecture tables.
+    """
+    if not isinstance(result, dict):
+        raise TypeError(
+            "deconvolution.mian did not return a dict; got "
+            f"{type(result).__name__}. This script expects the ensemble API "
+            "with keys 'average', 'per_model' and 'ground_truth'."
+        )
+
+    for key in ("average", "per_model"):
+        if key not in result:
+            raise KeyError(
+                f"deconvolution.mian returned no '{key}'; keys were "
+                f"{sorted(result)}."
             )
 
-    mean_array = np.mean(np.stack(arrays, axis=0), axis=0)
+    average = _as_frame(result["average"], index, columns, "average")
 
-    mean_df = pd.DataFrame(
-        mean_array,
-        index=index,
-        columns=columns,
-    )
+    raw_per_model = result["per_model"]
+    if not isinstance(raw_per_model, dict):
+        raw_per_model = {
+            f"model_{i}": frame for i, frame in enumerate(raw_per_model)
+        }
 
-    # Protect against numerical drift. Softmax outputs should already sum to 1.
-    row_sums = mean_df.sum(axis=1).replace(0, np.nan)
-    mean_df = mean_df.div(row_sums, axis=0).fillna(0.0)
+    if len(raw_per_model) == 0:
+        raise ValueError("OmicsTweezer returned no prediction matrices.")
 
-    return mean_df, frames
+    ordered_keys = [k for k in ARCHITECTURE_ORDER if k in raw_per_model]
+    ordered_keys += [k for k in raw_per_model if k not in ordered_keys]
+
+    per_model = {
+        key: _as_frame(raw_per_model[key], index, columns, f"per_model[{key}]")
+        for key in ordered_keys
+    }
+
+    row_sums = average.sum(axis=1).replace(0, np.nan)
+    average = average.div(row_sums, axis=0).fillna(0.0)
+
+    return average, per_model
 
 
 def extract_run_number(path):
@@ -262,9 +304,6 @@ def run_one_test_file(train_adata, test_path, seed):
     if SCALE:
         print("MinMax scaling source and target")
 
-        # Preserve the preprocessing behavior of the previous benchmark script:
-        # source and target are scaled independently before OmicsTweezer's own
-        # ProcessInputData preprocessing.
         train_sub.X = MinMaxScaler().fit_transform(train_sub.X).astype(
             np.float32,
             copy=False,
@@ -285,7 +324,7 @@ def run_one_test_file(train_adata, test_path, seed):
     print("Training + predicting with OmicsTweezer")
     print(f"Passing manual seed to OmicsTweezer: {seed}")
 
-    predict_output, _ground_truth = deconvolution.mian(
+    result = deconvolution.mian(
         necessary_data=train_sub,
         real_bulk=test_sub,
         ot_weight=OT_WEIGHT,
@@ -296,8 +335,8 @@ def run_one_test_file(train_adata, test_path, seed):
         seed=seed,
     )
 
-    prediction, per_model_frames = average_predictions(
-        predict_output=predict_output,
+    prediction, per_model = unpack_result(
+        result=result,
         index=sample_names,
         columns=celltypes,
     )
@@ -318,21 +357,8 @@ def run_one_test_file(train_adata, test_path, seed):
     per_model_dir = OUT_PER_MODEL / seed_name / run_id
     per_model_dir.mkdir(parents=True, exist_ok=True)
 
-    architecture_names = ["m256", "m512", "m1024"]
-
-    for model_index, frame in enumerate(per_model_frames):
-        model_prediction = pd.DataFrame(
-            np.asarray(frame),
-            index=sample_names,
-            columns=celltypes,
-        )
-
-        if model_index < len(architecture_names):
-            model_name = architecture_names[model_index]
-        else:
-            model_name = f"model_{model_index}"
-
-        model_prediction.to_csv(
+    for model_name, frame in per_model.items():
+        frame.to_csv(
             per_model_dir / f"{model_name}.tsv",
             sep="\t",
         )
@@ -350,7 +376,8 @@ def run_one_test_file(train_adata, test_path, seed):
         "n_test_samples": int(test_sub.n_obs),
         "n_genes": int(len(common_genes)),
         "n_celltypes": int(len(celltypes)),
-        "n_ensemble_models": int(len(per_model_frames)),
+        "n_ensemble_models": int(len(per_model)),
+        "ensemble_models": ",".join(per_model),
         "scaled": SCALE,
         "ot_weight": OT_WEIGHT,
         "batch_size": BATCH_SIZE,
@@ -430,7 +457,8 @@ def main():
                         "n_test_samples": np.nan,
                         "n_genes": np.nan,
                         "n_celltypes": np.nan,
-                        "n_ensemble_models": 3,
+                        "n_ensemble_models": np.nan,
+                        "ensemble_models": "",
                         "scaled": SCALE,
                         "ot_weight": OT_WEIGHT,
                         "batch_size": BATCH_SIZE,
