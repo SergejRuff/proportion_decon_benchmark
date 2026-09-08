@@ -16,6 +16,8 @@ quasar <- list.files(
 )
 invisible(lapply(quasar, source))
 
+source(paste0(PROJ,"/code/quasar_method/quasar_workflow/data-raw/try_new_methods/04_09_quasar_refactor_shapley.R"))
+
 for (fn in c("quasar_train", "quasar_predict", "normalize_bulks", "quasar_prop_metrics")) {
   if (!exists(fn, mode = "function"))
     stop("The sourced QUASAR workflow does not define `", fn, "()`.")

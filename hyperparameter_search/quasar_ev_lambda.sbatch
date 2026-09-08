@@ -14,7 +14,7 @@ set -euo pipefail
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
-LOGDIR=${CODE}/slurm_logs
+LOGDIR=${PROJ}/bulk_deconvolution/output/quasar_ev_lambda
 
 mkdir -p "${LOGDIR}"
 
