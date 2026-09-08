@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=quasar_ev_lambda_agg
-#SBATCH --partition=standard
+#SBATCH --partition=standard96:shared
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
