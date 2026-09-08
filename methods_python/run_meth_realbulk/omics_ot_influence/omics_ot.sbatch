@@ -16,7 +16,7 @@ CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/run_me
 OMICS=${PROJ}/bulk_deconvolution/OmicsTweezer
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 
-OUTPUT_ROOT=${PROJ}/bulk_deconvolution/output/omics_cov_otsweep
+OUTPUT_ROOT=${PROJ}/bulk_deconvolution/output/omics_realdata_otsweep
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
