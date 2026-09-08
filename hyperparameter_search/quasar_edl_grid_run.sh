@@ -3,23 +3,27 @@
 #SBATCH --partition=grete:shared
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=24:00:00
-#SBATCH --array=1-16%8
+#SBATCH --time=48:00:00
+#SBATCH --array=1-32%16
 #SBATCH --exclude=ggpu102
 #SBATCH --chdir=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Each array task takes a round-robin share of the configuration grid, so the
-# array size does not have to match the grid size. Check the grid first with
+# The default "blocks" grid is roughly 173 configurations:
+#   76  dense lambda curve (26-point axis x 3 penalties, at the reference cell)
+#   70  head x supervision x penalty screen at a coarse lambda
+#   27  schedule screen at a coarse lambda
+# Each array task takes a round-robin share, so the array size is independent
+# of the grid size. Check the exact count and a time estimate first with
 #   apptainer exec ... Rscript quasar_edl_grid.R list
-# and size --array accordingly (finished configurations are skipped on rerun).
+# Finished configurations are skipped, so the sweep is resumable.
 
 set -uo pipefail
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 HPO_DIR=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/hyperparameter_search
-OUTPUT_DIR=${PROJ}/bulk_deconvolution/output/quasar_edl_grid
+OUTPUT_DIR=${PROJ}/bulk_deconvolution/output/quasar_edl_grid_v2
 LOG_DIR=${OUTPUT_DIR}/logs
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
 
@@ -30,21 +34,36 @@ exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
     2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
 # ---- grid -------------------------------------------------------------------
-# screen = head x supervision x regularizer at the reference schedule, plus
-#          schedule x lambda at the reference head/supervision
-# full   = complete cross of all five factors (large; check `list` first)
-export QUASAR_GRID_MODE=${QUASAR_GRID_MODE:-screen}
+# blocks = dense lambda curve + head/loss screen + schedule screen (default)
+# full   = complete cross of all five factors (thousands of runs)
+export QUASAR_GRID_MODE=${QUASAR_GRID_MODE:-blocks}
 export QUASAR_EDL_OUTPUT=${OUTPUT_DIR}
+
+# The dense lambda axis. Leave unset to use the built-in
+# 0, 1e-4, 1e-3, 1e-2, 1e-1, 1, 1.5, 2.0..10.0 by 0.5, 12, 15.
+# export QUASAR_LAMBDA_FULL=0,0.0001,0.001,0.01,0.1,1,1.5,2,2.5,...,10,12,15
+export QUASAR_LAMBDA_COARSE=${QUASAR_LAMBDA_COARSE:-0.1,1,5}
 
 # ---- training ---------------------------------------------------------------
 export QUASAR_N_EPOCHS=${QUASAR_N_EPOCHS:-80}
 export QUASAR_N_ENSEMBLE=${QUASAR_N_ENSEMBLE:-3}
 export QUASAR_RETRAIN_FRACTION=${QUASAR_RETRAIN_FRACTION:-0.30}
 export QUASAR_BATCH_SIZE=${QUASAR_BATCH_SIZE:-64}
-export QUASAR_LR=${QUASAR_LR:-1e-4}
 export QUASAR_TRAIN_SEED=${QUASAR_TRAIN_SEED:-1}
 export QUASAR_WARMUP_EPOCHS=${QUASAR_WARMUP_EPOCHS:-10}
 export QUASAR_TRAIN_VERBOSE=${QUASAR_TRAIN_VERBOSE:-1}
+
+# QUASAR_LR / QUASAR_ADAM_EPS / QUASAR_SUPERVISION_SCALE are deliberately unset:
+# the implementation then picks per-supervision defaults (1e-4 / 1e-7 / 1 for
+# the NLL, 1e-3 / 1e-8 / K for the MSE), which is what makes the two losses
+# comparable. Set them only to override both losses at once.
+# export QUASAR_LR=1e-4
+
+export QUASAR_KL_TARGET_REMOVAL=${QUASAR_KL_TARGET_REMOVAL:-1}
+export QUASAR_REG_NORMALIZE=${QUASAR_REG_NORMALIZE:-0}
+export QUASAR_EXP_CLAMP=${QUASAR_EXP_CLAMP:-4}
+export QUASAR_COLLAPSE_PCC=${QUASAR_COLLAPSE_PCC:-0.3}
+export QUASAR_DROP_COLLAPSED=${QUASAR_DROP_COLLAPSED:-1}
 
 # ---- evaluation -------------------------------------------------------------
 export QUASAR_NOMINAL=${QUASAR_NOMINAL:-0.95,0.90,0.80}
@@ -53,11 +72,6 @@ export QUASAR_EVAL_N_SAMPLES=${QUASAR_EVAL_N_SAMPLES:-300}
 export QUASAR_EVAL_N_SIM=${QUASAR_EVAL_N_SIM:-2000}
 export QUASAR_OVERWRITE=${QUASAR_OVERWRITE:-0}
 
-# ---- lambda grids (per regularizer) -----------------------------------------
-export QUASAR_LAMBDA_EVIDENTIAL=${QUASAR_LAMBDA_EVIDENTIAL:-0.5,1.5,5}
-export QUASAR_LAMBDA_KL=${QUASAR_LAMBDA_KL:-0.01,0.1,1}
-export QUASAR_LAMBDA_LOGEV=${QUASAR_LAMBDA_LOGEV:-0.01,0.1,1}
-
 export QUASAR_TORCH_THREADS=${QUASAR_TORCH_THREADS:-4}
 
 echo "Job:       ${SLURM_ARRAY_JOB_ID:-local} task ${SLURM_ARRAY_TASK_ID:-1}"
@@ -65,6 +79,7 @@ echo "Node:      $(hostname)"
 echo "Started:   $(date)"
 echo "Container: ${SIF}"
 echo "Grid mode: ${QUASAR_GRID_MODE} | epochs ${QUASAR_N_EPOCHS} | ensemble ${QUASAR_N_ENSEMBLE}"
+echo "Fixes:     kl_target_removal=${QUASAR_KL_TARGET_REMOVAL} exp_clamp=${QUASAR_EXP_CLAMP} reg_normalize=${QUASAR_REG_NORMALIZE}"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null || true
 
 module load cuda apptainer
@@ -103,7 +118,7 @@ apptainer "${APPTAINER_ARGS[@]}" "${SIF}" \
 
 if [[ "${status}" -eq 0 ]]; then
   apptainer "${APPTAINER_ARGS[@]}" "${SIF}" \
-    Rscript "${HPO_DIR}/quasar_edl_grid.R" run || status=$?
+    Rscript "${HPO_DIR}/quasar_edl_grid_v2.R" run || status=$?
 fi
 
 echo "Finished:  $(date) | exit ${status}"
