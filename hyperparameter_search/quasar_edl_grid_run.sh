@@ -118,7 +118,7 @@ apptainer "${APPTAINER_ARGS[@]}" "${SIF}" \
 
 if [[ "${status}" -eq 0 ]]; then
   apptainer "${APPTAINER_ARGS[@]}" "${SIF}" \
-    Rscript "${HPO_DIR}/quasar_edl_grid_v2.R" run || status=$?
+    Rscript "${HPO_DIR}/quasar_edl_grid.R" run || status=$?
 fi
 
 echo "Finished:  $(date) | exit ${status}"
