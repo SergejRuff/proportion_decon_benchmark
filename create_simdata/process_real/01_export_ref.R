@@ -54,17 +54,17 @@ print(table(healthy_only$donor_id))
 # =====================================================================
 
 assay_use   <- DefaultAssay(healthy_only)
-gene_group  <- c("Rb", "Mrp", "MALAT1", "other_Rb", "chrM", "chrX", "chrY")
+# gene_group  <- c("Rb", "Mrp", "MALAT1", "other_Rb", "chrM", "chrX", "chrY")
 
-# 0 = no expression-based filtering inside cleanup.genes()
-exp_cells   <- 0
+# # 0 = no expression-based filtering inside cleanup.genes()
+# exp_cells   <- 0
 
 
-extra_regex_cleanup <- TRUE
-extra_regex <- "^MT-|^mt-|^MTRNR|^RPL[0-9]|^RPS[0-9]|^MRPL[0-9]|^MRPS[0-9]"
+# extra_regex_cleanup <- TRUE
+# extra_regex <- "^MT-|^mt-|^MTRNR|^RPL[0-9]|^RPS[0-9]|^MRPL[0-9]|^MRPS[0-9]"
 
-# max dense matrix size (GB) we are willing to build for cleanup.genes()
-max_dense_gb <- 8
+# # max dense matrix size (GB) we are willing to build for cleanup.genes()
+# max_dense_gb <- 8
 
 get_counts <- function(obj, assay = "RNA") {
   tryCatch(
@@ -217,12 +217,12 @@ stopifnot(identical(levels(healthy_only$celltype), celltype_levels_before))
 message("Filtered reference: ", nrow(healthy_only), " genes x ", ncol(healthy_only), " cells")
 message("Genes removed: ", length(genes_removed))
 
-chk <- rownames(healthy_only)
-message("Remaining MT- genes: ",       sum(grepl("^MT-|^mt-", chk)))
-message("Remaining RPL/RPS genes: ",   sum(grepl("^RPL[0-9]|^RPS[0-9]", chk)))
-message("Remaining MRPL/MRPS genes: ", sum(grepl("^MRPL[0-9]|^MRPS[0-9]", chk)))
-message("MALAT1 present: ",            "MALAT1" %in% chk)
-message("XIST present: ",              "XIST" %in% chk)
+# chk <- rownames(healthy_only)
+# message("Remaining MT- genes: ",       sum(grepl("^MT-|^mt-", chk)))
+# message("Remaining RPL/RPS genes: ",   sum(grepl("^RPL[0-9]|^RPS[0-9]", chk)))
+# message("Remaining MRPL/MRPS genes: ", sum(grepl("^MRPL[0-9]|^MRPS[0-9]", chk)))
+# message("MALAT1 present: ",            "MALAT1" %in% chk)
+# message("XIST present: ",              "XIST" %in% chk)
 
 print(table(healthy_only$celltype))
 
@@ -258,7 +258,7 @@ health_bulk <- quasar_sim_bulk(
   n_bulk_samples = NULL,
   cells_per_bulk = 500,
   cell_type_column = 'celltype',
-  # patient_id_column = 'donor_id',
+  patient_id_column = 'donor_id',
   seet = 100,  
   return_used_samples = TRUE,
   return_patient_metadata = TRUE,

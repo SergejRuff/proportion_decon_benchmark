@@ -22,17 +22,17 @@ celltype_col <- "cell_type"
 # only after deciding deliberately - see the notes at the end of the script.
 drop_celltypes <- character(0)
 
-gene_group  <- c("Rb", "Mrp", "MALAT1", "other_Rb", "chrM", "chrX", "chrY")
+# gene_group  <- c("Rb", "Mrp", "MALAT1", "other_Rb", "chrM", "chrX", "chrY")
 
-# 0 = no expression-based filtering inside cleanup.genes()
-exp_cells   <- 0
+# # 0 = no expression-based filtering inside cleanup.genes()
+# exp_cells   <- 0
 
-# symbol-based safety net for MT/ribosomal genes BayesPrism's lists may miss
-extra_regex_cleanup <- TRUE
-extra_regex <- "^MT-|^mt-|^MTRNR|^RPL[0-9]|^RPS[0-9]|^MRPL[0-9]|^MRPS[0-9]"
+# # symbol-based safety net for MT/ribosomal genes BayesPrism's lists may miss
+# extra_regex_cleanup <- TRUE
+# extra_regex <- "^MT-|^mt-|^MTRNR|^RPL[0-9]|^RPS[0-9]|^MRPL[0-9]|^MRPS[0-9]"
 
-# max dense matrix size (GB) we are willing to build for cleanup.genes()
-max_dense_gb <- 8
+# # max dense matrix size (GB) we are willing to build for cleanup.genes()
+# max_dense_gb <- 8
 
 # =====================================================================
 # 1) Helpers (identical logic to the PBMC script)
@@ -185,62 +185,62 @@ if (mean(grepl("^ENSG[0-9]+", rownames(counts_ref))) > 0.5) {
 # 4) BayesPrism gene cleanup
 # =====================================================================
 
-n_genes <- nrow(counts_ref)
-n_cells <- ncol(counts_ref)
-est_gb  <- n_genes * n_cells * 8 / 1e9
-message(sprintf("Dense matrix would be %.1f GB (%d genes x %d cells)",
-                est_gb, n_genes, n_cells))
+# n_genes <- nrow(counts_ref)
+# n_cells <- ncol(counts_ref)
+# est_gb  <- n_genes * n_cells * 8 / 1e9
+# message(sprintf("Dense matrix would be %.1f GB (%d genes x %d cells)",
+#                 est_gb, n_genes, n_cells))
 
-if (est_gb <= max_dense_gb) {
-  scrna <- as.matrix(Matrix::t(counts_ref))                 # cells x genes
-} else {
-  if (exp_cells != 0) {
-    stop("Matrix too large for a dense conversion but exp_cells != 0. ",
-         "Set exp_cells <- 0 or raise max_dense_gb.")
-  }
-  rng_state <- if (exists(".Random.seed", envir = .GlobalEnv)) {
-    get(".Random.seed", envir = .GlobalEnv)
-  } else NULL
-  probe_cells <- sample(colnames(counts_ref), min(500L, n_cells))
-  if (!is.null(rng_state)) assign(".Random.seed", rng_state, envir = .GlobalEnv)
-  message("Too large -> using a probe matrix of ", length(probe_cells),
-          " cells (all genes) for gene selection.")
-  scrna <- as.matrix(Matrix::t(counts_ref[, probe_cells, drop = FALSE]))
-}
+# if (est_gb <= max_dense_gb) {
+#   scrna <- as.matrix(Matrix::t(counts_ref))                 # cells x genes
+# } else {
+#   if (exp_cells != 0) {
+#     stop("Matrix too large for a dense conversion but exp_cells != 0. ",
+#          "Set exp_cells <- 0 or raise max_dense_gb.")
+#   }
+#   rng_state <- if (exists(".Random.seed", envir = .GlobalEnv)) {
+#     get(".Random.seed", envir = .GlobalEnv)
+#   } else NULL
+#   probe_cells <- sample(colnames(counts_ref), min(500L, n_cells))
+#   if (!is.null(rng_state)) assign(".Random.seed", rng_state, envir = .GlobalEnv)
+#   message("Too large -> using a probe matrix of ", length(probe_cells),
+#           " cells (all genes) for gene selection.")
+#   scrna <- as.matrix(Matrix::t(counts_ref[, probe_cells, drop = FALSE]))
+# }
 
-message("Matrix handed to BayesPrism: ", nrow(scrna), " cells x ", ncol(scrna), " genes")
+# message("Matrix handed to BayesPrism: ", nrow(scrna), " cells x ", ncol(scrna), " genes")
 
-message("Running cleanup.genes() ...")
-scrna.filtered <- cleanup.genes(input      = scrna,
-                                input.type = "count.matrix",
-                                species    = "hs",
-                                gene.group = gene_group,
-                                exp.cells  = exp_cells)
-message("After cleanup.genes(): ", ncol(scrna.filtered), " genes")
+# message("Running cleanup.genes() ...")
+# scrna.filtered <- cleanup.genes(input      = scrna,
+#                                 input.type = "count.matrix",
+#                                 species    = "hs",
+#                                 gene.group = gene_group,
+#                                 exp.cells  = exp_cells)
+# message("After cleanup.genes(): ", ncol(scrna.filtered), " genes")
 
-message("Running select.gene.type(gene.type = 'protein_coding') ...")
-scrna.filtered.pc <- select.gene.type(scrna.filtered, gene.type = "protein_coding")
+# message("Running select.gene.type(gene.type = 'protein_coding') ...")
+# scrna.filtered.pc <- select.gene.type(scrna.filtered, gene.type = "protein_coding")
 
-genes_keep <- colnames(scrna.filtered.pc)
-message("After protein-coding selection: ", length(genes_keep), " genes")
+# genes_keep <- colnames(scrna.filtered.pc)
+# message("After protein-coding selection: ", length(genes_keep), " genes")
 
-rm(scrna, scrna.filtered, scrna.filtered.pc, counts_ref); gc()
+# rm(scrna, scrna.filtered, scrna.filtered.pc, counts_ref); gc()
 
-if (extra_regex_cleanup) {
-  leftovers <- grep(extra_regex, genes_keep, value = TRUE)
-  if (length(leftovers) > 0) {
-    message("Additionally removing ", length(leftovers),
-            " MT/ribosomal genes missed by BayesPrism:")
-    print(leftovers)
-    genes_keep <- setdiff(genes_keep, leftovers)
-  } else {
-    message("No leftover MT/ribosomal genes after BayesPrism cleanup.")
-  }
-}
+# if (extra_regex_cleanup) {
+#   leftovers <- grep(extra_regex, genes_keep, value = TRUE)
+#   if (length(leftovers) > 0) {
+#     message("Additionally removing ", length(leftovers),
+#             " MT/ribosomal genes missed by BayesPrism:")
+#     print(leftovers)
+#     genes_keep <- setdiff(genes_keep, leftovers)
+#   } else {
+#     message("No leftover MT/ribosomal genes after BayesPrism cleanup.")
+#   }
+# }
 
-genes_keep    <- intersect(rownames(ref), genes_keep)   # keep order
-genes_removed <- setdiff(rownames(ref), genes_keep)
-stopifnot(length(genes_keep) > 0)
+# genes_keep    <- intersect(rownames(ref), genes_keep)   # keep order
+# genes_removed <- setdiff(rownames(ref), genes_keep)
+# stopifnot(length(genes_keep) > 0)
 
 # =====================================================================
 # 5) Subset and verify
@@ -267,12 +267,12 @@ stopifnot(identical(levels(ref[[celltype_col]][, 1]), celltype_levels_before))
 message("Filtered reference: ", nrow(ref), " genes x ", ncol(ref), " cells")
 message("Genes removed: ", length(genes_removed))
 
-chk <- rownames(ref)
-message("Remaining MT- genes: ",       sum(grepl("^MT-|^mt-", chk)))
-message("Remaining RPL/RPS genes: ",   sum(grepl("^RPL[0-9]|^RPS[0-9]", chk)))
-message("Remaining MRPL/MRPS genes: ", sum(grepl("^MRPL[0-9]|^MRPS[0-9]", chk)))
-message("MALAT1 present: ",            "MALAT1" %in% chk)
-message("XIST present: ",              "XIST" %in% chk)
+# chk <- rownames(ref)
+# message("Remaining MT- genes: ",       sum(grepl("^MT-|^mt-", chk)))
+# message("Remaining RPL/RPS genes: ",   sum(grepl("^RPL[0-9]|^RPS[0-9]", chk)))
+# message("Remaining MRPL/MRPS genes: ", sum(grepl("^MRPL[0-9]|^MRPS[0-9]", chk)))
+# message("MALAT1 present: ",            "MALAT1" %in% chk)
+# message("XIST present: ",              "XIST" %in% chk)
 
 print(table(ref[[celltype_col]][, 1]))
 
@@ -311,7 +311,7 @@ health_bulk <- quasar_sim_bulk(
   n_bulk_samples = NULL,
   cells_per_bulk = 500,
   cell_type_column = celltype_col,
-  # patient_id_column = 'donor_id',
+  patient_id_column = 'donor_id',
   seet = 100,   # <- kept verbatim; see note, this is probably meant to be seed
   return_used_samples = TRUE,
   return_patient_metadata = TRUE,
