@@ -2,22 +2,23 @@
 
 #SBATCH --job-name=dissect_time_ram
 #SBATCH --partition=grete:shared
-#SBATCH --gpus=1
+#SBATCH --gpus=A100:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=48:00:00
-#SBATCH --array=0-20%8
+#SBATCH --array=0-99%8
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
-# tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
-# task  20     REFERENCE     : 10,000 train / 1,000 test
+# HIV pseudobulks, sizes 100 ... 100,000, 5 repeats with different seeds:
+#   TRAINING-SIZE : train size varies, test fixed at 1,000
+#   TEST-SIZE     : test size varies, train fixed at 10,000
+# tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, ... 80-99 repeat 5
 #
-# sbatch run_dissect_time_ram.sh
-# DISSECT_PHASE=train   sbatch run_dissect_time_ram.sh
-# DISSECT_PHASE=predict sbatch run_dissect_time_ram.sh
+# sbatch run_dissect_python_time.sbatch
+# DISSECT_PHASE=train   sbatch run_dissect_python_time.sbatch
+# DISSECT_PHASE=predict sbatch run_dissect_python_time.sbatch
 
 set -uo pipefail
 
@@ -31,14 +32,14 @@ SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 
 PHASE=${DISSECT_PHASE:-both}
 
-OUTPUT_ROOT=${CODE}/output/dissect
+OUTPUT_ROOT=${CODE}/output/hiv/dissect_python
 
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 
 mkdir -p \
     "${OUTPUT_ROOT}" \
     "${LOG_DIR}" \
-    "${CODE}/experiments/dissect"
+    "${CODE}/experiments/hiv/dissect_python"
 
 LOG_BASE=${SLURM_JOB_NAME}-${PHASE}-${SLURM_ARRAY_JOB_ID}-${SLURM_ARRAY_TASK_ID}
 

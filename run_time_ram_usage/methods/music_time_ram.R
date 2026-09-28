@@ -2,12 +2,15 @@
 # =============================================================================
 # music_time_ram.R
 #
-# Runs MuSiC on one test pseudobulk file using train_dengue.RDS as the
+# Runs MuSiC on one HIV test pseudobulk file using train_hiv.RDS as the
 # single-cell reference, and writes ONLY the runtime and memory measurements.
 # The estimated proportions are deliberately discarded.
 #
-#   Rscript music_time_ram.R <n_bulk_samples>
-#     e.g. Rscript music_time_ram.R 46416
+# Every test size is run N_REPEATS times, each repeat with its own seed
+# (see time_ram_config.R), so mean and sd can be reported.
+#
+#   Rscript music_time_ram.R <task_id>
+#   Rscript music_time_ram.R list
 # =============================================================================
 
 rm(list = ls())
@@ -19,14 +22,11 @@ suppressPackageStartupMessages({
   library(MuSiC)
 })
 
-# ---- settings ---------------------------------------------------------------
-PROJ     <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
-BULK_DIR <- file.path(PROJ, "data/data_derived/dengue/time_ram/test_time_ram")
-SC_FILE  <- file.path(PROJ, "data/data_derived/dengue/time_ram/train_dengue.RDS")
-OUT_DIR  <- file.path(PROJ, "proportion_decon_benchmark/run_time_ram_usage/output/music")
+source("time_ram_config.R")
 
-CELLTYPE_COLUMN <- "cell_type"
-PATIENT_COLUMN  <- "sample_id"
+# ---- settings ---------------------------------------------------------------
+SC_FILE <- SC_TRAIN_FILE
+OUT_DIR <- method_out_dir("music")
 
 # ---- memory helpers ---------------------------------------------------------
 # VmHWM is the kernel's peak resident set size for this process: the honest
@@ -54,22 +54,26 @@ reset_peak_rss <- function() {
 gc_peak_mb <- function() sum(gc(full = TRUE)[, 6])
 
 # ---- arguments --------------------------------------------------------------
-args <- commandArgs(trailingOnly = TRUE)
-if (!length(args)) stop("usage: Rscript music_time_ram.R <n_bulk_samples>")
-n_bulks <- as.integer(args[[1]])
+jobs <- expand_repeats(reference_conditions())
+job  <- select_task(jobs)
 
-bulk_file <- file.path(BULK_DIR, sprintf("test_bulk_n%d.rds", n_bulks))
-dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
-out_file <- file.path(OUT_DIR, sprintf("music_test_n%09d.txt", n_bulks))
+n_bulks <- job$test_n
+rep_id  <- job$rep
+SEED    <- job$seed
+set.seed(SEED)
 
-cat(sprintf("bulk: %s\nsc:   %s\nout:  %s\n", bulk_file, SC_FILE, out_file))
+bulk_file <- test_bulk_file(n_bulks)
+out_file  <- file.path(OUT_DIR, sprintf("music_test_n%09d_rep%d.txt", n_bulks, rep_id))
+
+cat(sprintf("bulk: %s\nsc:   %s\nout:  %s\nrepeat: %d | seed: %d\n",
+            bulk_file, SC_FILE, out_file, rep_id, SEED))
 if (!file.exists(bulk_file)) stop("Bulk file not found: ", bulk_file)
 if (!file.exists(SC_FILE))   stop("Reference not found: ", SC_FILE)
 
 # ---- load -------------------------------------------------------------------
 load_start <- Sys.time()
 
-bulk_matrix <- as.matrix(readRDS(bulk_file))
+bulk_matrix <- as.matrix(bulk_expression(readRDS(bulk_file)))
 
 single_cell <- readRDS(SC_FILE)
 sce <- as.SingleCellExperiment(single_cell)
@@ -92,6 +96,7 @@ rss_after_load  <- current_rss_mb()
 peak_after_load <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 invisible(gc(reset = TRUE, full = TRUE))
+mon <- mem_monitor_start()
 
 # ---- run MuSiC --------------------------------------------------------------
 cat("running MuSiC\n"); flush(stdout())
@@ -118,6 +123,10 @@ system_seconds  <- unname((cpu_after - cpu_before)[["sys.self"]])
 wall_cpu        <- unname((cpu_after - cpu_before)[["elapsed"]])
 
 peak_music <- peak_rss_mb()
+
+ram_samples <- mem_monitor_stop(mon)
+phases <- list(total = phase_metrics(ram_samples, as.numeric(started), elapsed_seconds,
+                                     vmhwm_mb = if (reset_ok) peak_music else NA_real_))
 peak_total <- suppressWarnings(max(c(peak_after_load, peak_music), na.rm = TRUE))
 gc_peak    <- gc_peak_mb()
 
@@ -130,6 +139,8 @@ lines <- c(
   "units: time in milliseconds, memory in MiB (1 MiB = 1024 KiB, as sacct reports)",
   paste0("bulk_file: ", basename(bulk_file)),
   paste0("sc_file: ", basename(SC_FILE)),
+  sprintf("repeat: %d", rep_id),
+  sprintf("seed: %d", SEED),
   sprintf("n_bulk_samples: %d", n_bulk_samples),
   sprintf("n_genes_bulk: %d", n_genes_bulk),
   sprintf("n_genes_sc: %d", n_genes_sc),
@@ -161,6 +172,8 @@ lines <- c(
   paste0("music_version: ", as.character(packageVersion("MuSiC"))),
   paste0("finished_at: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
 )
+
+lines <- c(lines, metric_lines("music", "test_size", NA, n_bulks, phases))
 
 writeLines(lines, out_file)
 cat("\n"); cat(lines, sep = "\n"); cat("\n")

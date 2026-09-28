@@ -6,11 +6,14 @@ Runtime / memory benchmark for the official Python Scaden, using the .h5ad
 files written by convert_time_ram_to_h5ad.R. Predictions are discarded;
 only timings and memory are written.
 
-Two scaling experiments (task -> condition):
+Two scaling experiments on the HIV pseudobulks, sizes 100 ... 100,000:
 
-  tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
-  tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
-  task  20     REFERENCE     : 10,000 train / 1,000 test
+  TRAINING-SIZE : train size varies, test fixed at 1,000
+  TEST-SIZE     : test size varies, train fixed at 10,000
+
+Each of the 20 conditions is run 5 times with a different seed per repeat
+(time_ram_config.py): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
+repeat 5. The 10,000 / 1,000 reference condition is part of both series.
 
 Three times are recorded per run:
   T_train      scaden.train.training()
@@ -47,37 +50,24 @@ from scaden.process import processing          # noqa: E402
 from scaden.train import training              # noqa: E402
 from scaden.predict import prediction          # noqa: E402
 
+import time_ram_config as cfg                  # noqa: E402
+
 # =============================================================================
 # Paths
 # =============================================================================
 
-PROJ = Path("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
-H5AD = PROJ / "data/data_derived/dengue/time_ram/h5ad"
-
-TRAIN_DIR = H5AD / "train_time_ram"
-TEST_DIR = H5AD / "test_time_ram"
-STD_TRAIN = H5AD / "standard" / "train_bulk_n10000_trainstandard.h5ad"
-STD_TEST = H5AD / "standard" / "test_bulk_n1000_teststandard.h5ad"
-
-OUT_DIR = PROJ / "proportion_decon_benchmark/run_time_ram_usage/output/scaden_python"
+OUT_DIR = cfg.method_out_dir("scaden_python")
 WORK_ROOT = Path(os.environ.get("TMPDIR", "/tmp")) / "scaden_py_time_ram"
-
-OUT_DIR.mkdir(parents=True, exist_ok=True)
-
-TRAIN_SIZES = [1000, 1668, 2783, 4642, 7743, 12915, 21544, 35938, 59948, 100000]
-TEST_SIZES = [100, 278, 774, 2154, 5995, 16681, 46416, 129155, 359381, 1000000]
-STD_TRAIN_N = 10000
-STD_TEST_N = 1000
 
 # =============================================================================
 # Settings (Scaden defaults, overridable from the environment)
+# The seed is not a setting: it comes from the repeat (time_ram_config.py).
 # =============================================================================
 
 VAR_CUTOFF = float(os.environ.get("SCADEN_VAR_CUTOFF", 0.1))
 BATCH_SIZE = int(os.environ.get("SCADEN_BATCH_SIZE", 128))
 LEARNING_RATE = float(os.environ.get("SCADEN_LEARNING_RATE", 1e-4))
 NUM_STEPS = int(os.environ.get("SCADEN_NUM_STEPS", 5000))
-SEED = int(os.environ.get("SCADEN_SEED", 0))
 TRAIN_DATASETS = ""
 
 # Scaden trains for a FIXED number of steps, so training time does not depend
@@ -205,60 +195,32 @@ def h5ad_to_bulk_txt(test_path, out_txt):
 
 
 # =============================================================================
-# Task table
-# =============================================================================
-
-
-def build_jobs():
-    jobs = []
-    for n in TRAIN_SIZES:
-        jobs.append(("training_size", n, STD_TEST_N))
-    for n in TEST_SIZES:
-        jobs.append(("test_size", STD_TRAIN_N, n))
-    jobs.append(("reference", STD_TRAIN_N, STD_TEST_N))
-    return jobs
-
-
-def train_file_for(series, n):
-    return TRAIN_DIR / f"train_bulk_n{n}.h5ad" if series == "training_size" else STD_TRAIN
-
-
-def test_file_for(series, n):
-    return TEST_DIR / f"test_bulk_n{n}.h5ad" if series == "test_size" else STD_TEST
-
-
-# =============================================================================
 # Main
 # =============================================================================
 
 
 def main():
-    jobs = build_jobs()
+    jobs = cfg.expand_repeats(cfg.dl_conditions())
 
     if len(sys.argv) > 1 and sys.argv[1].lower() == "list":
-        for i, (series, tr, te) in enumerate(jobs):
-            print(f"  task {i:2d}  {series:14s} train={tr:>7}  test={te:>7}")
+        cfg.print_jobs(jobs)
         return
 
-    if len(sys.argv) > 1:
-        task = int(sys.argv[1])
-    else:
-        task = int(os.environ.get("SLURM_ARRAY_TASK_ID", -1))
-    if not 0 <= task < len(jobs):
-        raise SystemExit(f"task id {task} out of range (0-{len(jobs) - 1})")
+    task, (series, train_n, test_n, rep, seed) = cfg.resolve_task(
+        int(sys.argv[1]) if len(sys.argv) > 1 else None, jobs
+    )
+    train_path = cfg.train_file_for(series, train_n)
+    test_path = cfg.test_file_for(series, test_n)
 
-    series, train_n, test_n = jobs[task]
-    train_path = train_file_for(series, train_n)
-    test_path = test_file_for(series, test_n)
-
-    out_file = OUT_DIR / f"scaden_python_{series}_train{train_n:09d}_test{test_n:09d}.txt"
+    condition = cfg.condition_tag(series, train_n, test_n, rep)
+    out_file = OUT_DIR / f"scaden_python_{condition}.txt"
     work = WORK_ROOT / f"task{task}"
     if work.exists():
         shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
 
-    print(f"series: {series}\ntrain:  {train_path}\ntest:   {test_path}\n"
-          f"work:   {work}\nout:    {out_file}", flush=True)
+    print(f"series: {series}\nrepeat: {rep}\nseed:   {seed}\ntrain:  {train_path}\n"
+          f"test:   {test_path}\nwork:   {work}\nout:    {out_file}", flush=True)
 
     for p in (train_path, test_path):
         if not p.exists():
@@ -301,11 +263,13 @@ def main():
     peak_after_prep = peak_rss_mb()
     reset_ok = reset_peak_rss()
     gpu_reset()
+    monitor = cfg.MemoryMonitor()
 
     # ---- T_train ------------------------------------------------------------
     print("\n=== training ===", flush=True)
     status = "ok"
     t_train = float("nan")
+    train_epoch = time.time()
     train_started = time.perf_counter()
     cpu_before = time.process_time()
     try:
@@ -316,7 +280,7 @@ def main():
             batch_size=BATCH_SIZE,
             learning_rate=LEARNING_RATE,
             num_steps=num_steps,
-            seed=SEED,
+            seed=seed,
         )
         t_train = time.perf_counter() - train_started
     except Exception as exc:
@@ -328,22 +292,29 @@ def main():
 
     # ---- T_inference --------------------------------------------------------
     t_inference = float("nan")
+    infer_epoch = peak_infer = gpu_infer = cfg.NAN
+    reset_inf = False
     if status == "ok":
         print("\n=== inference ===", flush=True)
         pred_file = work / "predictions.txt"
+        reset_inf = reset_peak_rss()
+        gpu_reset()
+        infer_epoch = time.time()
         infer_started = time.perf_counter()
         try:
             prediction(
                 model_dir=str(model_dir),
                 data_path=str(bulk_txt),
                 out_name=str(pred_file),
-                seed=SEED,
+                seed=seed,
             )
             t_inference = time.perf_counter() - infer_started
             status = f"ok ({n_test_samples} samples predicted)"
         except Exception as exc:
             t_inference = time.perf_counter() - infer_started
             status = f"predict error: {exc!r}"
+        peak_infer = peak_rss_mb()
+        gpu_infer = gpu_peak_mb()
         # predictions are not exported
         pred_file.unlink(missing_ok=True)
 
@@ -351,7 +322,16 @@ def main():
     t_total = t_train + (0.0 if np.isnan(t_inference) else t_inference)
 
     peak_total = np.nanmax([peak_after_prep, peak_rss_mb()])
-    gpu_total = gpu_peak_mb()
+    gpu_total = np.nanmax([gpu_train, gpu_infer])
+
+    ram_samples = monitor.stop()
+    phases = {
+        "train": cfg.phase_metrics(ram_samples, [(train_epoch, t_train)],
+                                   peak_train if reset_ok else cfg.NAN, gpu_train),
+        "inference": cfg.phase_metrics(ram_samples, [(infer_epoch, t_inference)],
+                                       peak_infer if reset_inf else cfg.NAN, gpu_infer),
+    }
+    phases["total"] = cfg.total_metrics(ram_samples, phases)
 
     print("\nstatus:", status, flush=True)
 
@@ -374,7 +354,8 @@ def main():
         f"batch_size: {BATCH_SIZE}",
         f"learning_rate: {LEARNING_RATE}",
         f"var_cutoff: {VAR_CUTOFF}",
-        f"seed: {SEED}",
+        f"repeat: {rep}",
+        f"seed: {seed}",
         "",
         f"t_train_ms: {t_train * 1000:.3f}",
         f"t_inference_ms: {t_inference * 1000:.3f}",
@@ -400,6 +381,8 @@ def main():
         f"python_version: {sys.version.split()[0]}",
         f"finished_at: {time.strftime('%Y-%m-%d %H:%M:%S')}",
     ]
+
+    lines += cfg.metric_lines("scaden_python", series, train_n, test_n, phases)
 
     out_file.write_text("\n".join(lines) + "\n")
     print("\n" + "\n".join(lines), flush=True)

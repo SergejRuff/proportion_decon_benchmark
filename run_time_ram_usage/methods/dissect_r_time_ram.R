@@ -5,10 +5,13 @@
 # Runtime / memory benchmark for the DISSECT R implementation in quasar.
 # Predictions are discarded; only timings and memory are written.
 #
-# Two scaling experiments (task -> condition):
-#   tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
-#   tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
-#   task  20     REFERENCE     : 10,000 train / 1,000 test
+# Two scaling experiments on the HIV pseudobulks, sizes 100 ... 100,000:
+#   TRAINING-SIZE : train size varies, test fixed at 1,000
+#   TEST-SIZE     : test size varies, train fixed at 10,000
+#
+# Each of the 20 conditions is run 5 times with a different seed per repeat
+# (time_ram_config.R): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
+# repeat 5. Ensemble member m is seeded with seed + m - 1.
 #
 # Three times are recorded per run:
 #   T_train      dissect_prop_train()    ensemble training
@@ -82,6 +85,7 @@ dissect_prop_train <- function(processed,
                                device = c("auto", "cpu", "cuda"),
                                cuda_index = NULL,
                                model_dir = NULL,
+                               seed = 0L,
                                verbose = TRUE) {
 
   self <- NULL
@@ -179,7 +183,7 @@ dissect_prop_train <- function(processed,
   trained <- vector("list", length(models))
 
   for (m in seq_along(models)) {
-    model_seed <- m - 1L
+    model_seed <- as.integer(seed) + m - 1L
     set.seed(model_seed)
     torch_manual_seed(model_seed)
 
@@ -391,23 +395,10 @@ dissect_prop_predict <- function(fit, processed, verbose = TRUE) {
 }
 
 
-# ---- paths ------------------------------------------------------------------
-BASE <- paste0("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/",
-               "bulk_deconvolution/data/data_derived/dengue/time_ram")
-TRAIN_DIR <- file.path(BASE, "train_time_ram")
-TEST_DIR  <- file.path(BASE, "test_time_ram")
-STD_TRAIN <- file.path(BASE, "train_bulk_n10000_trainstandard.rds")
-STD_TEST  <- file.path(BASE, "test_bulk_n1000_teststandard.rds")
+# ---- paths, size grid, repeats and seeds ------------------------------------
+source("time_ram_config.R")
 
-OUT_DIR <- paste0("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/",
-                  "bulk_deconvolution/proportion_decon_benchmark/",
-                  "run_time_ram_usage/output/dissect_r")
-dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
-
-TRAIN_SIZES <- c(1000, 1668, 2783, 4642, 7743, 12915, 21544, 35938, 59948, 100000)
-TEST_SIZES  <- c(100, 278, 774, 2154, 5995, 16681, 46416, 129155, 359381, 1000000)
-STD_TRAIN_N <- 10000L
-STD_TEST_N  <- 1000L
+OUT_DIR <- method_out_dir("dissect_r")
 
 # ---- settings (dissect_prop defaults) ---------------------------------------
 env_num <- function(name, default) {
@@ -496,52 +487,25 @@ load_test <- function(path) {
 }
 
 # ---- task table -------------------------------------------------------------
-jobs <- rbind(
-  data.frame(series = "training_size", train_n = TRAIN_SIZES, test_n = STD_TEST_N),
-  data.frame(series = "test_size",     train_n = STD_TRAIN_N, test_n = TEST_SIZES),
-  data.frame(series = "reference",     train_n = STD_TRAIN_N, test_n = STD_TEST_N)
-)
-jobs$task_id <- seq_len(nrow(jobs)) - 1L
+jobs <- expand_repeats(dl_conditions())
+job  <- select_task(jobs)
 
-train_file_for <- function(series, n) {
-  if (series == "training_size") {
-    file.path(TRAIN_DIR, sprintf("train_bulk_n%d.rds", n))
-  } else {
-    STD_TRAIN
-  }
-}
-
-test_file_for <- function(series, n) {
-  if (series == "test_size") {
-    file.path(TEST_DIR, sprintf("test_bulk_n%d.rds", n))
-  } else {
-    STD_TEST
-  }
-}
-
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) && identical(tolower(args[[1]]), "list")) {
-  print(jobs[, c("task_id", "series", "train_n", "test_n")], row.names = FALSE)
-  quit(save = "no", status = 0)
-}
-if (!length(args)) stop("usage: Rscript dissect_r_time_ram.R <task_id|list>")
-
-task <- as.integer(args[[1]])
-i <- which(jobs$task_id == task)
-if (!length(i)) stop("task id ", task, " out of range (0-", max(jobs$task_id), ")")
-
-series  <- jobs$series[i]
-train_n <- jobs$train_n[i]
-test_n  <- jobs$test_n[i]
+series  <- job$series
+train_n <- job$train_n
+test_n  <- job$test_n
+rep_id  <- job$rep
+SEED    <- job$seed
 train_file <- train_file_for(series, train_n)
 test_file  <- test_file_for(series, test_n)
 
 out_file <- file.path(OUT_DIR,
-  sprintf("dissect_r_%s_train%09d_test%09d.txt", series, train_n, test_n))
+  sprintf("dissect_r_%s.txt", condition_tag(series, train_n, test_n, rep_id)))
 
-cat(sprintf("series: %s\ntrain:  %s (n=%d)\ntest:   %s (n=%d)\nout:    %s\n",
-            series, basename(train_file), train_n,
+cat(sprintf("series: %s\nrepeat: %d | seed: %d\ntrain:  %s (n=%d)\ntest:   %s (n=%d)\nout:    %s\n",
+            series, rep_id, SEED, basename(train_file), train_n,
             basename(test_file), test_n, out_file))
+
+set.seed(SEED)
 
 # ---- load + process (NOT timed) ---------------------------------------------
 sim_data <- load_train(train_file)
@@ -573,6 +537,7 @@ peak_after_prep <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 gpu_reset()
 invisible(gc(reset = TRUE, full = TRUE))
+mon <- mem_monitor_start()
 
 # ---- T_train ----------------------------------------------------------------
 cat("\n=== training ===\n"); flush(stdout())
@@ -590,23 +555,27 @@ fit <- tryCatch(
     mix = MIX,
     loss = LOSS,
     device = DEVICE,
+    seed = SEED,
     verbose = TRUE),
   error = function(e) { status <<- paste0("train error: ", conditionMessage(e)); NULL })
 
 t_train <- as.numeric(difftime(Sys.time(), train_started, units = "secs"))
 peak_train <- peak_rss_mb(); gpu_train <- gpu_peak_mb()
+infer_from <- NA_real_; peak_infer <- NA_real_; reset_inf <- FALSE
 
 # ---- T_inference ------------------------------------------------------------
 t_inference <- NA_real_
 if (!is.null(fit)) {
   cat("\n=== inference ===\n"); flush(stdout())
   gpu_reset()
+  reset_inf <- reset_peak_rss()
   infer_started <- Sys.time()
   result <- tryCatch(
     dissect_prop_predict(fit, processed, verbose = TRUE),
     error = function(e) { status <<- paste0("predict error: ",
                                             conditionMessage(e)); NULL })
   t_inference <- as.numeric(difftime(Sys.time(), infer_started, units = "secs"))
+  infer_from <- as.numeric(infer_started); peak_infer <- peak_rss_mb()
   if (!is.null(result)) status <- sprintf("ok (%d samples predicted)",
                                           nrow(result$fractions))
   rm(result)                              # predictions are not exported
@@ -617,6 +586,15 @@ t_total <- if (is.na(t_inference)) t_train else t_train + t_inference
 
 peak_total_rss <- suppressWarnings(max(c(peak_after_prep, peak_rss_mb()), na.rm = TRUE))
 gpu_total <- gpu_peak_mb()
+
+ram_samples <- mem_monitor_stop(mon)
+phases <- list(
+  train     = phase_metrics(ram_samples, as.numeric(train_started), t_train,
+                           if (reset_ok) peak_train else NA_real_, gpu_train),
+  inference = phase_metrics(ram_samples, infer_from, t_inference,
+                           if (reset_inf) peak_infer else NA_real_)
+)
+phases$total <- total_metrics(ram_samples, phases, gpu_total)
 gc_peak <- gc_peak_mb()
 
 rm(fit); invisible(gc()); gpu_reset()
@@ -633,6 +611,9 @@ lines <- c(
           TEST_IN_MIX),
   "      consistency term; raise it for the target to influence t_train",
   paste0("series: ", series),
+  sprintf("repeat: %d", rep_id),
+  sprintf("seed: %d", SEED),
+  sprintf("ensemble_member_seeds: %d .. %d", SEED, SEED + N_MODELS - 1L),
   paste0("train_file: ", basename(train_file)),
   paste0("test_file: ", basename(test_file)),
   sprintf("n_train_samples: %d", n_train_samples),
@@ -675,6 +656,8 @@ lines <- c(
   paste0("r_version: ", R.version.string),
   paste0("finished_at: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
 )
+
+lines <- c(lines, metric_lines("dissect_r", series, train_n, test_n, phases))
 
 writeLines(lines, out_file)
 cat("\n"); cat(lines, sep = "\n"); cat("\n")

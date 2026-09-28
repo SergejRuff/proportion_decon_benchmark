@@ -12,13 +12,18 @@
 #   test   vary the TEST bulk size   (h5ad/test_time_ram/test_bulk_n<N>.h5ad)
 #   train  vary the TRAIN bulk size  (h5ad/train_time_ram/train_bulk_n<N>.h5ad)
 #
+# Every size is run N_REPEATS times, each repeat with its own seed (see
+# time_ram_config.py). Tasks 0-9 are repeat 1 of every size, 10-19 repeat 2 ...
+#
 #   python rnasieve_time_ram.py <task_id> [--series test|train]
+#   python rnasieve_time_ram.py --list
 #
 # Units: time in milliseconds, memory in MiB.
 # =============================================================================
 
 import argparse
 import os
+import random
 import sys
 import time
 import warnings
@@ -31,6 +36,8 @@ import anndata as ad
 
 from rnasieve.preprocessing import model_from_raw_counts
 import rnasieve.algo as rna_algo
+
+import time_ram_config as cfg
 
 warnings.filterwarnings("ignore")
 
@@ -71,19 +78,11 @@ rna_algo._minimize_phi_row_grad = _minimize_phi_row_grad_fixed
 # Paths and settings
 # =============================================================================
 
-PROJ = Path("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
-H5AD = PROJ / "data/data_derived/dengue/time_ram/h5ad"
+REF_FILE = cfg.REF_H5AD
+OUT_DIR = cfg.method_out_dir("rnasieve")
 
-REF_FILE = H5AD / "reference" / "train_dengue.h5ad"
-OUT_DIR = PROJ / "proportion_decon_benchmark/run_time_ram_usage/output/rnasieve"
-
-TRAIN_SIZES = [1000, 1668, 2783, 4642, 7743, 12915, 21544, 35938, 59948, 100000]
-TEST_SIZES = [100, 278, 774, 2154, 5995, 16681, 46416, 129155, 359381, 1000000]
-
-CELLTYPE_COLUMN = "cell_type"
+CELLTYPE_COLUMN = cfg.CELLTYPE_COLUMN
 CI_SIG = 0.05          # 95% interval
-
-OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # =============================================================================
 # Memory helpers  (MiB)
@@ -156,26 +155,37 @@ def main():
     ap.add_argument("task", nargs="?", type=int, default=None)
     ap.add_argument("--series", choices=["test", "train"], default="test",
                     help="which pseudobulk series to vary (default: test)")
+    ap.add_argument("--list", action="store_true")
     opts = ap.parse_args()
+
+    jobs = [(n, rep, cfg.repeat_seed(rep))
+            for rep in range(1, cfg.N_REPEATS + 1) for n in cfg.SIZES]
+
+    if opts.list:
+        for i, (n, rep, seed) in enumerate(jobs):
+            print(f"  task {i:3d}  n={n:>7}  rep={rep}  seed={seed}")
+        return
 
     task = opts.task
     if task is None:
         task = int(os.environ.get("SLURM_ARRAY_TASK_ID", -1))
-    if task < 0:
-        raise SystemExit("usage: python rnasieve_time_ram.py <task_id> [--series test|train]")
+    if not 0 <= task < len(jobs):
+        raise SystemExit(f"task id {task} out of range (0-{len(jobs) - 1})")
+
+    n_bulks, rep, seed = jobs[task]
+    random.seed(seed)
+    np.random.seed(seed)
 
     if opts.series == "test":
-        n_bulks = TEST_SIZES[task]
-        bulk_path = H5AD / "test_time_ram" / f"test_bulk_n{n_bulks}.h5ad"
+        bulk_path = cfg.test_h5ad(n_bulks)
     else:
-        n_bulks = TRAIN_SIZES[task]
-        bulk_path = H5AD / "train_time_ram" / f"train_bulk_n{n_bulks}.h5ad"
+        bulk_path = cfg.train_h5ad(n_bulks)
 
-    out_file = OUT_DIR / f"rnasieve_{opts.series}_n{n_bulks:09d}.txt"
+    out_file = OUT_DIR / f"rnasieve_{opts.series}_n{n_bulks:09d}_rep{rep}.txt"
 
-    print(f"series:    {opts.series}\nbulk size: {n_bulks}\n"
-          f"bulk:      {bulk_path}\nref:       {REF_FILE}\nout:       {out_file}",
-          flush=True)
+    print(f"series:    {opts.series}\nbulk size: {n_bulks}\nrepeat:    {rep}\n"
+          f"seed:      {seed}\nbulk:      {bulk_path}\nref:       {REF_FILE}\n"
+          f"out:       {out_file}", flush=True)
 
     # ---- load and prepare (outside the measured method time) ----------------
     load_start = time.perf_counter()
@@ -211,10 +221,12 @@ def main():
     rss_after_load = current_rss_mb()
     peak_after_load = peak_rss_mb()
     reset_ok = reset_peak_rss()
+    monitor = cfg.MemoryMonitor()
 
     # ---- run RNA-Sieve ------------------------------------------------------
     print("running RNA-Sieve", flush=True)
 
+    started_epoch = time.time()
     started = time.perf_counter()
     cpu_before = time.process_time()
     fit_seconds = predict_seconds = ci_seconds = float("nan")
@@ -242,6 +254,12 @@ def main():
     cpu_seconds = time.process_time() - cpu_before
 
     peak_method = peak_rss_mb()
+
+    ram_samples = monitor.stop()
+    phases = {"total": cfg.phase_metrics(
+        ram_samples, [(started_epoch, elapsed_seconds)],
+        vmhwm_mb=peak_method if reset_ok else cfg.NAN,
+    )}
     peak_total = np.nanmax([peak_after_load, peak_method])
 
     print("status:", status, flush=True)
@@ -256,6 +274,8 @@ def main():
         f"ref_file: {REF_FILE.name}",
         "ci_level: 0.95",
         f"ci_sig_passed: {CI_SIG}",
+        f"repeat: {rep}",
+        f"seed: {seed}",
         f"n_bulk_samples: {n_bulk_samples}",
         f"n_genes_shared: {n_genes}",
         f"n_cells: {n_cells}",
@@ -285,6 +305,12 @@ def main():
         f"anndata_version: {ad.__version__}",
         f"finished_at: {time.strftime('%Y-%m-%d %H:%M:%S')}",
     ]
+
+    lines += cfg.metric_lines(
+        "rnasieve",
+        "test_size" if opts.series == "test" else "train_bulks_as_input",
+        None, n_bulks, phases,
+    )
 
     out_file.write_text("\n".join(lines) + "\n")
     print("\n" + "\n".join(lines), flush=True)

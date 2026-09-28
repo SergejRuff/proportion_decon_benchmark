@@ -1,19 +1,20 @@
 #!/bin/bash
 #SBATCH --job-name=tape_highres_time_ram
 #SBATCH --partition=grete:shared
-#SBATCH --gpus=1
+#SBATCH --gpus=A100:1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=48:00:00
-#SBATCH --array=0-20%4
+#SBATCH --array=0-99%4
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 # TAPE, adaptive mode = "high-resolution"
 #
-# tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
-# tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
-# task  20     REFERENCE     : 10,000 train / 1,000 test
+# HIV pseudobulks, sizes 100 ... 100,000, 5 repeats with different seeds:
+#   TRAINING-SIZE : train size varies, test fixed at 1,000
+#   TEST-SIZE     : test size varies, train fixed at 10,000
+# tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, ... 80-99 repeat 5
 
 set -uo pipefail
 
@@ -21,7 +22,7 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
 
-OUTPUT_ROOT=${CODE}/output/tape_highres
+OUTPUT_ROOT=${CODE}/output/hiv/tape_highres_r
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"

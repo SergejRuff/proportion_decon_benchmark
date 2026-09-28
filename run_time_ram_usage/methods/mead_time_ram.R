@@ -2,14 +2,17 @@
 # =============================================================================
 # mead_time_ram.R
 #
-# Runs MEAD on one test pseudobulk file using train_dengue.RDS as the
+# Runs MEAD on one HIV test pseudobulk file using train_hiv.RDS as the
 # single-cell reference, and writes ONLY the runtime and memory measurements.
 # The estimated proportions and CIs are deliberately discarded.
 #
 # 95% CI only.
 #
-#   Rscript mead_time_ram.R <n_bulk_samples>
-#     e.g. Rscript mead_time_ram.R 46416
+# Every test size is run N_REPEATS times, each repeat with its own seed
+# (see time_ram_config.R), so mean and sd can be reported.
+#
+#   Rscript mead_time_ram.R <task_id>
+#   Rscript mead_time_ram.R list
 # =============================================================================
 
 rm(list = ls())
@@ -21,16 +24,12 @@ suppressPackageStartupMessages({
   library(Matrix)
 })
 
-set.seed(0)
+source("time_ram_config.R")
 
 # ---- settings ---------------------------------------------------------------
-PROJ     <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
-BULK_DIR <- file.path(PROJ, "data/data_derived/dengue/time_ram/test_time_ram")
-SC_FILE  <- file.path(PROJ, "data/data_derived/dengue/time_ram/train_dengue.RDS")
-OUT_DIR  <- file.path(PROJ, "proportion_decon_benchmark/run_time_ram_usage/output/mead")
+SC_FILE <- SC_TRAIN_FILE
+OUT_DIR <- method_out_dir("mead")
 
-CELLTYPE_COLUMN <- "cell_type"
-PATIENT_COLUMN  <- "sample_id"
 CI_LEVEL        <- 0.95
 N_PSEUDO        <- 3L     # bootstrap cells used to fill each short reference group
 
@@ -110,22 +109,26 @@ unwrap <- function(x) {
 }
 
 # ---- arguments --------------------------------------------------------------
-args <- commandArgs(trailingOnly = TRUE)
-if (!length(args)) stop("usage: Rscript mead_time_ram.R <n_bulk_samples>")
-n_bulks <- as.integer(args[[1]])
+jobs <- expand_repeats(reference_conditions())
+job  <- select_task(jobs)
 
-bulk_file <- file.path(BULK_DIR, sprintf("test_bulk_n%d.rds", n_bulks))
-dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
-out_file <- file.path(OUT_DIR, sprintf("mead_test_n%09d.txt", n_bulks))
+n_bulks <- job$test_n
+rep_id  <- job$rep
+SEED    <- job$seed
+set.seed(SEED)
 
-cat(sprintf("bulk: %s\nsc:   %s\nout:  %s\n", bulk_file, SC_FILE, out_file))
+bulk_file <- test_bulk_file(n_bulks)
+out_file  <- file.path(OUT_DIR, sprintf("mead_test_n%09d_rep%d.txt", n_bulks, rep_id))
+
+cat(sprintf("bulk: %s\nsc:   %s\nout:  %s\nrepeat: %d | seed: %d\n",
+            bulk_file, SC_FILE, out_file, rep_id, SEED))
 if (!file.exists(bulk_file)) stop("Bulk file not found: ", bulk_file)
 if (!file.exists(SC_FILE))   stop("Reference not found: ", SC_FILE)
 
 # ---- load + prepare (not part of the measured method time) ------------------
 load_start <- Sys.time()
 
-expr <- collapse_dupe_genes(readRDS(bulk_file))
+expr <- collapse_dupe_genes(bulk_expression(readRDS(bulk_file)))
 
 single_cell <- readRDS(SC_FILE)
 single_cell$individual <- as.character(single_cell[[PATIENT_COLUMN]][, 1])
@@ -150,7 +153,7 @@ colData(sce)$individual <- as.character(colData(sce)$individual)
 reducedDims(sce) <- list(); altExps(sce) <- list()
 
 prep_start <- Sys.time()
-completed      <- complete_design_by_bootstrap(sce, n_pseudo = N_PSEUDO, seed = 0)
+completed      <- complete_design_by_bootstrap(sce, n_pseudo = N_PSEUDO, seed = SEED)
 sce            <- completed$sce
 n_pseudo_added <- completed$n_added
 rm(completed)
@@ -171,6 +174,8 @@ rss_after_load  <- current_rss_mb()
 peak_after_load <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 invisible(gc(reset = TRUE, full = TRUE))
+set.seed(SEED)
+mon <- mem_monitor_start()
 
 # ---- run MEAD ---------------------------------------------------------------
 cat("running MEAD\n"); flush(stdout())
@@ -208,6 +213,10 @@ system_seconds  <- unname((cpu_after - cpu_before)[["sys.self"]])
 wall_cpu        <- unname((cpu_after - cpu_before)[["elapsed"]])
 
 peak_mead  <- peak_rss_mb()
+
+ram_samples <- mem_monitor_stop(mon)
+phases <- list(total = phase_metrics(ram_samples, as.numeric(started), elapsed_seconds,
+                                     vmhwm_mb = if (reset_ok) peak_mead else NA_real_))
 peak_total <- suppressWarnings(max(c(peak_after_load, peak_mead), na.rm = TRUE))
 gc_peak    <- gc_peak_mb()
 
@@ -221,6 +230,8 @@ lines <- c(
   paste0("bulk_file: ", basename(bulk_file)),
   paste0("sc_file: ", basename(SC_FILE)),
   sprintf("ci_level: %.2f", CI_LEVEL),
+  sprintf("repeat: %d", rep_id),
+  sprintf("seed: %d", SEED),
   sprintf("n_bulk_samples: %d", n_bulk_samples),
   sprintf("n_genes_shared: %d", n_genes),
   sprintf("n_cells: %d", n_cells),
@@ -255,6 +266,8 @@ lines <- c(
   paste0("mead_version: ", as.character(packageVersion("MEAD"))),
   paste0("finished_at: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
 )
+
+lines <- c(lines, metric_lines("mead", "test_size", NA, n_bulks, phases))
 
 writeLines(lines, out_file)
 cat("\n"); cat(lines, sep = "\n"); cat("\n")

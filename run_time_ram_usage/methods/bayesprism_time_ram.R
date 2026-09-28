@@ -2,12 +2,15 @@
 # =============================================================================
 # bayesprism_time_ram.R
 #
-# Runs BayesPrism on one test pseudobulk file using train_dengue.RDS as the
+# Runs BayesPrism on one HIV test pseudobulk file using train_hiv.RDS as the
 # single-cell reference, and writes ONLY the runtime and memory measurements.
 # The posterior estimates are deliberately discarded.
 #
-#   Rscript bayesprism_time_ram.R <n_bulk_samples>
-#     e.g. Rscript bayesprism_time_ram.R 46416
+# Every test size is run N_REPEATS times, each repeat with its own seed
+# (see time_ram_config.R), so mean and sd can be reported.
+#
+#   Rscript bayesprism_time_ram.R <task_id>
+#   Rscript bayesprism_time_ram.R list
 # =============================================================================
 
 rm(list = ls())
@@ -19,15 +22,12 @@ suppressPackageStartupMessages({
   library(Matrix)
 })
 
-set.seed(0)
+source("time_ram_config.R")
 
 # ---- settings ---------------------------------------------------------------
-PROJ     <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
-BULK_DIR <- file.path(PROJ, "data/data_derived/dengue/time_ram/test_time_ram")
-SC_FILE  <- file.path(PROJ, "data/data_derived/dengue/time_ram/train_dengue.RDS")
-OUT_DIR  <- file.path(PROJ, "proportion_decon_benchmark/run_time_ram_usage/output/bayesprism")
+SC_FILE <- SC_TRAIN_FILE
+OUT_DIR <- method_out_dir("bayesprism")
 
-CELLTYPE_COLUMN  <- "cell_type"
 OUTLIER_CUT      <- 0.01
 OUTLIER_FRACTION <- 0.1
 
@@ -73,23 +73,26 @@ validate_and_extract_sc_data <- function(sc_object) {
 }
 
 # ---- arguments --------------------------------------------------------------
-args <- commandArgs(trailingOnly = TRUE)
-if (!length(args)) stop("usage: Rscript bayesprism_time_ram.R <n_bulk_samples>")
-n_bulks <- as.integer(args[[1]])
+jobs <- expand_repeats(reference_conditions())
+job  <- select_task(jobs)
 
-bulk_file <- file.path(BULK_DIR, sprintf("test_bulk_n%d.rds", n_bulks))
-dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
-out_file <- file.path(OUT_DIR, sprintf("bayesprism_test_n%09d.txt", n_bulks))
+n_bulks <- job$test_n
+rep_id  <- job$rep
+SEED    <- job$seed
+set.seed(SEED)
 
-cat(sprintf("bulk:  %s\nsc:    %s\nout:   %s\ncores: %d\n",
-            bulk_file, SC_FILE, out_file, N_CORES))
+bulk_file <- test_bulk_file(n_bulks)
+out_file  <- file.path(OUT_DIR, sprintf("bayesprism_test_n%09d_rep%d.txt", n_bulks, rep_id))
+
+cat(sprintf("bulk:  %s\nsc:    %s\nout:   %s\ncores: %d\nrepeat: %d | seed: %d\n",
+            bulk_file, SC_FILE, out_file, N_CORES, rep_id, SEED))
 if (!file.exists(bulk_file)) stop("Bulk file not found: ", bulk_file)
 if (!file.exists(SC_FILE))   stop("Reference not found: ", SC_FILE)
 
 # ---- load + prepare (not part of the measured method time) ------------------
 load_start <- Sys.time()
 
-bulks <- as.matrix(readRDS(bulk_file))          # genes x samples
+bulks <- as.matrix(bulk_expression(readRDS(bulk_file)))   # genes x samples
 
 single_cell <- readRDS(SC_FILE)
 extract_sc  <- validate_and_extract_sc_data(single_cell)
@@ -129,6 +132,7 @@ rss_after_load  <- current_rss_mb()
 peak_after_load <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 invisible(gc(reset = TRUE, full = TRUE))
+mon <- mem_monitor_start()
 
 # ---- run BayesPrism ---------------------------------------------------------
 cat("running BayesPrism\n"); flush(stdout())
@@ -152,7 +156,8 @@ status <- tryCatch({
   prism_seconds <<- as.numeric(difftime(Sys.time(), t0, units = "secs"))
 
   t1 <- Sys.time()
-  bp_res <- run.prism(prism = myPrism, n.cores = N_CORES)
+  bp_res <- run.prism(prism = myPrism, n.cores = N_CORES,
+                      gibbs.control = list(seed = SEED))
   run_seconds <<- as.numeric(difftime(Sys.time(), t1, units = "secs"))
 
   rm(bp_res, myPrism)          # results are not exported
@@ -167,6 +172,10 @@ child_user      <- unname((cpu_after - cpu_before)[["user.child"]])
 child_system    <- unname((cpu_after - cpu_before)[["sys.child"]])
 
 peak_bp    <- peak_rss_mb()
+
+ram_samples <- mem_monitor_stop(mon)
+phases <- list(total = phase_metrics(ram_samples, as.numeric(started), elapsed_seconds,
+                                     vmhwm_mb = if (reset_ok) peak_bp else NA_real_))
 peak_total <- suppressWarnings(max(c(peak_after_load, peak_bp), na.rm = TRUE))
 gc_peak    <- gc_peak_mb()
 
@@ -179,6 +188,8 @@ lines <- c(
   "units: time in milliseconds, memory in MiB (1 MiB = 1024 KiB, as sacct reports)",
   paste0("bulk_file: ", basename(bulk_file)),
   paste0("sc_file: ", basename(SC_FILE)),
+  sprintf("repeat: %d", rep_id),
+  sprintf("seed: %d", SEED),
   sprintf("n_cores: %d", N_CORES),
   sprintf("outlier_cut: %s", OUTLIER_CUT),
   sprintf("outlier_fraction: %s", OUTLIER_FRACTION),
@@ -215,6 +226,8 @@ lines <- c(
   paste0("bayesprism_version: ", as.character(packageVersion("BayesPrism"))),
   paste0("finished_at: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
 )
+
+lines <- c(lines, metric_lines("bayesprism", "test_size", NA, n_bulks, phases))
 
 writeLines(lines, out_file)
 cat("\n"); cat(lines, sep = "\n"); cat("\n")

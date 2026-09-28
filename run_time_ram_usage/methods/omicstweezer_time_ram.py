@@ -13,10 +13,13 @@ deconvolution.predict() directly.
   --phase train    train and save the ensemble, record T_train
   --phase predict  load a saved ensemble and score, record T_inference
 
-Two scaling experiments (task -> condition):
-  tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
-  tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
-  task  20     REFERENCE     : 10,000 train / 1,000 test
+Two scaling experiments on the HIV pseudobulks, sizes 100 ... 100,000:
+  TRAINING-SIZE : train size varies, test fixed at 1,000
+  TEST-SIZE     : test size varies, train fixed at 10,000
+
+Each of the 20 conditions is run 5 times with a different seed per repeat
+(time_ram_config.py): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
+repeat 5.
 
 Gene intersection, MinMax scaling and ProcessInputData are run but never
 counted towards any reported time.
@@ -46,32 +49,18 @@ from sklearn.preprocessing import MinMaxScaler
 
 from OmicsTweezer import deconvolution
 
+import time_ram_config as cfg
+
 warnings.filterwarnings("ignore")
 
-PROJ = Path("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
-H5AD = PROJ / "data/data_derived/dengue/time_ram/h5ad"
-TRAIN_DIR = H5AD / "train_time_ram"
-TEST_DIR = H5AD / "test_time_ram"
-STD_TRAIN = H5AD / "standard" / "train_bulk_n10000_trainstandard.h5ad"
-STD_TEST = H5AD / "standard" / "test_bulk_n1000_teststandard.h5ad"
-
-BASE = PROJ / "proportion_decon_benchmark/run_time_ram_usage"
-OUT_DIR = BASE / "output/omicstweezer_python"
-MODEL_ROOT = BASE / "models/omicstweezer_python"
-
-OUT_DIR.mkdir(parents=True, exist_ok=True)
+OUT_DIR = cfg.method_out_dir("omicstweezer_python")
+MODEL_ROOT = cfg.BASE / "models/hiv/omicstweezer_python"
 MODEL_ROOT.mkdir(parents=True, exist_ok=True)
-
-TRAIN_SIZES = [1000, 1668, 2783, 4642, 7743, 12915, 21544, 35938, 59948, 100000]
-TEST_SIZES = [100, 278, 774, 2154, 5995, 16681, 46416, 129155, 359381, 1000000]
-STD_TRAIN_N = 10000
-STD_TEST_N = 1000
 
 SCALE = os.environ.get("OT_SCALE", "1") != "0"
 OT_WEIGHT = float(os.environ.get("OT_WEIGHT", 1))
 BATCH_SIZE = int(os.environ.get("OT_BATCH_SIZE", 128))
 EPOCHS = int(os.environ.get("OT_EPOCHS", 30))
-SEED = int(os.environ.get("OT_SEED", 42))
 CELLTYPE_UNS_KEY = "cell_types"
 
 
@@ -137,7 +126,7 @@ def get_celltypes(adata):
     return list(numeric.columns)
 
 
-def prepare(train_path, test_path):
+def prepare(train_path, test_path, seed):
     """
     Intersect genes, scale, attach placeholder target obs and run
     ProcessInputData. Never counted towards any reported time.
@@ -172,15 +161,11 @@ def prepare(train_path, test_path):
     n_train_samples = int(train_sub.n_obs)
     n_test_samples = int(test_sub.n_obs)
 
-    # OmicsTweezer expects cell-type columns in target obs.
-    if test_sub.n_obs > train_sub.n_obs:
-        raise SystemExit(
-            f"The target has {test_sub.n_obs} samples but the training "
-            f"pseudobulk only {train_sub.n_obs}. OmicsTweezer tiles the "
-            f"training obs as placeholder target labels and cannot go past "
-            f"that. Use a larger training pseudobulk for this condition."
-        )
-    placeholder = train_sub.obs.iloc[:test_sub.n_obs].copy()
+    # OmicsTweezer expects cell-type columns in target obs. The values are
+    # placeholders that do not affect the prediction, so the training obs are
+    # tiled when the target is larger than the training pseudobulk.
+    reps = int(np.ceil(test_sub.n_obs / train_sub.n_obs))
+    placeholder = pd.concat([train_sub.obs] * reps, axis=0).iloc[:test_sub.n_obs].copy()
     placeholder.index = test_sub.obs_names
     test_sub.obs = placeholder
 
@@ -196,7 +181,7 @@ def prepare(train_path, test_path):
         test_sub,
         sep="\t",
         sparse=False,
-        seed=SEED,
+        seed=seed,
     )
 
     plt.close("all")            # ProcessInputData leaves figures open
@@ -213,56 +198,35 @@ def prepare(train_path, test_path):
     }
 
 
-# ------------------------------------------------------------------ jobs ----
-
-def build_jobs():
-    jobs = [("training_size", n, STD_TEST_N) for n in TRAIN_SIZES]
-    jobs += [("test_size", STD_TRAIN_N, n) for n in TEST_SIZES]
-    jobs.append(("reference", STD_TRAIN_N, STD_TEST_N))
-    return jobs
-
-
-def train_file_for(series, n):
-    return TRAIN_DIR / f"train_bulk_n{n}.h5ad" if series == "training_size" else STD_TRAIN
-
-
-def test_file_for(series, n):
-    return TEST_DIR / f"test_bulk_n{n}.h5ad" if series == "test_size" else STD_TEST
-
-
 # ------------------------------------------------------------------ main ----
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("task", nargs="?", type=int, default=None)
     ap.add_argument("--phase", choices=["train", "predict", "both"], default="both")
+    ap.add_argument("--list", action="store_true")
     opts = ap.parse_args()
 
-    jobs = build_jobs()
+    jobs = cfg.expand_repeats(cfg.dl_conditions())
 
-    if opts.task is not None and opts.task == -1:
-        for i, (series, tr, te) in enumerate(jobs):
-            print(f"  task {i:2d}  {series:14s} train={tr:>7}  test={te:>7}")
+    if opts.list:
+        cfg.print_jobs(jobs)
         return
 
-    task = opts.task
-    if task is None:
-        task = int(os.environ.get("SLURM_ARRAY_TASK_ID", -2))
-    if not 0 <= task < len(jobs):
-        raise SystemExit(f"task id {task} out of range (0-{len(jobs) - 1})")
+    task, (series, train_n, test_n, rep, seed) = cfg.resolve_task(opts.task, jobs)
+    train_path = cfg.train_file_for(series, train_n)
+    test_path = cfg.test_file_for(series, test_n)
 
-    series, train_n, test_n = jobs[task]
-    train_path = train_file_for(series, train_n)
-    test_path = test_file_for(series, test_n)
-
-    condition = f"{series}_train{train_n:09d}_test{test_n:09d}"
+    condition = cfg.condition_tag(series, train_n, test_n, rep)
     model_dir = MODEL_ROOT / condition
     target_cache = model_dir / "processed_target.npy"
-    out_file = OUT_DIR / f"omicstweezer_{opts.phase}_{condition}.txt"
+    out_file = OUT_DIR / f"omicstweezer_python_{opts.phase}_{condition}.txt"
 
-    print(f"phase:  {opts.phase}\nseries: {series}\ntrain:  {train_path}\n"
-          f"test:   {test_path}\nmodels: {model_dir}\nout:    {out_file}",
-          flush=True)
+    print(f"phase:  {opts.phase}\nseries: {series}\nrepeat: {rep}\nseed:   {seed}\n"
+          f"train:  {train_path}\ntest:   {test_path}\nmodels: {model_dir}\n"
+          f"out:    {out_file}", flush=True)
+
+    deconvolution.set_seed(seed)
 
     # ---- preparation (never timed) -----------------------------------------
     prep_start = time.perf_counter()
@@ -285,7 +249,7 @@ def main():
                 raise SystemExit(
                     f"{p} not found - run convert_time_ram_to_h5ad.R first"
                 )
-        data = prepare(train_path, test_path)
+        data = prepare(train_path, test_path, seed)
 
     prep_seconds = time.perf_counter() - prep_start
 
@@ -293,18 +257,22 @@ def main():
     peak_after_prep = peak_rss_mb()
     reset_ok = reset_peak_rss()
     gpu_reset()
+    monitor = cfg.MemoryMonitor()
 
     status = "ok"
     t_train = float("nan")
     t_inference = float("nan")
     peak_train = float("nan")
     gpu_train = float("nan")
+    train_epoch = infer_epoch = peak_infer = gpu_infer = cfg.NAN
+    reset_inf = False
     models = None
 
     # ---- T_train ------------------------------------------------------------
     if opts.phase in ("train", "both"):
         print("\n=== training ===", flush=True)
-        deconvolution.set_seed(SEED)
+        deconvolution.set_seed(seed)
+        train_epoch = time.time()
         t0 = time.perf_counter()
         try:
             models = deconvolution.train(
@@ -316,7 +284,7 @@ def main():
                 batch_size=BATCH_SIZE,
                 epochs=EPOCHS,
                 device=None,
-                seed=SEED,
+                seed=seed,
                 model_dir=str(model_dir),
             )
             t_train = time.perf_counter() - t0
@@ -335,7 +303,9 @@ def main():
     # ---- T_inference --------------------------------------------------------
     if opts.phase in ("predict", "both") and not status.startswith("train error"):
         print("\n=== inference ===", flush=True)
+        reset_inf = reset_peak_rss()
         gpu_reset()
+        infer_epoch = time.time()
         t1 = time.perf_counter()
         try:
             if models is not None:
@@ -352,11 +322,22 @@ def main():
         except Exception as exc:
             t_inference = time.perf_counter() - t1
             status = f"predict error: {exc!r}"
+        peak_infer = peak_rss_mb()
+        gpu_infer = gpu_peak_mb()
 
     t_total = np.nansum([t_train, t_inference])
 
     peak_total = np.nanmax([peak_after_prep, peak_rss_mb()])
-    gpu_total = gpu_peak_mb()
+    gpu_total = np.nanmax([gpu_train, gpu_infer])
+
+    ram_samples = monitor.stop()
+    phases = {
+        "train": cfg.phase_metrics(ram_samples, [(train_epoch, t_train)],
+                                   peak_train if reset_ok else cfg.NAN, gpu_train),
+        "inference": cfg.phase_metrics(ram_samples, [(infer_epoch, t_inference)],
+                                       peak_infer if reset_inf else cfg.NAN, gpu_infer),
+    }
+    phases["total"] = cfg.total_metrics(ram_samples, phases)
 
     print("\nstatus:", status, flush=True)
 
@@ -382,7 +363,8 @@ def main():
         f"batch_size: {BATCH_SIZE}",
         f"ot_weight: {OT_WEIGHT}",
         f"minmax_scaled: {SCALE}",
-        f"seed: {SEED}",
+        f"repeat: {rep}",
+        f"seed: {seed}",
         f"cuda_available: {torch.cuda.is_available()}",
         "",
         f"t_train_ms: {t_train * 1000:.3f}",
@@ -409,6 +391,8 @@ def main():
         f"torch_version: {torch.__version__}",
         f"finished_at: {time.strftime('%Y-%m-%d %H:%M:%S')}",
     ]
+
+    lines += cfg.metric_lines("omicstweezer_python", series, train_n, test_n, phases)
 
     out_file.write_text("\n".join(lines) + "\n")
     print("\n" + "\n".join(lines), flush=True)

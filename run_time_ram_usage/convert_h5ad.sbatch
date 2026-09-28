@@ -5,18 +5,16 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=240G
 #SBATCH --time=24:00:00
-#SBATCH --array=0-22%12
+#SBATCH --array=0-20%12
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Converts the dengue time/RAM inputs to .h5ad with quasar_h5adexporter().
+# Converts the HIV time/RAM inputs to .h5ad with quasar_h5adexporter().
 # The container IS required here: the script sources quasar.
 #
-#   task  0-9   train_time_ram/train_bulk_n<N>.rds
+#   task  0-9   train_time_ram/train_bulk_n<N>.rds  (fractions written to obs)
 #   task 10-19  test_time_ram/test_bulk_n<N>.rds
-#   task 20     train_bulk_n10000_trainstandard.rds
-#   task 21     test_bulk_n1000_teststandard.rds
-#   task 22     train_dengue.RDS  (single cell reference)
+#   task 20     train_hiv.RDS  (single cell reference)
 
 set -uo pipefail
 
@@ -24,8 +22,8 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
 
-OUTPUT_ROOT=${PROJ}/bulk_deconvolution/data/data_derived/dengue/time_ram/h5ad
-LOG_DIR=${CODE}/output/h5ad_convert/slurm_logs
+OUTPUT_ROOT=${PROJ}/bulk_deconvolution/data/data_derived/hiv_data/time_ram/h5ad
+LOG_DIR=${CODE}/output/hiv/h5ad_convert/slurm_logs
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 

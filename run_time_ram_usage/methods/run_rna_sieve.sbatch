@@ -5,14 +5,16 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=240G
 #SBATCH --time=48:00:00
-#SBATCH --array=0-9%10
+#SBATCH --array=0-49%10
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 # Reads the .h5ad written by convert_time_ram_to_h5ad.R, so run that first.
+# 10 HIV sizes (100 ... 100,000) x 5 repeats with different seeds; tasks 0-9
+# are repeat 1 of every size, 10-19 repeat 2, and so on.
 # Vary the test series (default) or the train series:
-#     sbatch run_rnasieve_time_ram.sh
-#     RNASIEVE_SERIES=train sbatch run_rnasieve_time_ram.sh
+#     sbatch run_rna_sieve.sbatch
+#     RNASIEVE_SERIES=train sbatch run_rna_sieve.sbatch
 
 set -uo pipefail
 
@@ -22,7 +24,7 @@ SCRIPT=${CODE}/methods/rnasieve_time_ram.py
 VENV=${RNASIEVE_VENV:-/user/sergej.ruff01/u25889/envs/tape/bin/activate}
 SERIES=${RNASIEVE_SERIES:-test}
 
-OUTPUT_ROOT=${CODE}/output/rnasieve
+OUTPUT_ROOT=${CODE}/output/hiv/rnasieve
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"

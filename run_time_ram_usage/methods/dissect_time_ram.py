@@ -13,10 +13,14 @@ dissect_predict() directly.
   --phase train    train and export the ensemble, record T_train
   --phase predict  load the exported ensemble and score, record T_inference
 
-Two scaling experiments (task -> condition):
-  tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
-  tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
-  task  20     REFERENCE     : 10,000 train / 1,000 test
+Two scaling experiments on the HIV pseudobulks, sizes 100 ... 100,000:
+  TRAINING-SIZE : train size varies, test fixed at 1,000
+  TEST-SIZE     : test size varies, train fixed at 10,000
+
+Each of the 20 conditions is run 5 times with a different seed per repeat
+(time_ram_config.py): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
+repeat 5. DISSECT seeds its ensemble members 0..n-1 internally; those seeds
+are shifted by the repeat seed, so every repeat trains a different ensemble.
 
 Building the datasets folder that DISSECT expects is run but never counted
 towards any reported time.
@@ -27,10 +31,12 @@ Units: time in milliseconds, memory in MiB.
 import argparse
 import copy
 import os
+import random
 import shutil
 import sys
 import time
 import warnings
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -45,24 +51,11 @@ import tensorflow as tf
 
 from dissect.dissect_frac import dissect_train, dissect_predict, load_datasets
 
-PROJ = Path("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
-H5AD = PROJ / "data/data_derived/dengue/time_ram/h5ad"
-TRAIN_DIR = H5AD / "train_time_ram"
-TEST_DIR = H5AD / "test_time_ram"
-STD_TRAIN = H5AD / "standard" / "train_bulk_n10000_trainstandard.h5ad"
-STD_TEST = H5AD / "standard" / "test_bulk_n1000_teststandard.h5ad"
+import time_ram_config as cfg
 
-BASE = PROJ / "proportion_decon_benchmark/run_time_ram_usage"
-OUT_DIR = BASE / "output/dissect"
-EXPERIMENT_ROOT = BASE / "experiments/dissect"
-
-OUT_DIR.mkdir(parents=True, exist_ok=True)
+OUT_DIR = cfg.method_out_dir("dissect_python")
+EXPERIMENT_ROOT = cfg.BASE / "experiments/hiv/dissect_python"
 EXPERIMENT_ROOT.mkdir(parents=True, exist_ok=True)
-
-TRAIN_SIZES = [1000, 1668, 2783, 4642, 7743, 12915, 21544, 35938, 59948, 100000]
-TEST_SIZES = [100, 278, 774, 2154, 5995, 16681, 46416, 129155, 359381, 1000000]
-STD_TRAIN_N = 10000
-STD_TEST_N = 1000
 
 CELLTYPE_UNS_KEY = "cell_types"
 N_STEPS = int(os.environ.get("DISSECT_N_STEPS", 0))          # 0 = keep config
@@ -115,6 +108,29 @@ def gpu_reset():
             tf.config.experimental.reset_memory_stats("GPU:0")
     except Exception:
         pass
+
+
+# ------------------------------------------------------------------ seeds ----
+
+@contextmanager
+def seed_offset(offset):
+    """
+    dissect_train() calls np.random.seed(m) and tf.random.set_seed(m) for
+    ensemble member m = 0..n-1. Shift both by `offset` while it runs.
+    """
+    np_seed, tf_seed = np.random.seed, tf.random.set_seed
+    np.random.seed = lambda s=None: np_seed(None if s is None else s + offset)
+    tf.random.set_seed = lambda s: tf_seed(None if s is None else s + offset)
+    try:
+        yield
+    finally:
+        np.random.seed, tf.random.set_seed = np_seed, tf_seed
+
+
+def set_all_seeds(seed):
+    random.seed(seed)
+    np.random.seed(seed)
+    tf.random.set_seed(seed)
 
 
 # ----------------------------------------------------------- preparation ----
@@ -206,23 +222,6 @@ def make_config(experiment_folder):
     return config
 
 
-# ------------------------------------------------------------------ jobs ----
-
-def build_jobs():
-    jobs = [("training_size", n, STD_TEST_N) for n in TRAIN_SIZES]
-    jobs += [("test_size", STD_TRAIN_N, n) for n in TEST_SIZES]
-    jobs.append(("reference", STD_TRAIN_N, STD_TEST_N))
-    return jobs
-
-
-def train_file_for(series, n):
-    return TRAIN_DIR / f"train_bulk_n{n}.h5ad" if series == "training_size" else STD_TRAIN
-
-
-def test_file_for(series, n):
-    return TEST_DIR / f"test_bulk_n{n}.h5ad" if series == "test_size" else STD_TEST
-
-
 # ------------------------------------------------------------------ main ----
 
 def main():
@@ -232,30 +231,25 @@ def main():
     ap.add_argument("--list", action="store_true")
     opts = ap.parse_args()
 
-    jobs = build_jobs()
+    jobs = cfg.expand_repeats(cfg.dl_conditions())
 
     if opts.list:
-        for i, (series, tr, te) in enumerate(jobs):
-            print(f"  task {i:2d}  {series:14s} train={tr:>7}  test={te:>7}")
+        cfg.print_jobs(jobs)
         return
 
-    task = opts.task
-    if task is None:
-        task = int(os.environ.get("SLURM_ARRAY_TASK_ID", -1))
-    if not 0 <= task < len(jobs):
-        raise SystemExit(f"task id {task} out of range (0-{len(jobs) - 1})")
+    task, (series, train_n, test_n, rep, seed) = cfg.resolve_task(opts.task, jobs)
+    train_path = cfg.train_file_for(series, train_n)
+    test_path = cfg.test_file_for(series, test_n)
 
-    series, train_n, test_n = jobs[task]
-    train_path = train_file_for(series, train_n)
-    test_path = test_file_for(series, test_n)
-
-    condition = f"{series}_train{train_n:09d}_test{test_n:09d}"
+    condition = cfg.condition_tag(series, train_n, test_n, rep)
     experiment_folder = EXPERIMENT_ROOT / condition
-    out_file = OUT_DIR / f"dissect_{opts.phase}_{condition}.txt"
+    out_file = OUT_DIR / f"dissect_python_{opts.phase}_{condition}.txt"
 
-    print(f"phase:      {opts.phase}\nseries:     {series}\n"
-          f"train:      {train_path}\ntest:       {test_path}\n"
+    print(f"phase:      {opts.phase}\nseries:     {series}\nrepeat:     {rep}\n"
+          f"seed:       {seed}\ntrain:      {train_path}\ntest:       {test_path}\n"
           f"experiment: {experiment_folder}\nout:        {out_file}", flush=True)
+
+    set_all_seeds(seed)
 
     # ---- preparation (never timed) -----------------------------------------
     prep_start = time.perf_counter()
@@ -295,19 +289,24 @@ def main():
     peak_after_prep = peak_rss_mb()
     reset_ok = reset_peak_rss()
     gpu_reset()
+    monitor = cfg.MemoryMonitor()
 
     status = "ok"
     t_train = float("nan")
     t_inference = float("nan")
     peak_train = float("nan")
     gpu_train = float("nan")
+    train_epoch = infer_epoch = peak_infer = gpu_infer = cfg.NAN
+    reset_inf = False
 
     # ---- T_train ------------------------------------------------------------
     if opts.phase in ("train", "both"):
         print("\n=== training ===", flush=True)
+        train_epoch = time.time()
         t0 = time.perf_counter()
         try:
-            dissect_train(config, data=data)
+            with seed_offset(seed):
+                dissect_train(config, data=data)
             t_train = time.perf_counter() - t0
         except Exception as exc:
             t_train = time.perf_counter() - t0
@@ -318,7 +317,9 @@ def main():
     # ---- T_inference --------------------------------------------------------
     if opts.phase in ("predict", "both") and not status.startswith("train error"):
         print("\n=== inference ===", flush=True)
+        reset_inf = reset_peak_rss()
         gpu_reset()
+        infer_epoch = time.time()
         t1 = time.perf_counter()
         try:
             dissect_predict(config, data=data)
@@ -327,11 +328,22 @@ def main():
         except Exception as exc:
             t_inference = time.perf_counter() - t1
             status = f"predict error: {exc!r}"
+        peak_infer = peak_rss_mb()
+        gpu_infer = gpu_peak_mb()
 
     t_total = np.nansum([t_train, t_inference])
 
     peak_total = np.nanmax([peak_after_prep, peak_rss_mb()])
-    gpu_total = gpu_peak_mb()
+    gpu_total = np.nanmax([gpu_train, gpu_infer])
+
+    ram_samples = monitor.stop()
+    phases = {
+        "train": cfg.phase_metrics(ram_samples, [(train_epoch, t_train)],
+                                   peak_train if reset_ok else cfg.NAN, gpu_train),
+        "inference": cfg.phase_metrics(ram_samples, [(infer_epoch, t_inference)],
+                                       peak_infer if reset_inf else cfg.NAN, gpu_infer),
+    }
+    phases["total"] = cfg.total_metrics(ram_samples, phases)
 
     print("\nstatus:", status, flush=True)
 
@@ -345,6 +357,9 @@ def main():
         "note: DISSECT consumes the target during training for its consistency",
         "      term, so t_train varies with test size as well as train size",
         f"series: {series}",
+        f"repeat: {rep}",
+        f"seed: {seed}",
+        f"ensemble_member_seeds: {seed} .. {seed + n_models - 1}",
         f"train_file: {train_path.name}",
         f"test_file: {test_path.name}",
         f"experiment_folder: {experiment_folder}",
@@ -380,6 +395,8 @@ def main():
         f"tensorflow_version: {tf.__version__}",
         f"finished_at: {time.strftime('%Y-%m-%d %H:%M:%S')}",
     ]
+
+    lines += cfg.metric_lines("dissect_python", series, train_n, test_n, phases)
 
     out_file.write_text("\n".join(lines) + "\n")
     print("\n" + "\n".join(lines), flush=True)

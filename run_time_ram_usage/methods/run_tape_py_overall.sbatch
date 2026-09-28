@@ -5,15 +5,16 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --gpus=A100:1
 #SBATCH --time=48:00:00
-#SBATCH --array=0-20%8
+#SBATCH --array=0-99%8
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 # TAPE (Python), adaptive mode = "overall"
 #
-# tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
-# tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
-# task  20     REFERENCE     : 10,000 train / 1,000 test
+# HIV pseudobulks, sizes 100 ... 100,000, 5 repeats with different seeds:
+#   TRAINING-SIZE : train size varies, test fixed at 1,000
+#   TEST-SIZE     : test size varies, train fixed at 10,000
+# tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, ... 80-99 repeat 5
 
 set -uo pipefail
 
@@ -22,7 +23,7 @@ CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
 TAPE=${PROJ}/bulk_deconvolution/TAPE
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 
-OUTPUT_ROOT=${CODE}/output/tape_overall
+OUTPUT_ROOT=${CODE}/output/hiv/tape_overall_python
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"

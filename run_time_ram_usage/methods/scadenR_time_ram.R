@@ -5,11 +5,14 @@
 # Runtime / memory benchmark for the Scaden R implementation that lives in
 # quasar. Predictions are discarded; only timings and memory are written.
 #
-# Two scaling experiments (task -> condition):
+# Two scaling experiments on the HIV pseudobulks, sizes 100 ... 100,000:
 #
-#   tasks  0-9   TRAINING-SIZE : train size varies, test fixed at 1,000
-#   tasks 10-19  TEST-SIZE     : test size varies, train fixed at 10,000
-#   task  20     REFERENCE     : 10,000 train / 1,000 test
+#   TRAINING-SIZE : train size varies, test fixed at 1,000
+#   TEST-SIZE     : test size varies, train fixed at 10,000
+#
+# Each of the 20 conditions is run 5 times with a different seed per repeat
+# (time_ram_config.R): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
+# repeat 5.
 #
 # Three times are recorded per run:
 #   T_train      scaden()           training the m256/m512/m1024 ensemble
@@ -48,26 +51,13 @@ missing <- required[!vapply(required, exists, logical(1), mode = "function")]
 if (length(missing))
   stop("The sourced QUASAR files do not define: ", paste(missing, collapse = ", "))
 
-# ---- paths ------------------------------------------------------------------
-BASE <- paste0("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/",
-               "bulk_deconvolution/data/data_derived/dengue/time_ram")
-TRAIN_DIR <- file.path(BASE, "train_time_ram")
-TEST_DIR  <- file.path(BASE, "test_time_ram")
-STD_TRAIN <- file.path(BASE, "train_bulk_n10000_trainstandard.rds")
-STD_TEST  <- file.path(BASE, "test_bulk_n1000_teststandard.rds")
+# ---- paths, size grid, repeats and seeds ------------------------------------
+source("time_ram_config.R")
 
-OUT_DIR <- paste0("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/",
-                  "bulk_deconvolution/proportion_decon_benchmark/",
-                  "run_time_ram_usage/output/scaden")
-dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
-
-TRAIN_SIZES <- c(1000, 1668, 2783, 4642, 7743, 12915, 21544, 35938, 59948, 100000)
-TEST_SIZES  <- c(100, 278, 774, 2154, 5995, 16681, 46416, 129155, 359381, 1000000)
-
-STD_TRAIN_N <- 10000L
-STD_TEST_N  <- 1000L
+OUT_DIR <- method_out_dir("scaden_r")
 
 # ---- settings (from the reference Scaden run) -------------------------------
+# the seed is not a setting: it comes from the repeat
 env_num <- function(name, default) {
   v <- Sys.getenv(name, unset = ""); if (nzchar(v)) as.numeric(v) else default
 }
@@ -75,7 +65,6 @@ VAR_CUTOFF     <- env_num("SCADEN_VAR_CUTOFF", 0.1)
 BATCH_SIZE     <- as.integer(env_num("SCADEN_BATCH_SIZE", 128))
 LEARNING_RATE  <- env_num("SCADEN_LEARNING_RATE", 1e-4)
 EPOCHS         <- as.integer(env_num("SCADEN_EPOCHS", 20))
-SEED           <- as.integer(env_num("SCADEN_SEED", 0))
 
 DEVICE <- if (torch::cuda_is_available()) torch::torch_device("cuda") else
                                           torch::torch_device("cpu")
@@ -156,56 +145,22 @@ load_test <- function(path) {
 }
 
 # ---- task table -------------------------------------------------------------
-jobs <- rbind(
-  data.frame(series = "training_size", train_n = TRAIN_SIZES, test_n = STD_TEST_N,
-             stringsAsFactors = FALSE),
-  data.frame(series = "test_size", train_n = STD_TRAIN_N, test_n = TEST_SIZES,
-             stringsAsFactors = FALSE),
-  data.frame(series = "reference", train_n = STD_TRAIN_N, test_n = STD_TEST_N,
-             stringsAsFactors = FALSE)
-)
-jobs$task_id <- seq_len(nrow(jobs)) - 1L
+jobs <- expand_repeats(dl_conditions())
+job  <- select_task(jobs)
 
-train_file_for <- function(series, n) {
-  if (series == "training_size") {
-    file.path(TRAIN_DIR, sprintf("train_bulk_n%d.rds", n))
-  } else {
-    STD_TRAIN
-  }
-}
-
-test_file_for <- function(series, n) {
-  if (series == "test_size") {
-    file.path(TEST_DIR, sprintf("test_bulk_n%d.rds", n))
-  } else {
-    STD_TEST
-  }
-}
-
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) && identical(tolower(args[[1]]), "list")) {
-  jobs$train_file <- mapply(train_file_for, jobs$series, jobs$train_n)
-  jobs$test_file  <- mapply(test_file_for,  jobs$series, jobs$test_n)
-  print(jobs[, c("task_id", "series", "train_n", "test_n")], row.names = FALSE)
-  quit(save = "no", status = 0)
-}
-if (!length(args)) stop("usage: Rscript scaden_time_ram.R <task_id|list>")
-
-task <- as.integer(args[[1]])
-i <- which(jobs$task_id == task)
-if (!length(i)) stop("task id ", task, " out of range (0-", max(jobs$task_id), ")")
-
-series  <- jobs$series[i]
-train_n <- jobs$train_n[i]
-test_n  <- jobs$test_n[i]
+series  <- job$series
+train_n <- job$train_n
+test_n  <- job$test_n
+rep_id  <- job$rep
+SEED    <- job$seed
 train_file <- train_file_for(series, train_n)
 test_file  <- test_file_for(series, test_n)
 
 out_file <- file.path(OUT_DIR,
-  sprintf("scaden_%s_train%09d_test%09d.txt", series, train_n, test_n))
+  sprintf("scaden_r_%s.txt", condition_tag(series, train_n, test_n, rep_id)))
 
-cat(sprintf("series:  %s\ntrain:   %s (n=%d)\ntest:    %s (n=%d)\nout:     %s\ndevice:  %s\n",
-            series, basename(train_file), train_n,
+cat(sprintf("series:  %s\nrepeat:  %d | seed: %d\ntrain:   %s (n=%d)\ntest:    %s (n=%d)\nout:     %s\ndevice:  %s\n",
+            series, rep_id, SEED, basename(train_file), train_n,
             basename(test_file), test_n, out_file, as.character(DEVICE)))
 
 # ---- load + preprocess (NOT timed) ------------------------------------------
@@ -237,6 +192,7 @@ peak_after_prep <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 gpu_reset()
 invisible(gc(reset = TRUE, full = TRUE))
+mon <- mem_monitor_start()
 
 # ---- T_train ----------------------------------------------------------------
 cat("\n=== training ===\n"); flush(stdout())
@@ -252,16 +208,19 @@ fit <- tryCatch(
 
 t_train <- as.numeric(difftime(Sys.time(), train_started, units = "secs"))
 peak_train <- peak_rss_mb(); gpu_train <- gpu_peak_mb()
+infer_from <- NA_real_; peak_infer <- NA_real_; reset_inf <- FALSE
 
 # ---- T_inference ------------------------------------------------------------
 t_inference <- NA_real_
 if (!is.null(fit)) {
   cat("\n=== inference ===\n"); flush(stdout())
+  reset_inf <- reset_peak_rss()
   infer_started <- Sys.time()
   pred <- tryCatch(
     scaden_predict(fit = fit, test_x = processed$test_x, device = DEVICE),
     error = function(e) { status <<- paste0("predict error: ", conditionMessage(e)); NULL })
   t_inference <- as.numeric(difftime(Sys.time(), infer_started, units = "secs"))
+  infer_from <- as.numeric(infer_started); peak_infer <- peak_rss_mb()
   if (!is.null(pred)) status <- sprintf("ok (%d samples predicted)",
                                         nrow(pred$average_output))
   rm(pred)                                    # predictions are not exported
@@ -272,6 +231,15 @@ t_total <- if (is.na(t_inference)) t_train else t_train + t_inference
 
 peak_total_rss <- suppressWarnings(max(c(peak_after_prep, peak_rss_mb()), na.rm = TRUE))
 gpu_total <- gpu_peak_mb()
+
+ram_samples <- mem_monitor_stop(mon)
+phases <- list(
+  train     = phase_metrics(ram_samples, as.numeric(train_started), t_train,
+                           if (reset_ok) peak_train else NA_real_, gpu_train),
+  inference = phase_metrics(ram_samples, infer_from, t_inference,
+                           if (reset_inf) peak_infer else NA_real_)
+)
+phases$total <- total_metrics(ram_samples, phases, gpu_total)
 gc_peak <- gc_peak_mb()
 
 rm(fit); invisible(gc()); gpu_reset()
@@ -295,6 +263,7 @@ lines <- c(
   sprintf("batch_size: %d", BATCH_SIZE),
   sprintf("learning_rate: %g", LEARNING_RATE),
   sprintf("var_cutoff: %g", VAR_CUTOFF),
+  sprintf("repeat: %d", rep_id),
   sprintf("seed: %d", SEED),
   paste0("device: ", as.character(DEVICE)),
   "",
@@ -323,6 +292,8 @@ lines <- c(
   paste0("r_version: ", R.version.string),
   paste0("finished_at: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
 )
+
+lines <- c(lines, metric_lines("scaden_r", series, train_n, test_n, phases))
 
 writeLines(lines, out_file)
 cat("\n"); cat(lines, sep = "\n"); cat("\n")
