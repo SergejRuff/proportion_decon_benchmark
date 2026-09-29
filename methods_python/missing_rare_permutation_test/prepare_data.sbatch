@@ -21,7 +21,7 @@ LOGDIR=${CODE}/slurm_logs/prepare
 mkdir -p "${LOGDIR}"
 exec > "${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_JOB_ID}.log" 2>&1
 
-trap 'echo "Finished:   $(date) (exit $?)"' EXIT
+trap 'rc=$?; echo "Finished:   $(date) (exit ${rc})"' EXIT
 
 SCRIPTS=""
 for step in ${STEPS}; do

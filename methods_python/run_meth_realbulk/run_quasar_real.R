@@ -18,8 +18,6 @@ quasar <- list.files(
 )
 invisible(lapply(quasar, source))
 
-source(paste0(PROJ,"/code/quasar_method/quasar_workflow/data-raw/try_new_methods/1908_contr_dualmix.R"))
-
 if (!exists("quasar", mode = "function")) {
   stop("The sourced QUASAR workflow does not define a `quasar()` function.")
 }
@@ -247,7 +245,7 @@ for (i in seq_along(bulk_files)) {
 
     log_msg("  running quasar()")
 
-    fit <- quasar(expr, ref = sc_d)
+    fit <- quasar(expr, ref = sc_d, shap = TRUE)
 
     parts <- unwrap(fit)
 

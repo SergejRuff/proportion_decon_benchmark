@@ -5,34 +5,36 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --gpus=A100:1
 #SBATCH --time=24:00:00
-#SBATCH --array=0-29
+#SBATCH --array=0-229
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 set -euo pipefail
 
-BENCHMARK=${1:-}
 MODE=overall
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/missing_rare_permutation_test
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
-LOGDIR=${CODE}/slurm_logs/${BENCHMARK:-unset}
+source "${CODE}/resolve_task.sh" "${1:-all}"
+
+LOGDIR=${CODE}/slurm_logs/${BENCHMARK}
 
 mkdir -p "${LOGDIR}"
 exec > "${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log" 2>&1
 
-trap 'echo "Finished:   $(date) (exit $?)"' EXIT
+trap 'rc=$?; echo "Finished:   $(date) (exit ${rc})"' EXIT
 
 case "${BENCHMARK}" in
   noise|missing|rare) ;;
-  *) echo "usage: sbatch --array=0-N tape_overall.sbatch <noise|missing|rare>" >&2; exit 1 ;;
+  all) echo "array task ${SLURM_ARRAY_TASK_ID} is beyond the last benchmark task, nothing to do"; exit 0 ;;
+  *) echo "usage: sbatch tape_overall.sbatch [noise|missing|rare]   (no argument: all benchmarks, --array=0-229)" >&2; exit 1 ;;
 esac
 
 module load cuda/12.6.2 apptainer
 
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID})"
-echo "Benchmark:  ${BENCHMARK}"
+echo "Benchmark:  ${BENCHMARK} (task ${TASK_ID})"
 echo "TAPE mode:  ${MODE}"
 echo "Node:       $(hostname)"
 echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
@@ -46,5 +48,5 @@ apptainer exec --nv \
   "${SIF}" \
   bash -lc "
     python -c 'import torch; print(\"PyTorch:\", torch.__version__, \"| CUDA available:\", torch.cuda.is_available())'
-    python -u run_tape.py ${BENCHMARK} ${SLURM_ARRAY_TASK_ID} ${MODE}
+    python -u run_tape.py ${BENCHMARK} ${TASK_ID} ${MODE}
   "

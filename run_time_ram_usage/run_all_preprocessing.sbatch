@@ -39,7 +39,7 @@ LOG_BASE=${SLURM_JOB_NAME}-${SLURM_JOB_ID}
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
      2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
-trap 'echo "Finished:    $(date) (exit $?)"' EXIT
+trap 'rc=$?; echo "Finished:    $(date) (exit ${rc})"' EXIT
 
 echo "Job ID:      ${SLURM_JOB_ID}"
 echo "Node:        $(hostname)"

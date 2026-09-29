@@ -13,8 +13,6 @@ QUASAR_ROOT <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/code/
 quasar_files <- list.files(file.path(QUASAR_ROOT, "R"), full.names = TRUE)
 invisible(lapply(quasar_files, source))
 
-source(file.path(QUASAR_ROOT, "data-raw/try_new_methods/1908_contr_dualmix.R"))
-
 if (!exists("quasar", mode = "function")) {
   stop("The sourced QUASAR workflow does not define a `quasar()` function.")
 }
@@ -133,7 +131,7 @@ res <- tryCatch({
 
   log_msg("running quasar()")
 
-  fit   <- quasar(expr, ref = train)
+  fit   <- quasar(expr, ref = train, shap = TRUE)
   parts <- unwrap(fit)
 
   log_msg("result fields: %s", paste(names(parts), collapse = ", "))
