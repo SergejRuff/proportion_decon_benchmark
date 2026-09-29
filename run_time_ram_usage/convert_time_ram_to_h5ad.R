@@ -40,8 +40,8 @@ for (d in c("reference", "train_time_ram", "test_time_ram"))
 
 # ---- task table -------------------------------------------------------------
 jobs <- rbind(
-  data.frame(kind = "train_bulk", n = SIZES,    stringsAsFactors = FALSE),
-  data.frame(kind = "test_bulk",  n = SIZES,    stringsAsFactors = FALSE),
+  data.frame(kind = "train_bulk", n = TRAIN_SIZES, stringsAsFactors = FALSE),
+  data.frame(kind = "test_bulk",  n = TEST_SIZES,  stringsAsFactors = FALSE),
   data.frame(kind = "reference",  n = NA_real_, stringsAsFactors = FALSE)
 )
 

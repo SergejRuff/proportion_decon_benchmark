@@ -9,7 +9,7 @@
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# 10 HIV test sizes (100 ... 100,000) x 5 repeats with different seeds.
+# 10 HIV test sizes (10 ... 5,000) x 5 repeats with different seeds.
 # Tasks 0-9 are repeat 1 of every size, 10-19 repeat 2, and so on;
 # "Rscript methods/mead_time_ram.R list" prints the full table.
 

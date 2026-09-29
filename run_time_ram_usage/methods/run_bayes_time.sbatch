@@ -4,12 +4,12 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=20
 #SBATCH --mem=240G
-#SBATCH --time=24:00:00
+#SBATCH --time=48:00:00
 #SBATCH --array=0-49%10
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# 10 HIV test sizes (100 ... 100,000) x 5 repeats with different seeds.
+# 10 HIV test sizes (10 ... 5,000) x 5 repeats with different seeds.
 # Tasks 0-9 are repeat 1 of every size, 10-19 repeat 2, and so on;
 # "Rscript methods/bayesprism_time_ram.R list" prints the full table.
 

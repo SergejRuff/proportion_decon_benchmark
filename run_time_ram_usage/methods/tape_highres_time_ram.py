@@ -10,7 +10,7 @@ Training and inference are timed apart by calling TAPE's train_model() and
 predict() directly. No change to TAPE was needed: they are already separate
 functions.
 
-Two scaling experiments on the HIV pseudobulks, sizes 100 ... 100,000:
+Two scaling experiments on the HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000):
   TRAINING-SIZE : train size varies, test fixed at 1,000
   TEST-SIZE     : test size varies, train fixed at 10,000
 

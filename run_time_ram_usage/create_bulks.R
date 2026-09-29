@@ -30,12 +30,12 @@ source("time_ram_config.R")
 
 # ---- task table -------------------------------------------------------------
 jobs <- rbind(
-  data.frame(split = "train", n = SIZES, stringsAsFactors = FALSE),
-  data.frame(split = "test",  n = SIZES, stringsAsFactors = FALSE)
+  data.frame(split = "train", n = TRAIN_SIZES, seed = 1000L + seq_along(TRAIN_SIZES),
+             stringsAsFactors = FALSE),
+  data.frame(split = "test",  n = TEST_SIZES,  seed = 2000L + seq_along(TEST_SIZES),
+             stringsAsFactors = FALSE)
 )
 jobs$task_id <- seq_len(nrow(jobs)) - 1L
-# every file gets its own seed; train and test never share one
-jobs$seed <- ifelse(jobs$split == "train", 1000L, 2000L) + match(jobs$n, SIZES)
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) && identical(tolower(args[[1]]), "list")) {

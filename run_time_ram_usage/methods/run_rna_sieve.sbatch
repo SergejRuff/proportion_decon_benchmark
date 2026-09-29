@@ -10,7 +10,7 @@
 #SBATCH --error=/dev/null
 
 # Reads the .h5ad written by convert_time_ram_to_h5ad.R, so run that first.
-# 10 HIV sizes (100 ... 100,000) x 5 repeats with different seeds; tasks 0-9
+# 10 HIV sizes (test 10 ... 5,000; train 100 ... 100,000) x 5 repeats with different seeds; tasks 0-9
 # are repeat 1 of every size, 10-19 repeat 2, and so on.
 # Vary the test series (default) or the train series:
 #     sbatch run_rna_sieve.sbatch

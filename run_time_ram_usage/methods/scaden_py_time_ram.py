@@ -6,7 +6,7 @@ Runtime / memory benchmark for the official Python Scaden, using the .h5ad
 files written by convert_time_ram_to_h5ad.R. Predictions are discarded;
 only timings and memory are written.
 
-Two scaling experiments on the HIV pseudobulks, sizes 100 ... 100,000:
+Two scaling experiments on the HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000):
 
   TRAINING-SIZE : train size varies, test fixed at 1,000
   TEST-SIZE     : test size varies, train fixed at 10,000

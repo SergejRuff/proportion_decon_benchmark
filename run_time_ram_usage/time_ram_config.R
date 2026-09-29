@@ -23,10 +23,12 @@ TEST_DIR      <- file.path(TR_DATA, "test_time_ram")
 CELLTYPE_COLUMN <- "cell_type"
 PATIENT_COLUMN  <- "subject_id"
 
-# 10 log-spaced sizes from 100 to 100,000; used for both the training and the
-# test series. 1,000 and 10,000 are on the grid, so the fixed partner of each
-# series is simply one of the grid files.
-SIZES       <- c(100L, 215L, 464L, 1000L, 2154L, 4642L, 10000L, 21544L, 46416L, 100000L)
+# 10 sizes per series. Test sizes stop at 5,000 because BayesPrism needs about
+# 4 h per 1,000 samples (5,000 ~ 20 h, inside the 48 h limit); training sizes
+# are only used by the deep-learning methods and go up to 100,000. The fixed
+# partner of each series (test 1,000 / train 10,000) is on the other grid.
+TRAIN_SIZES <- c(100L, 200L, 500L, 1000L, 2000L, 5000L, 10000L, 20000L, 50000L, 100000L)
+TEST_SIZES  <- c(10L, 20L, 50L, 100L, 200L, 500L, 1000L, 2000L, 3000L, 5000L)
 STD_TRAIN_N <- 10000L
 STD_TEST_N  <- 1000L
 
@@ -55,16 +57,16 @@ method_out_dir <- function(method) {
 # (train fixed at STD_TRAIN_N), for methods that train on pseudobulks
 dl_conditions <- function() {
   rbind(
-    data.frame(series = "training_size", train_n = SIZES, test_n = STD_TEST_N,
+    data.frame(series = "training_size", train_n = TRAIN_SIZES, test_n = STD_TEST_N,
                stringsAsFactors = FALSE),
-    data.frame(series = "test_size", train_n = STD_TRAIN_N, test_n = SIZES,
+    data.frame(series = "test_size", train_n = STD_TRAIN_N, test_n = TEST_SIZES,
                stringsAsFactors = FALSE)
   )
 }
 
 # test-size series only, for methods that use the single-cell reference
 reference_conditions <- function() {
-  data.frame(series = "test_size", train_n = NA_integer_, test_n = SIZES,
+  data.frame(series = "test_size", train_n = NA_integer_, test_n = TEST_SIZES,
              stringsAsFactors = FALSE)
 }
 

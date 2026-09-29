@@ -11,7 +11,7 @@
 
 # TAPE, adaptive mode = "high-resolution"
 #
-# HIV pseudobulks, sizes 100 ... 100,000, 5 repeats with different seeds:
+# HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000), 5 repeats with different seeds:
 #   TRAINING-SIZE : train size varies, test fixed at 1,000
 #   TEST-SIZE     : test size varies, train fixed at 10,000
 # tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, ... 80-99 repeat 5

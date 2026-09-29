@@ -158,8 +158,9 @@ def main():
     ap.add_argument("--list", action="store_true")
     opts = ap.parse_args()
 
+    sizes = cfg.TEST_SIZES if opts.series == "test" else cfg.TRAIN_SIZES
     jobs = [(n, rep, cfg.repeat_seed(rep))
-            for rep in range(1, cfg.N_REPEATS + 1) for n in cfg.SIZES]
+            for rep in range(1, cfg.N_REPEATS + 1) for n in sizes]
 
     if opts.list:
         for i, (n, rep, seed) in enumerate(jobs):

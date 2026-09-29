@@ -26,7 +26,8 @@ REF_H5AD = H5AD / "reference" / "train_hiv.h5ad"
 CELLTYPE_COLUMN = "cell_type"
 PATIENT_COLUMN = "subject_id"
 
-SIZES = [100, 215, 464, 1000, 2154, 4642, 10000, 21544, 46416, 100000]
+TRAIN_SIZES = [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000]
+TEST_SIZES = [10, 20, 50, 100, 200, 500, 1000, 2000, 3000, 5000]
 STD_TRAIN_N = 10000
 STD_TEST_N = 1000
 
@@ -57,8 +58,8 @@ STD_TEST = test_h5ad(STD_TEST_N)
 
 
 def dl_conditions():
-    conds = [("training_size", n, STD_TEST_N) for n in SIZES]
-    conds += [("test_size", STD_TRAIN_N, n) for n in SIZES]
+    conds = [("training_size", n, STD_TEST_N) for n in TRAIN_SIZES]
+    conds += [("test_size", STD_TRAIN_N, n) for n in TEST_SIZES]
     return conds
 
 

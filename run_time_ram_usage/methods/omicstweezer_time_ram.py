@@ -13,7 +13,7 @@ deconvolution.predict() directly.
   --phase train    train and save the ensemble, record T_train
   --phase predict  load a saved ensemble and score, record T_inference
 
-Two scaling experiments on the HIV pseudobulks, sizes 100 ... 100,000:
+Two scaling experiments on the HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000):
   TRAINING-SIZE : train size varies, test fixed at 1,000
   TEST-SIZE     : test size varies, train fixed at 10,000
 
