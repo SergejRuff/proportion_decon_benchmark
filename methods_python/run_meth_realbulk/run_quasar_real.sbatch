@@ -23,6 +23,11 @@ exec > "${LOG}" 2>&1
 
 module load cuda/12.6.2 apptainer
 
+if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
+  echo "ERROR: got a MIG slice (${CUDA_VISIBLE_DEVICES}), not a full GPU; resubmit so the job lands on a full A100" >&2
+  exit 1
+fi
+
 
 CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
 

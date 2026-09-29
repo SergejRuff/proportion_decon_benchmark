@@ -44,6 +44,11 @@ echo "CUDA:       ${CUDA_VISIBLE_DEVICES:-not set}"
 
 module load cuda/12.6.2 apptainer
 
+if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
+  echo "ERROR: got a MIG slice (${CUDA_VISIBLE_DEVICES}), not a full GPU; resubmit so the job lands on a full A100" >&2
+  exit 1
+fi
+
 apptainer exec --nv \
   --bind "${PROJ}:${PROJ}" \
   --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \

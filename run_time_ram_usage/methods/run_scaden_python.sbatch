@@ -63,6 +63,11 @@ echo "-------------------------------------------------------------------"
 
 module load cuda
 
+if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
+  echo "ERROR: got a MIG slice (${CUDA_VISIBLE_DEVICES}), not a full GPU; resubmit so the job lands on a full A100" >&2
+  exit 1
+fi
+
 nvidia-smi || true
 
 

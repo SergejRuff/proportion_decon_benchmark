@@ -53,6 +53,10 @@ for (d in c(OUT_ROOT, FIG_DIR, TAB_DIR, SUP_DIR, DIF_DIR)) {
 
 EPSILON <- 1e-12
 
+# Cell types without a clear definition are left out of every metric and plot,
+# so only the five defined populations are evaluated.
+EXCLUDE_CELLTYPES <- c("unknown")
+
 FIG_DPI <- 300
 
 DIFF_NCOL <- 2L
@@ -198,6 +202,8 @@ evaluate_one <- function(method, dataset, est_path, gt_mat) {
   colnames(gt_mat) <- normalize_celltype_names(colnames(gt_mat))
   colnames(est)    <- normalize_celltype_names(colnames(est))
 
+  gt_mat <- gt_mat[, !colnames(gt_mat) %in% EXCLUDE_CELLTYPES, drop = FALSE]
+
   ct <- intersect(colnames(gt_mat), colnames(est))
 
   if (!length(ct)) {
@@ -219,6 +225,11 @@ evaluate_one <- function(method, dataset, est_path, gt_mat) {
 
   G <- gt_mat[sm, ct, drop = FALSE]
   P <- est[sm, ct, drop = FALSE]
+
+  # With the excluded cell types gone, truth and estimate are rescaled so each
+  # sample sums to one over the remaining cell types.
+  G <- G / pmax(rowSums(G), EPSILON)
+  P <- P / pmax(rowSums(P), EPSILON)
 
   if (length(ct) < ncol(gt_mat)) {
     message(sprintf("  [note] %s / %s: %d/%d cell types matched",
