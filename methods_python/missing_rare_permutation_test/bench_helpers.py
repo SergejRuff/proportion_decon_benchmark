@@ -11,6 +11,8 @@ BENCH_DATA = PROJ / "data/data_derived/covid_immune_atlas/missing_rare_permutati
 BENCH_OUT = PROJ / "output/missing_rare_permutation"
 
 BENCHMARKS = ("noise", "missing", "rare")
+
+OVERWRITE = os.environ.get("OVERWRITE", "0") == "1"
 PATH_COLS = ("train_rds", "train_h5ad", "sc_rds", "test_rds", "test_h5ad")
 
 

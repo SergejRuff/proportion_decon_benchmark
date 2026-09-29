@@ -34,6 +34,27 @@ STD_TEST_N = 1000
 N_REPEATS = 5
 SEED_STRIDE = 1000
 
+# existing results are kept and their runs skipped; OVERWRITE=1 in the
+# environment (e.g. OVERWRITE=1 sbatch ...) recomputes them
+OVERWRITE = os.environ.get("OVERWRITE", "0") == "1"
+
+
+def result_done(out_file, overwrite=None):
+    """A run counts as done when its result file reports status ok and carries
+    the standardized metrics block; failed or incomplete runs are recomputed."""
+    overwrite = OVERWRITE if overwrite is None else overwrite
+    out_file = Path(out_file)
+    if overwrite or not out_file.exists():
+        return False
+    lines = out_file.read_text().splitlines()
+    status = [l for l in lines if l.startswith("status: ")]
+    done = (bool(status) and status[0].startswith("status: ok")
+            and any(l.startswith("method_id: ") for l in lines))
+    if done:
+        print(f"result already present, skipping (OVERWRITE=1 to rerun): {out_file}",
+              flush=True)
+    return done
+
 
 def repeat_seed(rep):
     return SEED_STRIDE * int(rep)

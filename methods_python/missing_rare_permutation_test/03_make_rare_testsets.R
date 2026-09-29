@@ -116,18 +116,22 @@ for (l in seq_along(RARE_LEVELS)) {
     ds   <- sprintf("%s_pseudobulk_run_%d", scenario, k)
     seed <- SEED + (k - 1L) * 1000L + l
 
-    log_msg("%s: one cell type fixed at %.1f%% per sample, seed %d", ds,
-            100 * level, seed)
-
-    bulk <- sim_rare_bulk(counts, cell_types, donors, level,
-                          n_samples = N_BULK_SAMPLES,
-                          cells_per_bulk = CELLS_PER_BULK, seed = seed)
-
     rds_file  <- file.path(out_rds,  paste0(ds, ".rds"))
     h5ad_file <- file.path(out_h5ad, paste0(ds, ".h5ad"))
 
-    saveRDS(bulk, rds_file)
-    export_bulk_h5ad(bulk, h5ad_file)
+    if (!outputs_exist(rds_file, h5ad_file, label = ds)) {
+      log_msg("%s: one cell type fixed at %.1f%% per sample, seed %d", ds,
+              100 * level, seed)
+
+      bulk <- sim_rare_bulk(counts, cell_types, donors, level,
+                            n_samples = N_BULK_SAMPLES,
+                            cells_per_bulk = CELLS_PER_BULK, seed = seed)
+
+      saveRDS(bulk, rds_file)
+      export_bulk_h5ad(bulk, h5ad_file)
+
+      rm(bulk); gc(verbose = FALSE)
+    }
 
     rows[[length(rows) + 1L]] <- list(
       scenario   = scenario,
@@ -139,8 +143,6 @@ for (l in seq_along(RARE_LEVELS)) {
       test_rds   = rds_file,
       test_h5ad  = h5ad_file
     )
-
-    rm(bulk); gc(verbose = FALSE)
   }
 }
 

@@ -10,13 +10,12 @@ from sklearn.preprocessing import MinMaxScaler
 
 from OmicsTweezer import deconvolution
 
-from bench_helpers import read_task, require_files, method_dir, write_summary
+from bench_helpers import read_task, require_files, method_dir, write_summary, OVERWRITE
 
 warnings.filterwarnings("ignore")
 
 
 METHOD = "omicstweezer"
-OVERWRITE = False
 
 SCALE = True
 OT_WEIGHT = 1

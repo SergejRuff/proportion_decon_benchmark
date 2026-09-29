@@ -5,7 +5,7 @@ import pandas as pd
 import scipy.sparse as sp
 import scanpy as sc
 
-from bench_helpers import read_task, require_files, method_dir, write_summary
+from bench_helpers import read_task, require_files, method_dir, write_summary, OVERWRITE
 
 
 _processing = None
@@ -42,7 +42,6 @@ warnings.filterwarnings("ignore")
 
 
 METHOD = "scaden"
-OVERWRITE = False
 
 VAR_CUTOFF = 0.1
 BATCH_SIZE = 128

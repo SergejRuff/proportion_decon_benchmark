@@ -159,6 +159,8 @@ test_file  <- test_file_for(series, test_n)
 out_file <- file.path(OUT_DIR,
   sprintf("scaden_r_%s.txt", condition_tag(series, train_n, test_n, rep_id)))
 
+if (result_done(out_file)) quit(save = "no", status = 0)
+
 cat(sprintf("series:  %s\nrepeat:  %d | seed: %d\ntrain:   %s (n=%d)\ntest:    %s (n=%d)\nout:     %s\ndevice:  %s\n",
             series, rep_id, SEED, basename(train_file), train_n,
             basename(test_file), test_n, out_file, as.character(DEVICE)))

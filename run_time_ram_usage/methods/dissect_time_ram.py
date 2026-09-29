@@ -244,6 +244,8 @@ def main():
     condition = cfg.condition_tag(series, train_n, test_n, rep)
     experiment_folder = EXPERIMENT_ROOT / condition
     out_file = OUT_DIR / f"dissect_python_{opts.phase}_{condition}.txt"
+    if cfg.result_done(out_file):
+        return
 
     print(f"phase:      {opts.phase}\nseries:     {series}\nrepeat:     {rep}\n"
           f"seed:       {seed}\ntrain:      {train_path}\ntest:       {test_path}\n"

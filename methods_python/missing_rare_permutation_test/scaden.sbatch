@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=scaden_mrp
 #SBATCH --partition=grete:shared
-#SBATCH --gpus=1
+#SBATCH --gpus=A100:1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=48:00:00

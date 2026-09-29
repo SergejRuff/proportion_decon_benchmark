@@ -120,6 +120,8 @@ set.seed(SEED)
 bulk_file <- test_bulk_file(n_bulks)
 out_file  <- file.path(OUT_DIR, sprintf("mead_test_n%09d_rep%d.txt", n_bulks, rep_id))
 
+if (result_done(out_file)) quit(save = "no", status = 0)
+
 cat(sprintf("bulk: %s\nsc:   %s\nout:  %s\nrepeat: %d | seed: %d\n",
             bulk_file, SC_FILE, out_file, rep_id, SEED))
 if (!file.exists(bulk_file)) stop("Bulk file not found: ", bulk_file)

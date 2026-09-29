@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=quasar_mismatch
 #SBATCH --partition=grete:shared
-#SBATCH --gpus=1
+#SBATCH --gpus=A100:1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=12:00:00
@@ -27,6 +27,7 @@ module load cuda/12.6.2 apptainer
 CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
 
 export APPTAINERENV_LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
+export APPTAINERENV_PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID})"
 echo "Node:       $(hostname)"

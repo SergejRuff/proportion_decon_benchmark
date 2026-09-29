@@ -47,28 +47,32 @@ for (a in seq_along(ALPHAS)) {
     ds       <- sprintf("%s_genes%03d_%s", scenario, round(100 * frac), run_name)
     seed     <- SEED + 1000L * a + k
 
-    log_msg("%s: alpha = %s, %d%% of genes, seed %d", ds, format(alpha),
-            round(100 * frac), seed)
-
-    set.seed(seed)
-
-    bulk <- readRDS(test_files[k])
-    x <- as.matrix(bulk$bulk_expression_profiles)
-    storage.mode(x) <- "double"
-
-    noisy <- add_noise(x, alpha, frac)
-
-    bulk$bulk_expression_profiles <- noisy$x
-    bulk$noise <- list(alpha = alpha, gene_fraction = frac,
-                       n_genes_affected = length(noisy$genes),
-                       affected_genes = noisy$genes, seed = seed,
-                       source_file = test_files[k])
-
     rds_file  <- file.path(out_rds,  paste0(ds, ".rds"))
     h5ad_file <- file.path(out_h5ad, paste0(ds, ".h5ad"))
 
-    saveRDS(bulk, rds_file)
-    export_bulk_h5ad(bulk, h5ad_file)
+    if (!outputs_exist(rds_file, h5ad_file, label = ds)) {
+      log_msg("%s: alpha = %s, %d%% of genes, seed %d", ds, format(alpha),
+              round(100 * frac), seed)
+
+      set.seed(seed)
+
+      bulk <- readRDS(test_files[k])
+      x <- as.matrix(bulk$bulk_expression_profiles)
+      storage.mode(x) <- "double"
+
+      noisy <- add_noise(x, alpha, frac)
+
+      bulk$bulk_expression_profiles <- noisy$x
+      bulk$noise <- list(alpha = alpha, gene_fraction = frac,
+                         n_genes_affected = length(noisy$genes),
+                         affected_genes = noisy$genes, seed = seed,
+                         source_file = test_files[k])
+
+      saveRDS(bulk, rds_file)
+      export_bulk_h5ad(bulk, h5ad_file)
+
+      rm(bulk, x, noisy); gc(verbose = FALSE)
+    }
 
     rows[[length(rows) + 1L]] <- list(
       scenario   = scenario,
@@ -80,8 +84,6 @@ for (a in seq_along(ALPHAS)) {
       test_rds   = rds_file,
       test_h5ad  = h5ad_file
     )
-
-    rm(bulk, x, noisy); gc(verbose = FALSE)
   }
 }
 

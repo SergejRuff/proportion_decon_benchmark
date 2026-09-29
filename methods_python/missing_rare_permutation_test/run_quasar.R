@@ -22,7 +22,6 @@ source("bench_helpers.R")
 set.seed(0)
 
 METHOD    <- "quasar"
-OVERWRITE <- FALSE
 
 task <- read_task()
 ds   <- task$dataset

@@ -221,6 +221,8 @@ def main():
     model_dir = MODEL_ROOT / condition
     target_cache = model_dir / "processed_target.npy"
     out_file = OUT_DIR / f"omicstweezer_python_{opts.phase}_{condition}.txt"
+    if cfg.result_done(out_file):
+        return
 
     print(f"phase:  {opts.phase}\nseries: {series}\nrepeat: {rep}\nseed:   {seed}\n"
           f"train:  {train_path}\ntest:   {test_path}\nmodels: {model_dir}\n"

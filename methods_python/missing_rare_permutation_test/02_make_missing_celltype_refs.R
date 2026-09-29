@@ -55,31 +55,35 @@ for (i in seq_along(cts)) {
 
   log_msg("[%d/%d] removing '%s' -> %s", i, length(cts), ct, out_dir)
 
-  sub <- sc[, !is.na(ct_all) & ct_all != ct]
-  sub[[CELLTYPE_COL]] <- factor(as.character(sub[[CELLTYPE_COL]][, 1]))
+  if (!outputs_exist(sc_file, pb_rds, pb_h5ad, label = scenario)) {
+    sub <- sc[, !is.na(ct_all) & ct_all != ct]
+    sub[[CELLTYPE_COL]] <- factor(as.character(sub[[CELLTYPE_COL]][, 1]))
 
-  log_msg("  reduced reference: %d genes x %d cells, %d cell types",
-          nrow(sub), ncol(sub), nlevels(sub[[CELLTYPE_COL]][, 1]))
+    log_msg("  reduced reference: %d genes x %d cells, %d cell types",
+            nrow(sub), ncol(sub), nlevels(sub[[CELLTYPE_COL]][, 1]))
 
-  saveRDS(sub, sc_file)
+    saveRDS(sub, sc_file)
 
-  pb <- quasar_sim_bulk(
-    sub,
-    n_bulk_samples          = NULL,
-    cells_per_bulk          = CELLS_PER_BULK,
-    cell_type_column        = CELLTYPE_COL,
-    patient_id_column       = PATIENT_COL,
-    seet                    = SEED,
-    return_used_samples     = TRUE,
-    return_patient_metadata = TRUE,
-    verbose                 = TRUE
-  )
-  pb$missing_celltype <- ct
+    pb <- quasar_sim_bulk(
+      sub,
+      n_bulk_samples          = NULL,
+      cells_per_bulk          = CELLS_PER_BULK,
+      cell_type_column        = CELLTYPE_COL,
+      patient_id_column       = PATIENT_COL,
+      seet                    = SEED,
+      return_used_samples     = TRUE,
+      return_patient_metadata = TRUE,
+      verbose                 = TRUE
+    )
+    pb$missing_celltype <- ct
 
-  stopifnot(!ct %in% colnames(pb$ground_truth_proportions))
+    stopifnot(!ct %in% colnames(pb$ground_truth_proportions))
 
-  saveRDS(pb, pb_rds)
-  export_bulk_h5ad(pb, pb_h5ad, with_fractions = TRUE)
+    saveRDS(pb, pb_rds)
+    export_bulk_h5ad(pb, pb_h5ad, with_fractions = TRUE)
+
+    rm(sub, pb); gc(verbose = FALSE)
+  }
 
   for (k in seq_along(test_files)) {
     rows[[length(rows) + 1L]] <- list(
@@ -93,8 +97,6 @@ for (i in seq_along(cts)) {
       test_h5ad  = test_h5ad[k]
     )
   }
-
-  rm(sub, pb); gc(verbose = FALSE)
 }
 
 write.table(data.frame(scenario = paste0("minus_", tags), missing_celltype = cts),

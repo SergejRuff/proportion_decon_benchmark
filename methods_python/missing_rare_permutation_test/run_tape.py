@@ -17,7 +17,7 @@ from torch.utils.data import Dataset, DataLoader
 from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from tqdm import tqdm
 
-from bench_helpers import read_task, require_files, method_dir, write_summary
+from bench_helpers import read_task, require_files, method_dir, write_summary, OVERWRITE
 
 
 MODES = ("overall", "high_resolution")
@@ -29,7 +29,6 @@ EPOCHS = 128
 SEED = 1
 ADAPT_STEPS = 300
 ADAPT_ITER = 3
-OVERWRITE = False
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 warnings.filterwarnings("ignore")

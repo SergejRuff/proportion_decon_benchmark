@@ -25,7 +25,6 @@ CELLTYPE_COL <- "cell_type"
 GENE_GROUP   <- c("Rb", "Mrp", "MALAT1", "other_Rb", "chrM", "chrX", "chrY")
 EXP_CELLS    <- 5
 N_CORES      <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", unset = "8"))
-OVERWRITE    <- FALSE
 
 task <- read_task()
 ds   <- task$dataset

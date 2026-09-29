@@ -183,6 +183,8 @@ def main():
         bulk_path = cfg.train_h5ad(n_bulks)
 
     out_file = OUT_DIR / f"rnasieve_{opts.series}_n{n_bulks:09d}_rep{rep}.txt"
+    if cfg.result_done(out_file):
+        return
 
     print(f"series:    {opts.series}\nbulk size: {n_bulks}\nrepeat:    {rep}\n"
           f"seed:      {seed}\nbulk:      {bulk_path}\nref:       {REF_FILE}\n"

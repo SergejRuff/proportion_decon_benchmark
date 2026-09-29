@@ -10,7 +10,7 @@ import scanpy as sc
 from rnasieve.preprocessing import model_from_raw_counts
 import rnasieve.algo as rna_algo
 
-from bench_helpers import read_task, require_files, method_dir, write_summary
+from bench_helpers import read_task, require_files, method_dir, write_summary, OVERWRITE
 
 warnings.filterwarnings("ignore")
 
@@ -62,7 +62,6 @@ rna_algo._minimize_phi_row_grad = _minimize_phi_row_grad_fixed
 
 
 METHOD = "rnasieve"
-OVERWRITE = False
 
 CELLTYPE_UNS_KEY = "cell_types"
 CI_SIG_LEVELS = [0.05, 0.10, 0.20]

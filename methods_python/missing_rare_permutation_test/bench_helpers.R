@@ -14,6 +14,8 @@ BENCH_OUT  <- file.path(PROJ, "output/missing_rare_permutation")
 
 BENCHMARKS <- c("noise", "missing", "rare")
 
+OVERWRITE <- identical(Sys.getenv("OVERWRITE", "0"), "1")
+
 PATH_COLS     <- c("train_rds", "train_h5ad", "sc_rds", "test_rds", "test_h5ad")
 MANIFEST_COLS <- c("task_id", "benchmark", "scenario", "run", "dataset", PATH_COLS)
 
@@ -117,9 +119,18 @@ method_dir <- function(task, method, ...) {
   d
 }
 
-already_done <- function(file, overwrite = FALSE) {
+already_done <- function(file, overwrite = OVERWRITE) {
   done <- file.exists(file) && isTRUE(file.size(file) > 0) && !isTRUE(overwrite)
-  if (done) log_msg("output already present, skipping: %s", file)
+  if (done) log_msg("output already present, skipping: %s (set OVERWRITE=1 to recompute)", file)
+  done
+}
+
+outputs_exist <- function(..., label = NULL, overwrite = OVERWRITE) {
+  f <- c(...)
+  sz <- file.size(f)
+  done <- !isTRUE(overwrite) && all(file.exists(f) & !is.na(sz) & sz > 0)
+  if (done) log_msg("output already present, skipping%s (set OVERWRITE=1 to recompute)",
+                    if (is.null(label)) "" else paste0(": ", label))
   done
 }
 

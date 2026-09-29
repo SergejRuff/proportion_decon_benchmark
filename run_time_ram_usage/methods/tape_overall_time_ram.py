@@ -244,6 +244,8 @@ def main():
 
     condition = cfg.condition_tag(series, train_n, test_n, rep)
     out_file = OUT_DIR / f"tape_overall_python_{condition}.txt"
+    if cfg.result_done(out_file):
+        return
 
     work = WORK_ROOT / f"task{task}_{condition}"
     work.mkdir(parents=True, exist_ok=True)

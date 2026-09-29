@@ -8,7 +8,7 @@ import anndata
 import numpy as np
 import pandas as pd
 
-from bench_helpers import read_task, require_files, method_dir, write_summary
+from bench_helpers import read_task, require_files, method_dir, write_summary, OVERWRITE
 
 
 _dataset = None
@@ -47,7 +47,6 @@ warnings.filterwarnings("ignore")
 
 METHOD = "dissect"
 SIMULATED_FILENAME = "simulated.h5ad"
-OVERWRITE = False
 
 STANDARD_CONFIG = {
     "experiment_folder": None,

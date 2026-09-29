@@ -16,7 +16,6 @@ CELLTYPE_COL <- "cell_type"
 PATIENT_COL  <- "donor_id"
 CI_LEVELS    <- c(0.95, 0.90, 0.80)
 N_PSEUDO     <- 3L
-OVERWRITE    <- FALSE
 
 task <- read_task()
 ds   <- task$dataset

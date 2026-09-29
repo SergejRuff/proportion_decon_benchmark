@@ -39,6 +39,22 @@ CELLS_PER_BULK <- 100L
 N_REPEATS   <- 5L
 SEED_STRIDE <- 1000L
 
+# existing results are kept and their runs skipped; OVERWRITE=1 in the
+# environment (e.g. OVERWRITE=1 sbatch ...) recomputes them
+OVERWRITE <- identical(Sys.getenv("OVERWRITE", "0"), "1")
+
+# a run counts as done when its result file reports status ok and carries the
+# standardized metrics block; failed or incomplete runs are recomputed
+result_done <- function(out_file, overwrite = OVERWRITE) {
+  if (isTRUE(overwrite) || !file.exists(out_file)) return(FALSE)
+  x <- readLines(out_file, warn = FALSE)
+  status <- grep("^status: ", x, value = TRUE)
+  done <- length(status) > 0L && grepl("^status: ok", status[1]) &&
+    any(grepl("^method_id: ", x))
+  if (done) cat("result already present, skipping (OVERWRITE=1 to rerun):", out_file, "\n")
+  done
+}
+
 train_bulk_file <- function(n) file.path(TRAIN_DIR, sprintf("train_bulk_n%d.rds", n))
 test_bulk_file  <- function(n) file.path(TEST_DIR,  sprintf("test_bulk_n%d.rds", n))
 

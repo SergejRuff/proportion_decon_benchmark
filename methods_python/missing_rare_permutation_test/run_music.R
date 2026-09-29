@@ -15,7 +15,6 @@ METHOD          <- "music"
 CELLTYPE_COL    <- "cell_type"
 PATIENT_COL     <- "donor_id"
 N_MIN_PER_DONOR <- 3L
-OVERWRITE       <- FALSE
 
 task <- read_task()
 ds   <- task$dataset
