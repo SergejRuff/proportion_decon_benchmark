@@ -129,9 +129,11 @@ discover_predictions <- function() {
 }
 
 read_proportions <- function(path) {
+  rare_celltype <- NULL
   if (tolower(tools::file_ext(path)) == "rds") {
     obj <- readRDS(path)
     if (is.list(obj) && !is.data.frame(obj)) {
+      rare_celltype <- obj$rare_celltype
       field <- intersect(c("ground_truth_proportions", "cell_proportions"), names(obj))
       if (!length(field)) stop("RDS has no ground-truth proportions: ", path)
       obj <- obj[[field[1]]]
@@ -152,7 +154,29 @@ read_proportions <- function(path) {
   }
   if (any(mat < -EPSILON)) stop("Negative proportions")
   mat[mat < 0] <- 0
+  if (!is.null(rare_celltype)) attr(mat, "rare_celltype") <- rare_celltype
   mat
+}
+
+select_rare_entries <- function(P, G, rare_celltype, level) {
+  samples <- rownames(G)
+  if (is.null(rare_celltype) || is.null(names(rare_celltype)) ||
+      anyDuplicated(names(rare_celltype)) || !setequal(names(rare_celltype), samples)) {
+    stop("Rarity truth requires rare_celltype metadata named by every sample ID")
+  }
+  types <- ct_key(as.character(rare_celltype[samples]))
+  if (anyNA(types) || any(!types %in% colnames(G))) {
+    stop("Unknown or missing designated rare cell type in metadata")
+  }
+  index <- cbind(seq_along(samples), match(types, colnames(G)))
+  truth <- G[index]
+  if (any(truth <= 0) || any(abs(truth - level) > 1e-8)) {
+    stop("Designated rare-type truth disagrees with the dataset's rarity level")
+  }
+  predicted <- P[index]
+  data.frame(sample = samples, rare_celltype = types, truth = truth,
+             predicted = predicted, error = predicted - truth,
+             absolute_relative_error = abs(predicted - truth) / truth)
 }
 
 truth_path <- function(meta) {
@@ -179,6 +203,7 @@ evaluate_prediction <- function(row) {
     assign(gt_file, read_proportions(gt_file), envir = truth_cache)
   }
   G <- get(gt_file, envir = truth_cache, inherits = FALSE)
+  rare_celltype <- attr(G, "rare_celltype")
   P <- read_proportions(row$path)
   labels <- setNames(colnames(G), ct_key(colnames(G)))
   colnames(G) <- ct_key(colnames(G))
@@ -206,6 +231,26 @@ evaluate_prediction <- function(row) {
 
   G <- G / rowSums(G)
   P <- P / rowSums(P)
+  meta$method <- row$method
+  if (meta$benchmark == "rare") {
+    # Exactly one entry per sample: the type designated rare in this mixture.
+    selected <- select_rare_entries(P, G, rare_celltype, meta$x / 100)
+    rare_P <- matrix(selected$predicted, ncol = 1,
+                     dimnames = list(selected$sample, "designated_rare_type"))
+    rare_G <- matrix(selected$truth, ncol = 1, dimnames = dimnames(rare_P))
+    # Quasar supplies RMSE across the selected entries. Its jittered Pearson
+    # is not used: the selected truth is constant within each rarity level.
+    mets <- suppressMessages(quasar_prop_metrics(rare_P, rare_G, epsilon = EPSILON))
+    return(list(
+      run = cbind(meta, n_samples = nrow(G), n_celltypes = length(unique(selected$rare_celltype)),
+                  n_pearson_celltypes = 0L,
+                  rmse = unname(mets$cell_type_rmse[[1]]), pearson = NA_real_,
+                  rare_mare = mean(selected$absolute_relative_error),
+                  truth_path = gt_file, prediction_path = row$path),
+      celltypes = NULL,
+      rare_samples = cbind(meta[rep(1L, nrow(selected)), , drop = FALSE], selected)
+    ))
+  }
   mets <- suppressMessages(quasar_prop_metrics(P, G, epsilon = EPSILON))
 
   constant <- apply(P, 2, sd) < EPSILON | apply(G, 2, sd) < EPSILON
@@ -214,11 +259,11 @@ evaluate_prediction <- function(row) {
   celltypes <- data.frame(celltype = unname(labels[colnames(G)]),
     rmse = unname(mets$cell_type_rmse[colnames(G)]), pearson = unname(pearson))
   if (meta$benchmark == "missing") meta$missing_celltype <- unname(labels[allowed])
-  meta$method <- row$method
   list(
     run = cbind(meta, n_samples = nrow(G), n_celltypes = ncol(G),
                 n_pearson_celltypes = sum(is.finite(pearson)),
                 rmse = finite_mean(celltypes$rmse), pearson = finite_mean(pearson),
+                rare_mare = NA_real_,
                 truth_path = gt_file, prediction_path = row$path),
     celltypes = cbind(meta[rep(1L, nrow(celltypes)), , drop = FALSE], celltypes)
   )
@@ -227,7 +272,7 @@ evaluate_prediction <- function(row) {
 prediction_files <- discover_predictions()
 duplicate <- duplicated(prediction_files[c("benchmark", "method", "dataset")]) |
   duplicated(prediction_files[c("benchmark", "method", "dataset")], fromLast = TRUE)
-run_rows <- celltype_rows <- skipped_rows <- list()
+run_rows <- celltype_rows <- rare_sample_rows <- skipped_rows <- list()
 for (i in seq_len(nrow(prediction_files))) {
   row <- prediction_files[i, ]
   ans <- tryCatch({
@@ -239,11 +284,14 @@ for (i in seq_len(nrow(prediction_files))) {
   } else {
     run_rows[[length(run_rows) + 1L]] <- ans$run
     celltype_rows[[length(celltype_rows) + 1L]] <- ans$celltypes
+    rare_sample_rows[[length(rare_sample_rows) + 1L]] <- ans$rare_samples
   }
   if (i %% 100L == 0L) message("Checked ", i, "/", nrow(prediction_files), " prediction files")
 }
 metrics_runs <- bind_rows(run_rows)
 metrics_celltypes <- bind_rows(celltype_rows)
+# Auditable sample-level predictions used only for the rarity metrics.
+metrics_rare_samples <- bind_rows(rare_sample_rows)
 skipped_results <- bind_rows(skipped_rows)
 
 metrics_summary <- tibble()
@@ -252,19 +300,23 @@ if (nrow(metrics_runs)) {
 
     mutate(condition = if_else(benchmark == "noise", paste0("alpha", alpha), condition),
            x = if_else(benchmark == "noise", alpha, x)) %>%
-    pivot_longer(c(rmse, pearson), names_to = "metric", values_to = "value") %>%
+    pivot_longer(c(rmse, pearson, rare_mare), names_to = "metric", values_to = "value") %>%
+    filter((benchmark == "rare" & metric %in% c("rmse", "rare_mare")) |
+             (benchmark != "rare" & metric %in% c("rmse", "pearson"))) %>%
+    mutate(metric = if_else(benchmark == "rare" & metric == "rmse", "rare_rmse", metric)) %>%
     group_by(benchmark, condition, missing_celltype, alpha, x, method, metric) %>%
     summarise(n_runs = n(), n_valid = sum(is.finite(value)),
               mean = finite_mean(value), sd = finite_sd(value), .groups = "drop") %>%
-    mutate(metric = factor(metric, c("rmse", "pearson"), c("RMSE", "Pearson")),
+    mutate(metric = factor(metric, c("rmse", "pearson", "rare_rmse", "rare_mare"),
+                           c("RMSE", "Pearson", "Rare-type RMSE", "Rare-type relative error")),
            method = factor(method, levels = names(METHOD_COLS)),
            lower = mean - sd, upper = mean + sd)
 }
 
 
 rmse_upper <- if (nrow(metrics_summary)) {
-  max(c(RMSE_TICK_STEP, metrics_summary$upper[metrics_summary$metric == "RMSE"],
-        metrics_summary$mean[metrics_summary$metric == "RMSE"]), na.rm = TRUE)
+  max(c(RMSE_TICK_STEP, metrics_summary$upper[metrics_summary$metric %in% c("RMSE", "Rare-type RMSE")],
+        metrics_summary$mean[metrics_summary$metric %in% c("RMSE", "Rare-type RMSE")]), na.rm = TRUE)
 } else RMSE_TICK_STEP
 rmse_upper <- ceiling(rmse_upper / RMSE_TICK_STEP) * RMSE_TICK_STEP
 pearson_lower <- if (nrow(metrics_summary)) {
@@ -281,7 +333,8 @@ plot_palette <- METHOD_COLS[visible_methods]
 
 plot_panel <- function(benchmark, metric) {
   title <- switch(benchmark, missing = "Missing cell type", noise = "Noise", rare = "Rarity")
-  title <- if (metric == "Pearson") title else NULL
+  top_row <- metric %in% c("Pearson", "Rare-type relative error")
+  title <- if (top_row) title else NULL
   if (!nrow(metrics_summary) || !any(metrics_summary$benchmark == benchmark)) {
     return(ggplot() + annotate("text", x = 0, y = 0, label = "No evaluable results yet") +
       labs(title = title, y = metric) + theme_bw(base_size = 12) +
@@ -324,13 +377,19 @@ plot_panel <- function(benchmark, metric) {
           axis.text = element_text(colour = "black", size = 10),
           legend.position = "bottom") +
     guides(colour = guide_legend(nrow = 2, byrow = TRUE))
-  if (metric == "RMSE") {
+  if (metric %in% c("RMSE", "Rare-type RMSE")) {
     p <- p + scale_y_continuous(
       breaks = seq(0, rmse_upper, by = RMSE_TICK_STEP),
       minor_breaks = seq(0, rmse_upper, by = RMSE_TICK_STEP / 2),
       labels = scales::label_number(accuracy = RMSE_TICK_STEP),
       expand = expansion(mult = c(0, 0.025))) +
       coord_cartesian(ylim = c(0, rmse_upper))
+  } else if (metric == "Rare-type relative error") {
+    upper <- max(c(1, df$upper, df$mean), na.rm = TRUE)
+    p <- p + scale_y_continuous(breaks = scales::breaks_extended(n = 6),
+      labels = scales::label_percent(accuracy = 1), expand = expansion(mult = c(0, 0.025))) +
+      coord_cartesian(ylim = c(0, upper)) +
+      labs(y = "Rare-type mean absolute relative error")
   } else {
     p <- p + scale_y_continuous(breaks = seq(-1, 1, by = 0.1),
       minor_breaks = seq(-1, 1, by = 0.05), labels = scales::label_number(accuracy = 0.1),
@@ -350,23 +409,23 @@ plot_panel <- function(benchmark, metric) {
       theme(axis.text.x = element_text(angle = 45, hjust = 1))
   }
   # X labels are shared vertically; keep them only on the bottom row.
-  if (metric == "Pearson") {
+  if (top_row) {
     p <- p + labs(x = NULL) + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
   }
   p
 }
 
-# One grid: Pearson above RMSE, experiment columns, and a shared method legend.
+# Rarity uses designated rare-type errors; Pearson is undefined for its fixed truth.
 panels <- list(
   missing_pearson = plot_panel("missing", "Pearson"),
   noise_pearson = plot_panel("noise", "Pearson"),
-  rare_pearson = plot_panel("rare", "Pearson"),
+  rare_relative_error = plot_panel("rare", "Rare-type relative error"),
   missing_rmse = plot_panel("missing", "RMSE"),
   noise_rmse = plot_panel("noise", "RMSE"),
-  rare_rmse = plot_panel("rare", "RMSE")
+  rare_rmse = plot_panel("rare", "Rare-type RMSE")
 )
-# Y scales are shared within each row; label only the leftmost panels (A/D).
-for (i in c(2L, 3L, 5L, 6L)) {
+# Noise shares the left column's metrics. Rarity needs its own error labels.
+for (i in c(2L, 5L)) {
   panels[[i]] <- panels[[i]] + labs(y = NULL) +
     theme(axis.title.y = element_blank(), axis.text.y = element_blank(),
           axis.ticks.y = element_blank())
@@ -393,6 +452,8 @@ if (nrow(metrics_summary) && any(metrics_summary$n_valid < 2L)) {
           "More completed runs are needed for those conditions.")
 }
 message("Noise mean and SD summarize runs at each alpha, spanning 10%-100% affected genes.")
+message("Rarity uses one designated rare-type prediction per sample: Quasar RMSE and mean ",
+        "absolute relative error, summarized as mean +/- SD across runs. Rare-only Pearson is undefined.")
 
 new_export_directory <- function(root, date = Sys.Date()) {
   dir.create(root, recursive = TRUE, showWarnings = FALSE)
