@@ -1,0 +1,10 @@
+[Mead] run 1 | GT: pseudobulk_run_1.rds <-> Est: covid_1_mead_mean.tsv
+[Mead] run 2 | GT: pseudobulk_run_2.rds <-> Est: covid_2_mead_mean.tsv
+[Mead] run 3 | GT: pseudobulk_run_3.rds <-> Est: covid_3_mead_mean.tsv
+[Mead] run 4 | GT: pseudobulk_run_4.rds <-> Est: covid_4_mead_mean.tsv
+[Mead] run 5 | GT: pseudobulk_run_5.rds <-> Est: covid_5_mead_mean.tsv
+[Mead] run 6 | GT: pseudobulk_run_6.rds <-> Est: covid_6_mead_mean.tsv
+[Mead] run 7 | GT: pseudobulk_run_7.rds <-> Est: covid_7_mead_mean.tsv
+[Mead] run 8 | GT: pseudobulk_run_8.rds <-> Est: covid_8_mead_mean.tsv
+[Mead] run 9 | GT: pseudobulk_run_9.rds <-> Est: covid_9_mead_mean.tsv
+[Mead] run 10 | GT: pseudobulk_run_10.rds <-> Est: covid_10_mead_mean.tsv
