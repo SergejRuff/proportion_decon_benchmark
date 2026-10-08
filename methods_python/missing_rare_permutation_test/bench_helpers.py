@@ -12,7 +12,8 @@ BENCH_OUT = PROJ / "output/missing_rare_permutation"
 
 BENCHMARKS = ("noise", "missing", "rare")
 
-OVERWRITE = os.environ.get("OVERWRITE", "0") == "1"
+# Never replace completed predictions, even if an old job environment requests it.
+OVERWRITE = False
 PATH_COLS = ("train_rds", "train_h5ad", "sc_rds", "test_rds", "test_h5ad")
 
 
@@ -32,7 +33,9 @@ def read_task(argv=None):
 
     task_id = int(raw_id)
 
-    manifest_file = BENCH_DATA / f"manifest_{benchmark}.tsv"
+    manifest_file = BENCH_DATA / (
+        "manifest_noise_decode.tsv" if benchmark == "noise" else f"manifest_{benchmark}.tsv"
+    )
     if not manifest_file.exists():
         raise FileNotFoundError(f"manifest not found: {manifest_file}")
 

@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-STEPS=${*:-noise missing rare}
+STEPS=${*:-noise}
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/missing_rare_permutation_test

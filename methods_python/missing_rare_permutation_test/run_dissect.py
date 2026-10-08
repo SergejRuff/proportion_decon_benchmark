@@ -222,7 +222,6 @@ def organize_outputs(experiment_folder: Path):
 
 def main():
     task = read_task()
-    require_files(task, ("train_h5ad", "test_h5ad"))
 
     run_id = task["dataset"]
     experiment_folder = method_dir(task, METHOD, run_id)
@@ -231,6 +230,8 @@ def main():
     if final_copy.exists() and not OVERWRITE:
         print("Skipping, prediction exists:", final_copy, flush=True)
         return
+
+    require_files(task, ("train_h5ad", "test_h5ad"))
 
     simulated_path = stage_pretrained_simulation(task["train_h5ad"], experiment_folder)
     print("Staged simulated reference at:", simulated_path, flush=True)

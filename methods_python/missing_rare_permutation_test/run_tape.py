@@ -295,7 +295,6 @@ def main():
     method = f"tape_{mode}"
 
     task = read_task(sys.argv[1:3])
-    require_files(task, ("train_h5ad", "test_h5ad"))
 
     run_id = task["dataset"]
 
@@ -307,6 +306,8 @@ def main():
     if pred_file.exists() and not OVERWRITE:
         print("Skipping, prediction exists:", pred_file, flush=True)
         return
+
+    require_files(task, ("train_h5ad", "test_h5ad"))
 
     inter_dir = method_dir(task, method, "intermediate", run_id)
     model_file = method_dir(task, method, "models") / f"{run_id}_model_state_dict.pt"

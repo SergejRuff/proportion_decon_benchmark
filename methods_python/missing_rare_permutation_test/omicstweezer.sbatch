@@ -6,7 +6,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=48:00:00
-#SBATCH --array=0-229
+#SBATCH --array=0-79
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -17,7 +17,7 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/missing_rare_permutation_test
 OMICS=${PROJ}/bulk_deconvolution/OmicsTweezer
 ENV=/user/sergej.ruff01/u25889/envs/OmicsTweezer
-source "${CODE}/resolve_task.sh" "${1:-all}"
+source "${CODE}/resolve_task.sh" "${1:-noise}"
 
 LOGDIR=${CODE}/slurm_logs/${BENCHMARK}
 
@@ -29,7 +29,7 @@ trap 'rc=$?; echo "Finished:   $(date) (exit ${rc})"' EXIT
 case "${BENCHMARK}" in
   noise|missing|rare) ;;
   all) echo "array task ${SLURM_ARRAY_TASK_ID} is beyond the last benchmark task, nothing to do"; exit 0 ;;
-  *) echo "usage: sbatch omicstweezer.sbatch [noise|missing|rare]   (no argument: all benchmarks, --array=0-229)" >&2; exit 1 ;;
+  *) echo "usage: sbatch omicstweezer.sbatch [noise|missing|rare]   (no argument: noise only, --array=0-79; submit.sh selects unfinished tasks)" >&2; exit 1 ;;
 esac
 
 unset PYTHONHOME

@@ -106,7 +106,6 @@ def h5ad_to_bulk_txt(test_path, out_txt):
 
 def main():
     task = read_task()
-    require_files(task, ("train_h5ad", "test_h5ad"))
 
     run_id = task["dataset"]
 
@@ -119,6 +118,8 @@ def main():
     if out_name.exists() and not OVERWRITE:
         print("Skipping, prediction exists:", out_name, flush=True)
         return
+
+    require_files(task, ("train_h5ad", "test_h5ad"))
 
     train_h5ad = inter_dir / "scaden_train.h5ad"
     celltypes = prepare_training_h5ad(task["train_h5ad"], train_h5ad)

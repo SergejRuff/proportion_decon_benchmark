@@ -14,7 +14,14 @@ BENCH_OUT  <- file.path(PROJ, "output/missing_rare_permutation")
 
 BENCHMARKS <- c("noise", "missing", "rare")
 
-OVERWRITE <- identical(Sys.getenv("OVERWRITE", "0"), "1")
+# Completed benchmark results are immutable, including on noise reruns.
+OVERWRITE <- FALSE
+
+manifest_path <- function(benchmark) {
+  name <- if (benchmark == "noise") "manifest_noise_decode.tsv" else
+    paste0("manifest_", benchmark, ".tsv")
+  file.path(BENCH_DATA, name)
+}
 
 PATH_COLS     <- c("train_rds", "train_h5ad", "sc_rds", "test_rds", "test_h5ad")
 MANIFEST_COLS <- c("task_id", "benchmark", "scenario", "run", "dataset", PATH_COLS)
@@ -78,7 +85,16 @@ write_manifest <- function(rows, benchmark) {
   m$benchmark <- benchmark
   m <- m[, MANIFEST_COLS]
 
-  f <- file.path(BENCH_DATA, paste0("manifest_", benchmark, ".tsv"))
+  f <- manifest_path(benchmark)
+  if (benchmark == "noise" && file.exists(f)) {
+    old <- read.delim(f, stringsAsFactors = FALSE, check.names = FALSE)
+    same <- identical(names(old), names(m)) && nrow(old) == nrow(m) &&
+      all(vapply(names(m), function(k) identical(as.character(old[[k]]),
+                                               as.character(m[[k]])), logical(1)))
+    if (!same) stop("Existing noise manifest differs; refusing to replace task IDs: ", f)
+    log_msg("unchanged noise manifest retained: %s", f)
+    return(invisible(m))
+  }
   write.table(m, f, sep = "\t", quote = FALSE, row.names = FALSE)
   log_msg("manifest with %d tasks written: %s", nrow(m), f)
   invisible(m)
@@ -95,7 +111,7 @@ read_task <- function(args = commandArgs(trailingOnly = TRUE)) {
   task_id <- suppressWarnings(as.integer(task_id))
   if (is.na(task_id)) stop("no array task id given")
 
-  f <- file.path(BENCH_DATA, paste0("manifest_", benchmark, ".tsv"))
+  f <- manifest_path(benchmark)
   if (!file.exists(f)) stop("manifest not found: ", f)
 
   m <- read.delim(f, stringsAsFactors = FALSE, check.names = FALSE)
@@ -120,16 +136,16 @@ method_dir <- function(task, method, ...) {
 }
 
 already_done <- function(file, overwrite = OVERWRITE) {
-  done <- file.exists(file) && isTRUE(file.size(file) > 0) && !isTRUE(overwrite)
-  if (done) log_msg("output already present, skipping: %s (set OVERWRITE=1 to recompute)", file)
+  done <- file.exists(file)
+  if (done) log_msg("output already present, skipping without overwrite: %s", file)
   done
 }
 
 outputs_exist <- function(..., label = NULL, overwrite = OVERWRITE) {
   f <- c(...)
   sz <- file.size(f)
-  done <- !isTRUE(overwrite) && all(file.exists(f) & !is.na(sz) & sz > 0)
-  if (done) log_msg("output already present, skipping%s (set OVERWRITE=1 to recompute)",
+  done <- all(file.exists(f) & !is.na(sz) & sz > 0)
+  if (done) log_msg("output already present, skipping%s",
                     if (is.null(label)) "" else paste0(": ", label))
   done
 }

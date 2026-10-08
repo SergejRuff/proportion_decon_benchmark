@@ -189,7 +189,6 @@ def save_marginal_sd(model, out_file, ref_sig=0.99, check_levels=(0.50, 0.05)):
 
 def main():
     task = read_task()
-    require_files(task, ("train_h5ad", "test_h5ad"))
 
     run_id = task["dataset"]
 
@@ -203,6 +202,8 @@ def main():
     if pred_file.exists() and not OVERWRITE:
         print("Skipping, prediction exists:", pred_file, flush=True)
         return
+
+    require_files(task, ("train_h5ad", "test_h5ad"))
 
     train_adata = sc.read_h5ad(task["train_h5ad"])
     train_adata.var_names_make_unique()
