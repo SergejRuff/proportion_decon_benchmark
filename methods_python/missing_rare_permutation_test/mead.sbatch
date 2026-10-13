@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=mead_mrp
-#SBATCH --partition=standard96s:shared
+#SBATCH --partition=large96s,standard96s:shared
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=180G

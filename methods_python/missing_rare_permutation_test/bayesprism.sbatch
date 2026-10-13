@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=bayesprism_mrp
-#SBATCH --partition=standard96s:shared
+#SBATCH --partition=large96s,standard96s:shared
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=50
 #SBATCH --mem=250G

@@ -4,8 +4,7 @@ suppressPackageStartupMessages(library(Matrix))
 source("bench_helpers.R")
 source_quasar_io()
 
-# DECODE, Fig. 5: two multiplicative perturbations, 5%-20% affected features.
-# https://doi.org/10.1038/s41592-026-03007-y
+
 NOISE_TYPES <- c("uniform", "binary")
 GENE_FRACTIONS <- c(0.05, 0.10, 0.15, 0.20)
 SEED <- 100
