@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=split_hiv
-#SBATCH --partition=standard96s:shared
+#SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=120G
