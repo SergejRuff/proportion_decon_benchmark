@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=omics
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=A100:1
+#SBATCH --partition=large96s
 #SBATCH --gpus=1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1

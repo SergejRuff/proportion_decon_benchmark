@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=omics_mismatch_covid
-#SBATCH --partition=grete:shared
+#SBATCH --partition=large96s
 #SBATCH --gpus=A100:1
 #SBATCH --gpus=1
 #SBATCH --nodes=1
