@@ -9,6 +9,20 @@ suppressPackageStartupMessages({
 
 set.seed(0)
 
+# A zero-based CLI argument or Slurm task ID selects one bulk dataset.
+args <- commandArgs(trailingOnly = TRUE)
+task_arg <- if (length(args)) args[1L] else
+  Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_)
+task_id <- NA_integer_
+if (!is.na(task_arg)) {
+  task_id <- suppressWarnings(as.integer(task_arg))
+  if (!grepl("^[0-9]+$", task_arg) || is.na(task_id)) {
+    stop("Array index must be a non-negative integer: ", task_arg)
+  }
+}
+# Keep standalone output names; array tasks get separate summaries and caches.
+task_tag <- if (is.na(task_id)) "" else paste0("_task", task_id)
+
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
 
 bulk_dir <- file.path(PROJ,
@@ -273,8 +287,20 @@ bulk_files <- bulk_files[order(bulk_idx, basename(bulk_files), na.last = TRUE)]
 dataset_names <- tools::file_path_sans_ext(basename(bulk_files))
 
 cat("bulk datasets in processing order:\n")
-print(data.frame(index = seq_along(dataset_names), dataset = dataset_names,
+print(data.frame(index = seq_along(dataset_names) - 1L, dataset = dataset_names,
                  row.names = NULL))
+
+if (!is.na(task_id)) {
+  if (task_id >= length(bulk_files)) {
+    stop("Array index ", task_id, " out of range for ", length(bulk_files),
+         " bulk files.")
+  }
+  bulk_files <- bulk_files[task_id + 1L]
+  dataset_names <- dataset_names[task_id + 1L]
+  message("Array task ", task_id, ": ", dataset_names)
+} else {
+  message("No array index set, processing all bulk files sequentially")
+}
 
 sc_d <- readRDS(sc_ref)
 
@@ -434,12 +460,12 @@ for (k in seq_along(bulk_files)) {
   gc(verbose = FALSE)
 }
 
-saveRDS(all_preds,   file.path(out_base, "all_music_predictions.rds"))
-saveRDS(all_metrics, file.path(out_base, "all_music_metrics.rds"))
+saveRDS(all_preds,   file.path(out_base, paste0("all_music_predictions", task_tag, ".rds")))
+saveRDS(all_metrics, file.path(out_base, paste0("all_music_metrics", task_tag, ".rds")))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status, file.path(out_base, "run_status.tsv"),
+  write.table(run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)
 }
@@ -450,7 +476,7 @@ if (length(all_metrics)) {
     data.frame(dataset = ds, overall_r = m$overall_r,
                overall_rmse = m$overall_rmse, stringsAsFactors = FALSE)
   }))
-  write.table(summ, file.path(out_base, "metrics_summary.tsv"),
+  write.table(summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(summ, row.names = FALSE)
 }

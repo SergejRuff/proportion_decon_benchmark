@@ -5,8 +5,9 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --ntasks=1
 #SBATCH --time=08:00:00
-#SBATCH --output=slurm_logs/%x-%j.out
-#SBATCH --error=slurm_logs/%x-%j.err
+#SBATCH --array=0-9
+#SBATCH --output=slurm_logs/%x-%A_%a.out
+#SBATCH --error=slurm_logs/%x-%A_%a.err
 # Optional extras — uncomment if needed:
 ##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
@@ -27,6 +28,7 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 module load cuda
 
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
+echo "Array task: ${SLURM_ARRAY_TASK_ID}"
 echo "Node:       $(hostname)"
 echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
 echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
@@ -44,7 +46,7 @@ nvidia-smi || true
 apptainer exec --nv \
     --bind "${PROJ}:${PROJ}" \
     "${SIF}" \
-    bash -lc "cd '${CODE}' && python -u run_scaden.py"
+    bash -lc "cd '${CODE}' && python -u run_scaden.py '${SLURM_ARRAY_TASK_ID}'"
 
 exit_code=$?
 

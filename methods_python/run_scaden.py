@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import sys
 import warnings
 from pathlib import Path
 
@@ -256,12 +257,27 @@ def main():
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
 
+    # Zero-based task index, matching --array=0-9. No index runs all files.
+    task_arg = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("SLURM_ARRAY_TASK_ID")
+    task_tag = ""
+    if task_arg is not None:
+        task_id = int(task_arg)
+        if task_id < 0 or task_id >= len(test_files):
+            raise IndexError(
+                f"Array index {task_id} out of range for {len(test_files)} test files."
+            )
+        test_files = [test_files[task_id]]
+        task_tag = f"_task{task_id}"
+        print(f"Array task {task_id}: {test_files[0].name}")
+    else:
+        print("No array index set, processing all test files sequentially")
+
     print("Training file:", TRAIN_PATH)
     print("Number of test files:", len(test_files))
     print("Output root:", OUTPUT_ROOT)
 
-    # Prepare the Scaden-ready training file once (adds uns['cell_types']).
-    scaden_train_h5ad = OUT_INTERMEDIATE / "scaden_train.h5ad"
+    # Each task prepares its own copy to avoid concurrent HDF5 writes.
+    scaden_train_h5ad = OUT_INTERMEDIATE / f"scaden_train{task_tag}.h5ad"
     celltypes = prepare_training_h5ad(TRAIN_PATH, scaden_train_h5ad)
     print("Prepared training data:", scaden_train_h5ad)
     print("Cell types:", celltypes)
@@ -271,10 +287,10 @@ def main():
         summaries.append(run_one_test_file(scaden_train_h5ad, test_path))
 
     summary_df = pd.DataFrame(summaries)
-    summary_file = OUT_LOG / "run_summary.tsv"
+    summary_file = OUT_LOG / f"run_summary{task_tag}.tsv"
     summary_df.to_csv(summary_file, sep="\t", index=False)
 
-    print("\nFinished all test files.")
+    print("\nFinished selected test files.")
     print("Intermediate files in:", OUT_INTERMEDIATE)
     print("Models in:", OUT_MODEL)
     print("Predictions in:", OUT_PRED)

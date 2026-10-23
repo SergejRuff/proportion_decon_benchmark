@@ -5,6 +5,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=180G
 #SBATCH --time=24:00:00
+#SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -18,7 +19,7 @@ LOG_DIR="${OUTPUT_ROOT}/slurm_logs"
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 
-LOG_BASE="${SLURM_JOB_NAME:-mead_cov}-${SLURM_JOB_ID:-manual}"
+LOG_BASE="${SLURM_JOB_NAME:-mead_cov}-${SLURM_ARRAY_JOB_ID:-${SLURM_JOB_ID:-manual}}_${SLURM_ARRAY_TASK_ID:-all}"
 STDOUT_LOG="${LOG_DIR}/${LOG_BASE}.out"
 STDERR_LOG="${LOG_DIR}/${LOG_BASE}.err"
 
@@ -44,6 +45,7 @@ trap on_exit EXIT
 trap on_term TERM
 
 echo "Job ID:       ${SLURM_JOB_ID:-manual}"
+echo "Array task:   ${SLURM_ARRAY_TASK_ID:-all}"
 echo "Job name:     ${SLURM_JOB_NAME:-mead_cov}"
 echo "Node:         $(hostname)"
 echo "Started:      $(date)"
@@ -92,10 +94,10 @@ cd "${CODE}"
 
 echo
 echo "Working directory: $(pwd)"
-echo "Running: Rscript --vanilla ${SCRIPT}"
+echo "Running: Rscript --vanilla ${SCRIPT} ${SLURM_ARRAY_TASK_ID}"
 echo
 
-Rscript --vanilla "${SCRIPT}"
+Rscript --vanilla "${SCRIPT}" "${SLURM_ARRAY_TASK_ID}"
 
 echo
 echo "R script completed successfully."

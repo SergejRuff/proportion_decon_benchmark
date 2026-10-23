@@ -5,8 +5,9 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=08:00:00
-#SBATCH --output=slurm_logs/%x-%j.out
-#SBATCH --error=slurm_logs/%x-%j.err
+#SBATCH --array=0-9
+#SBATCH --output=slurm_logs/%x-%A_%a.out
+#SBATCH --error=slurm_logs/%x-%A_%a.err
 # Optional:
 ##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
@@ -35,6 +36,7 @@ export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 
 echo "Job:         ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
+echo "Array task:  ${SLURM_ARRAY_TASK_ID}"
 echo "Node:        $(hostname)"
 echo "CPUs:        ${SLURM_CPUS_PER_TASK}"
 echo "Started:     $(date)"
@@ -49,7 +51,7 @@ echo "-----------------------------------------------------------------------"
 # ---------------------------------------------------------------------------
 cd "${CODE}" || exit 1
 
-srun python -u run_dissect.py
+srun python -u run_dissect.py "${SLURM_ARRAY_TASK_ID}"
 status=$?
 
 echo "-----------------------------------------------------------------------"

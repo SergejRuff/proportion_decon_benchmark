@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 
+import os
+import sys
 import warnings
 from pathlib import Path
 
@@ -287,6 +289,21 @@ def main():
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
 
+    # Zero-based task index, matching --array=0-9. No index runs all files.
+    task_arg = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("SLURM_ARRAY_TASK_ID")
+    task_tag = ""
+    if task_arg is not None:
+        task_id = int(task_arg)
+        if task_id < 0 or task_id >= len(test_files):
+            raise IndexError(
+                f"Array index {task_id} out of range for {len(test_files)} test files."
+            )
+        test_files = [test_files[task_id]]
+        task_tag = f"_task{task_id}"
+        print(f"Array task {task_id}: {test_files[0].name}", flush=True)
+    else:
+        print("No array index set, processing all test files sequentially", flush=True)
+
     print("Training file:", TRAIN_PATH, flush=True)
     print("Number of test files:", len(test_files), flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
@@ -299,10 +316,10 @@ def main():
         summaries.append(run_one_test_file(train_adata, test_path))
 
     summary_df = pd.DataFrame(summaries)
-    summary_file = OUT_LOG / "run_summary.tsv"
+    summary_file = OUT_LOG / f"run_summary{task_tag}.tsv"
     summary_df.to_csv(summary_file, sep="\t", index=False)
 
-    print("\nFinished all test files.", flush=True)
+    print("\nFinished selected test files.", flush=True)
     print("Predictions saved in:", OUT_PRED, flush=True)
     print("Per-model outputs saved in:", OUT_PER_MODEL, flush=True)
     print("Summary saved in:", summary_file, flush=True)

@@ -6,8 +6,9 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=08:00:00
-#SBATCH --output=slurm_logs/%x-%j.out
-#SBATCH --error=slurm_logs/%x-%j.err
+#SBATCH --array=0-9
+#SBATCH --output=slurm_logs/%x-%A_%a.out
+#SBATCH --error=slurm_logs/%x-%A_%a.err
 
 set -euo pipefail
 
@@ -35,6 +36,7 @@ export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 cd "${CODE}"
 
 echo "Job ID: ${SLURM_JOB_ID}"
+echo "Array task: ${SLURM_ARRAY_TASK_ID}"
 echo "Node: $(hostname)"
 echo "Python: $(which python)"
 echo "Python version: $(python --version 2>&1)"
@@ -49,4 +51,4 @@ print("CUDA available:", torch.cuda.is_available())
 print("Device selected:", "cuda" if torch.cuda.is_available() else "cpu")
 PY
 
-python -u omics.py
+python -u omics.py "${SLURM_ARRAY_TASK_ID}"

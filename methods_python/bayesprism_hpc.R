@@ -8,6 +8,20 @@ suppressPackageStartupMessages({
 
 set.seed(0)
 
+# A zero-based CLI argument or Slurm task ID selects one bulk dataset.
+args <- commandArgs(trailingOnly = TRUE)
+task_arg <- if (length(args)) args[1L] else
+  Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_)
+task_id <- NA_integer_
+if (!is.na(task_arg)) {
+  task_id <- suppressWarnings(as.integer(task_arg))
+  if (!grepl("^[0-9]+$", task_arg) || is.na(task_id)) {
+    stop("Array index must be a non-negative integer: ", task_arg)
+  }
+}
+# Keep standalone output names; array tasks get separate summaries and caches.
+task_tag <- if (is.na(task_id)) "" else paste0("_task", task_id)
+
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
 
 HELPERS <- file.path(PROJ,
@@ -48,7 +62,7 @@ N_CORES <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", unset = "8"))
 OVERWRITE       <- FALSE
 CACHE_REFERENCE <- FALSE
 
-prepared_cache <- file.path(out_base, "reference_prepared.rds")
+prepared_cache <- file.path(out_base, paste0("reference_prepared", task_tag, ".rds"))
 
 stopifnot(file.exists(sc_ref), dir.exists(bulk_dir))
 
@@ -172,8 +186,20 @@ bulk_files <- bulk_files[order(bulk_idx, basename(bulk_files), na.last = TRUE)]
 dataset_names <- tools::file_path_sans_ext(basename(bulk_files))
 
 cat("bulk datasets in processing order:\n")
-print(data.frame(index = seq_along(dataset_names), dataset = dataset_names,
+print(data.frame(index = seq_along(dataset_names) - 1L, dataset = dataset_names,
                  row.names = NULL))
+
+if (!is.na(task_id)) {
+  if (task_id >= length(bulk_files)) {
+    stop("Array index ", task_id, " out of range for ", length(bulk_files),
+         " bulk files.")
+  }
+  bulk_files <- bulk_files[task_id + 1L]
+  dataset_names <- dataset_names[task_id + 1L]
+  message("Array task ", task_id, ": ", dataset_names)
+} else {
+  message("No array index set, processing all bulk files sequentially")
+}
 
 if (isTRUE(CACHE_REFERENCE) && file.exists(prepared_cache) &&
     !isTRUE(OVERWRITE)) {
@@ -240,7 +266,7 @@ cat("ref genes e.g.:", paste(head(colnames(prepared$reference), 3),
                              collapse = ", "), "\n")
 
 saveRDS(list(labels = prepared$labels, genes = colnames(prepared$reference)),
-        file.path(out_base, "reference_labels.rds"))
+        file.path(out_base, paste0("reference_labels", task_tag, ".rds")))
 
 all_preds   <- list()
 all_metrics <- list()
@@ -338,12 +364,12 @@ for (k in seq_along(bulk_files)) {
   gc(verbose = FALSE)
 }
 
-saveRDS(all_preds,   file.path(out_base, "all_bayesprism_predictions.rds"))
-saveRDS(all_metrics, file.path(out_base, "all_bayesprism_metrics.rds"))
+saveRDS(all_preds,   file.path(out_base, paste0("all_bayesprism_predictions", task_tag, ".rds")))
+saveRDS(all_metrics, file.path(out_base, paste0("all_bayesprism_metrics", task_tag, ".rds")))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status, file.path(out_base, "run_status.tsv"),
+  write.table(run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)
 }
@@ -354,7 +380,7 @@ if (length(all_metrics)) {
     data.frame(dataset = ds, overall_r = m$overall_r,
                overall_rmse = m$overall_rmse, stringsAsFactors = FALSE)
   }))
-  write.table(summ, file.path(out_base, "metrics_summary.tsv"),
+  write.table(summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(summ, row.names = FALSE)
 }
