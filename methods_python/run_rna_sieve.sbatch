@@ -1,6 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=rnasieve_covid
 #SBATCH --partition=grete:shared
+#SBATCH --gres=gpu:a100:1
 #SBATCH --gpus=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
