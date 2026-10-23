@@ -24,8 +24,14 @@ source('create_simdata/create_sim_helper_functions.R')
 # train_cov <- readRDS(paste0(os_prefix,'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/train_cov_imm.RDS'))
 
 
-output_dir_base <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived"
-output_cov <- file.path(output_dir_base,'covid_immune_atlas/split/filtered/pseudo_bulk_train')
+# output_dir_base <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived"
+# output_cov <- file.path(output_dir_base,'covid_immune_atlas/split/filtered/pseudo_bulk_train')
+# ensure_dir(output_cov)
+
+# train_cov <- readRDS('/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/train_cov_imm.RDS')
+
+output_dir_base <- '/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived'
+output_cov <- paste0(output_dir_base,'/covid_immune_atlas/pseudo_bulk_train')
 ensure_dir(output_cov)
 
 train_cov <- readRDS('/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/train_cov_imm.RDS')

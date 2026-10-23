@@ -36,9 +36,9 @@ ensure_dir <- function(path) {
 
 test_bulk_path <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/pseudo_bulk_all"
 all_test_files <- list.files(test_bulk_path, full.names = TRUE)
-train_bulk_path <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/filtered/pseudo_bulk_train/train_bulk.rds"
+train_bulk_path <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/pseudo_bulk_train/train_bulk.rds"
 
-output_dir <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/filtered/h5ad"
+output_dir <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/h5ad"
 
 
 ensure_dir(output_dir)
