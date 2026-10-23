@@ -1,6 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=scaden_covid
 #SBATCH --partition=grete:shared
+#SBATCH --gpus=A100:1
 #SBATCH --gpus=1
 #SBATCH --cpus-per-task=16
 #SBATCH --ntasks=1
