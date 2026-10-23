@@ -1,9 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=tape_expr_prop_overall
-#SBATCH --partition=grete:shared
+#SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --gpus=A100:1
 #SBATCH --time=24:00:00
 #SBATCH --array=0-9
 #SBATCH --output=/dev/null
@@ -31,33 +30,35 @@ echo "Started:      $(date)"
 echo "Code:         ${CODE}"
 echo "Container:    ${SIF}"
 echo "Output root:  ${OUTPUT_ROOT}"
-echo "CUDA devices: ${CUDA_VISIBLE_DEVICES:-not set}"
+echo "Device: CPU"
 
-module load cuda/12.6.2 apptainer
+module load apptainer
 
-apptainer exec --nv \
-    --bind "${PROJ}:${PROJ}" \
-    --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
-    --pwd "${CODE}" \
-    "${SIF}" \
-    bash -lc '
-        set -euo pipefail
+apptainer exec \
+  --bind "${PROJ}:${PROJ}" \
+  --pwd "${CODE}" \
+  --env CUDA_VISIBLE_DEVICES=-1 \
+  --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
+  --env OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  "${SIF}" \
+  env -u BASH_ENV bash --noprofile --norc -s <<'CONTAINER_SCRIPT'
+set -euo pipefail
+CONTAINER_PYTHON=/opt/conda/envs/deconv/bin/python
 
-        echo "Inside container"
-        echo "Working directory: $(pwd)"
-        echo "Python: $(which python)"
-        python --version
-        echo "SLURM_ARRAY_TASK_ID: ${SLURM_ARRAY_TASK_ID}"
-
-        python - <<PY_CHECK
+echo "Inside container"
+echo "Python: ${CONTAINER_PYTHON}"
+echo "SLURM_ARRAY_TASK_ID=${SLURM_ARRAY_TASK_ID}"
+"${CONTAINER_PYTHON}" --version
+"${CONTAINER_PYTHON}" - <<'PY_CHECK'
 import torch
 print("PyTorch version:", torch.__version__)
 print("CUDA available:", torch.cuda.is_available())
-if torch.cuda.is_available():
-    print("CUDA device:", torch.cuda.get_device_name(0))
+print("Device selected:", "cuda" if torch.cuda.is_available() else "cpu")
 PY_CHECK
 
-        python -u run_tape_10seeds_overall.py
-    '
+"${CONTAINER_PYTHON}" -u run_tape_10seeds_overall.py
+CONTAINER_SCRIPT
 
 echo "Finished: $(date)"

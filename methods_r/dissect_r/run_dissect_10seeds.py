@@ -103,9 +103,12 @@ for directory in (
 ):
     directory.mkdir(parents=True, exist_ok=True)
 
-SUMMARY_FILE = OUT_LOG / "run_summary.tsv"
-TIMINGS_FILE = OUT_LOG / "run_timings.tsv"
-STAGED_REFERENCE = SHARED_ROOT / "simulated.h5ad"
+# Each array task owns one test dataset and its shared metadata/reference files.
+ARRAY_TASK_ID = os.environ.get("SLURM_ARRAY_TASK_ID", "")
+SHARD_SUFFIX = f"_task{ARRAY_TASK_ID}" if ARRAY_TASK_ID else ""
+SUMMARY_FILE = OUT_LOG / f"run_summary{SHARD_SUFFIX}.tsv"
+TIMINGS_FILE = OUT_LOG / f"run_timings{SHARD_SUFFIX}.tsv"
+STAGED_REFERENCE = SHARED_ROOT / f"simulated{SHARD_SUFFIX}.h5ad"
 
 # Columns exported to the dedicated timing dataset (all durations in ms).
 TIMING_COLUMNS = [
@@ -877,6 +880,20 @@ def run_one_seed(
     }
 
 
+def select_test_files(test_files):
+    """Select one dataset per array task, keeping all outer seeds for that file."""
+    if not ARRAY_TASK_ID:
+        return test_files
+    task_index = int(ARRAY_TASK_ID)
+    if task_index < 0 or task_index >= len(test_files):
+        raise IndexError(
+            f"Array index {task_index} out of range for {len(test_files)} test files"
+        )
+    selected = test_files[task_index]
+    print(f"Array task {task_index}: {selected.name} ({len(test_files)} files total)")
+    return [selected]
+
+
 def main():
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(
@@ -898,6 +915,8 @@ def main():
             "No pseudobulk_run_*.h5ad files were found in "
             f"{TEST_DIR}"
         )
+
+    test_files = select_test_files(test_files)
 
     simulated_path = stage_pretrained_simulation(
         TRAIN_PATH,

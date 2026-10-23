@@ -1,11 +1,11 @@
 #!/bin/bash
 #SBATCH --job-name=omics_og_10seeds
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=1
+#SBATCH --partition=large96s
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=48:00:00
+#SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -20,7 +20,7 @@ LOG_DIR="${OUTPUT_ROOT}/slurm_logs"
 
 mkdir -p "${LOG_DIR}"
 
-LOG_BASE="${SLURM_JOB_NAME}-${SLURM_JOB_ID}"
+LOG_BASE="${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
      2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
@@ -30,7 +30,7 @@ unset PYTHONPATH
 source "${ENV}/bin/activate"
 
 export PYTHONPATH="${OMICS}"
-export CUDA_VISIBLE_DEVICES=""
+export CUDA_VISIBLE_DEVICES=-1
 
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
@@ -40,6 +40,7 @@ export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 cd "${CODE}"
 
 echo "Job ID: ${SLURM_JOB_ID}"
+echo "Array task: ${SLURM_ARRAY_TASK_ID}"
 echo "Node: $(hostname)"
 echo "Python: $(which python)"
 echo "Python version: $(python --version 2>&1)"

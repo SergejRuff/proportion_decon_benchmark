@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH --job-name=scaden_10seeds
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=1
+#SBATCH --partition=large96s
 #SBATCH --cpus-per-task=16
 #SBATCH --ntasks=1
 #SBATCH --time=48:00:00
-#SBATCH --output=slurm_logs/%x-%j.out
-#SBATCH --error=slurm_logs/%x-%j.err
+#SBATCH --array=0-9
+#SBATCH --output=slurm_logs/%x-%A_%a.out
+#SBATCH --error=slurm_logs/%x-%A_%a.err
 # Optional extras — uncomment if needed:
 ##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
@@ -24,27 +24,33 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 # ---------------------------------------------------------------------------
 # Environment
 # ---------------------------------------------------------------------------
-module load cuda
+module load apptainer
 
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
+echo "Array task: ${SLURM_ARRAY_TASK_ID}"
 echo "Node:       $(hostname)"
-echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
+echo "Device: CPU"
 echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
 echo "Started:    $(date)"
 echo "Code:       ${CODE}"
 echo "Container:  ${SIF}"
 echo "-------------------------------------------------------------------"
 
-# Optional GPU check
-nvidia-smi || true
-
 # ---------------------------------------------------------------------------
 # Run Scaden
 # ---------------------------------------------------------------------------
-apptainer exec --nv \
-    --bind "${PROJ}:${PROJ}" \
-    "${SIF}" \
-    bash -lc "cd '${CODE}' && python -u scaden_10seed_og.py"
+apptainer exec \
+  --bind "${PROJ}:${PROJ}" \
+  --pwd "${CODE}" \
+  --env CUDA_VISIBLE_DEVICES=-1 \
+  --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
+  --env OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env TF_NUM_INTRAOP_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env TF_NUM_INTEROP_THREADS=1 \
+  "${SIF}" \
+  /opt/conda/envs/deconv/bin/python -u scaden_10seed_og.py
 
 exit_code=$?
 

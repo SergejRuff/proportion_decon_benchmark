@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH --job-name=dissect_10seeds
-#SBATCH --partition=grete:shared
+#SBATCH --partition=large96s
 #SBATCH --ntasks=1
-#SBATCH --gpus=A100:1
 #SBATCH --time=48:00:00
+#SBATCH --array=0-9
 #SBATCH --cpus-per-task=16
-#SBATCH --output=%x-%j.out
-#SBATCH --error=%x-%j.err
+#SBATCH --output=%x-%A_%a.out
+#SBATCH --error=%x-%A_%a.err
 # Optional:
 ##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
@@ -27,7 +27,7 @@ LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 
 # Write stdout and stderr into the DISSECT output folder.
-# LOG_BASE=${SLURM_JOB_NAME}-${SLURM_JOB_ID}
+# LOG_BASE=${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 # exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
 #      2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
@@ -36,8 +36,9 @@ mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 # ---------------------------------------------------------------------------
 source "${VENV}/bin/activate"
 
-module load cuda/11.8.0 cudnn/8.9.7.29-11
-export LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
+export CUDA_VISIBLE_DEVICES=-1
+export TF_NUM_INTRAOP_THREADS="${SLURM_CPUS_PER_TASK}"
+export TF_NUM_INTEROP_THREADS=1
 
 # Restrict numerical libraries to the allocated CPU count.
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
@@ -47,6 +48,7 @@ export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export PYTHONUNBUFFERED=1
 
 echo "Job:         ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
+echo "Array task: ${SLURM_ARRAY_TASK_ID}"
 echo "Node:        $(hostname)"
 echo "CPUs:        ${SLURM_CPUS_PER_TASK}"
 echo "Started:     $(date)"

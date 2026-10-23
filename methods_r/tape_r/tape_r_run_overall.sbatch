@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=tape_r_expr_prop_overall
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=A100:1
+#SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=48:00:00
@@ -32,36 +31,26 @@ echo "Code:        ${CODE}"
 echo "Container:   ${SIF}"
 echo "Output root: ${OUTPUT_ROOT}"
 
-module load cuda/12.6.2 apptainer
+module load apptainer
 
-CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
-
-echo "CUDA_HOME=${CUDA_HOME}"
-echo "Host libnvrtc:"
-find "${CUDA_HOME}" -name "libnvrtc.so.12*" 2>/dev/null | head || true
-
-export APPTAINERENV_LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
-export APPTAINERENV_CUDA_HOME="${CUDA_HOME}"
-export APPTAINERENV_SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}"
-
-apptainer exec --nv \
+apptainer exec \
   --bind "${PROJ}:${PROJ}" \
-  --bind "${CUDA_HOME}:${CUDA_HOME}" \
   --pwd "${CODE}" \
+  --env CUDA_VISIBLE_DEVICES=-1 \
+  --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
+  --env OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
   "${SIF}" \
-  env CUDA_HOME="${CUDA_HOME}" \
-      SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
-      bash -s <<'CONTAINER_SCRIPT'
+  env -u BASH_ENV bash --noprofile --norc -s <<'CONTAINER_SCRIPT'
 set -euo pipefail
 
 echo "Inside container"
-echo "CUDA_HOME=${CUDA_HOME}"
-echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}"
+echo "Device: CPU"
 echo "SLURM_ARRAY_TASK_ID=${SLURM_ARRAY_TASK_ID}"
-echo "Container libnvrtc:"
-find "${CUDA_HOME}" -name "libnvrtc.so.12*" 2>/dev/null | head || true
+echo "CPU threads: ${OMP_NUM_THREADS}"
 
-Rscript -e 'library(torch); cat("CUDA available:", cuda_is_available(), "\n"); x <- torch_tensor(c(1,2,3), device="cuda"); print(x)'
+Rscript -e 'library(torch); cat("CUDA available:", cuda_is_available(), "\n"); print(torch_tensor(c(1,2,3), device="cpu"))'
 Rscript run_tape_r_10seeds_overall.R
 CONTAINER_SCRIPT
 

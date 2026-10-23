@@ -77,8 +77,24 @@ for (directory in c(
   dir.create(directory, recursive = TRUE, showWarnings = FALSE)
 }
 
-SUMMARY_FILE <- file.path(OUT_LOG, "run_summary.tsv")
-SETTINGS_FILE <- file.path(OUT_LOG, "resolved_settings.rds")
+ARRAY_TASK_ID <- Sys.getenv("SLURM_ARRAY_TASK_ID", unset = "")
+SHARD_SUFFIX <- if (nzchar(ARRAY_TASK_ID)) paste0("_task", ARRAY_TASK_ID) else ""
+SUMMARY_FILE <- file.path(OUT_LOG, paste0("run_summary", SHARD_SUFFIX, ".tsv"))
+SETTINGS_FILE <- file.path(OUT_LOG, paste0("resolved_settings", SHARD_SUFFIX, ".rds"))
+
+select_test_files <- function(test_files) {
+  if (!nzchar(ARRAY_TASK_ID)) return(test_files)
+  task_index <- suppressWarnings(as.integer(ARRAY_TASK_ID))
+  if (!grepl("^[0-9]+$", ARRAY_TASK_ID) || is.na(task_index) ||
+      task_index < 0L || task_index >= length(test_files)) {
+    stop("Array index ", ARRAY_TASK_ID, " is out of range for ",
+         length(test_files), " test files.")
+  }
+  selected <- test_files[task_index + 1L]
+  message("Array task ", task_index, ": ", basename(selected),
+          " (", length(test_files), " files total)")
+  selected
+}
 
 
 # =============================================================================
@@ -704,6 +720,7 @@ run_numbers <- vapply(
 )
 
 test_files <- test_files[order(run_numbers)]
+test_files <- select_test_files(test_files)
 
 message("Training file: ", TRAIN_PATH)
 message("Number of test datasets: ", length(test_files))

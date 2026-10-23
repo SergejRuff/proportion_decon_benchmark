@@ -43,6 +43,9 @@ OUT_PRED = OUTPUT_ROOT / "predictions"
 OUT_PER_MODEL = OUTPUT_ROOT / "per_model"
 OUT_LOG = OUTPUT_ROOT / "logs"
 
+ARRAY_TASK_ID = os.environ.get("SLURM_ARRAY_TASK_ID", "")
+SHARD_SUFFIX = f"_task{ARRAY_TASK_ID}" if ARRAY_TASK_ID else ""
+
 for directory in (OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_LOG):
     directory.mkdir(parents=True, exist_ok=True)
 
@@ -392,6 +395,20 @@ def run_one_test_file(train_adata, test_path, seed):
 # 5) Main workflow
 # =============================================================================
 
+def select_test_files(test_files):
+    """Select one dataset per array task, keeping all seeds for that file."""
+    if not ARRAY_TASK_ID:
+        return test_files
+    task_index = int(ARRAY_TASK_ID)
+    if task_index < 0 or task_index >= len(test_files):
+        raise IndexError(
+            f"Array index {task_index} out of range for {len(test_files)} test files"
+        )
+    selected = test_files[task_index]
+    print(f"Array task {task_index}: {selected.name} ({len(test_files)} files total)")
+    return [selected]
+
+
 def main():
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(
@@ -412,6 +429,8 @@ def main():
         raise FileNotFoundError(
             f"No pseudobulk_run_*.h5ad files found in: {TEST_DIR}"
         )
+
+    test_files = select_test_files(test_files)
 
     print("Training file:", TRAIN_PATH)
     print("Number of test files:", len(test_files))
@@ -477,7 +496,7 @@ def main():
                     torch.cuda.empty_cache()
 
     summary_df = pd.DataFrame(summaries)
-    summary_file = OUT_LOG / "run_summary.tsv"
+    summary_file = OUT_LOG / f"run_summary{SHARD_SUFFIX}.tsv"
     summary_df.to_csv(summary_file, sep="\t", index=False)
 
     print("\nFinished all datasets and seeds.")

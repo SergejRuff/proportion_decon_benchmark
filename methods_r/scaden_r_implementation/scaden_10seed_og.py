@@ -74,6 +74,9 @@ OUT_MODEL = OUTPUT_ROOT / "models"
 OUT_PRED = OUTPUT_ROOT / "predictions"
 OUT_LOG = OUTPUT_ROOT / "logs"
 
+ARRAY_TASK_ID = os.environ.get("SLURM_ARRAY_TASK_ID", "")
+SHARD_SUFFIX = f"_task{ARRAY_TASK_ID}" if ARRAY_TASK_ID else ""
+
 for directory in (
     OUTPUT_ROOT,
     OUT_INTERMEDIATE,
@@ -290,6 +293,20 @@ def run_one_seed(processed, seed):
 # 5) Main loop
 # =============================================================================
 
+def select_test_files(test_files):
+    """Select one dataset per array task, keeping all seeds for that file."""
+    if not ARRAY_TASK_ID:
+        return test_files
+    task_index = int(ARRAY_TASK_ID)
+    if task_index < 0 or task_index >= len(test_files):
+        raise IndexError(
+            f"Array index {task_index} out of range for {len(test_files)} test files"
+        )
+    selected = test_files[task_index]
+    print(f"Array task {task_index}: {selected.name} ({len(test_files)} files total)")
+    return [selected]
+
+
 def main():
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
@@ -302,12 +319,15 @@ def main():
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
 
+    test_files = select_test_files(test_files)
+    summary_file = OUT_LOG / f"run_summary{SHARD_SUFFIX}.tsv"
+
     print("Training file:", TRAIN_PATH)
     print("Number of test files:", len(test_files))
     print("Seeds:", SEEDS)
     print("Output root:", OUTPUT_ROOT)
 
-    scaden_train_h5ad = OUT_INTERMEDIATE / "scaden_train.h5ad"
+    scaden_train_h5ad = OUT_INTERMEDIATE / f"scaden_train{SHARD_SUFFIX}.h5ad"
     celltypes = prepare_training_h5ad(TRAIN_PATH, scaden_train_h5ad)
 
     print("Prepared training data:", scaden_train_h5ad)
@@ -328,12 +348,10 @@ def main():
             # Update the summary after every completed run so progress is
             # retained if the job is interrupted.
             pd.DataFrame(summaries).to_csv(
-                OUT_LOG / "run_summary.tsv",
+                summary_file,
                 sep="\t",
                 index=False,
             )
-
-    summary_file = OUT_LOG / "run_summary.tsv"
 
     print("\nFinished all test files and seeds.")
     print("Intermediate files in:", OUT_INTERMEDIATE)

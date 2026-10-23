@@ -57,6 +57,23 @@ OUT_MODEL        <- file.path(OUTPUT_ROOT, "models")
 OUT_PRED         <- file.path(OUTPUT_ROOT, "predictions")
 OUT_LOG          <- file.path(OUTPUT_ROOT, "logs")
 
+ARRAY_TASK_ID <- Sys.getenv("SLURM_ARRAY_TASK_ID", unset = "")
+SHARD_SUFFIX <- if (nzchar(ARRAY_TASK_ID)) paste0("_task", ARRAY_TASK_ID) else ""
+
+select_test_files <- function(test_files) {
+  if (!nzchar(ARRAY_TASK_ID)) return(test_files)
+  task_index <- suppressWarnings(as.integer(ARRAY_TASK_ID))
+  if (!grepl("^[0-9]+$", ARRAY_TASK_ID) || is.na(task_index) ||
+      task_index < 0L || task_index >= length(test_files)) {
+    stop("Array index ", ARRAY_TASK_ID, " is out of range for ",
+         length(test_files), " test files.")
+  }
+  selected <- test_files[task_index + 1L]
+  message("Array task ", task_index, ": ", basename(selected),
+          " (", length(test_files), " files total)")
+  selected
+}
+
 for (directory in c(
   OUTPUT_ROOT,
   OUT_INTERMEDIATE,
@@ -803,6 +820,7 @@ main <- function() {
 
   # Match Python's sorted(Path.glob(...)) behavior.
   test_files <- sort(test_files)
+  test_files <- select_test_files(test_files)
 
   cat("Training file: ", TRAIN_PATH, "\n", sep = "")
   cat("Number of test files: ", length(test_files), "\n", sep = "")
@@ -835,7 +853,7 @@ main <- function() {
   )
 
   summaries <- list()
-  summary_file <- file.path(OUT_LOG, "run_summary.tsv")
+  summary_file <- file.path(OUT_LOG, paste0("run_summary", SHARD_SUFFIX, ".tsv"))
 
   for (test_path in test_files) {
     processed_run <- process_one_test_file(
