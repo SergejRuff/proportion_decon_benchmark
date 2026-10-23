@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=scaden_realdata
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=1
+#SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=48:00:00
@@ -21,7 +20,8 @@ mkdir -p "${LOGDIR}"
 LOG=${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
 exec > "${LOG}" 2>&1
 
-module load cuda
+# module load cuda
+module load apptainer
 
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID})"
 echo "Node:       $(hostname)"
@@ -33,9 +33,9 @@ echo "Code:       ${CODE}"
 echo "Container:  ${SIF}"
 echo "-------------------------------------------------------------------"
 
-nvidia-smi || true
-
-apptainer exec --nv \
+# nvidia-smi || true
+# apptainer exec --nv
+apptainer exec  \
   --bind "${PROJ}:${PROJ}" \
   "${SIF}" \
   bash -lc "cd '${CODE}' && python -u scaden_realbulk.py ${SLURM_ARRAY_TASK_ID}"

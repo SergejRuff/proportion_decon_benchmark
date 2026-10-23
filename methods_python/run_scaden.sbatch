@@ -1,8 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=scaden_covid
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=A100:1
-#SBATCH --gpus=1
+#SBATCH --partition=large96s
 #SBATCH --cpus-per-task=16
 #SBATCH --ntasks=1
 #SBATCH --time=08:00:00
@@ -26,7 +24,8 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 # ---------------------------------------------------------------------------
 # Environment
 # ---------------------------------------------------------------------------
-module load cuda
+# module load cuda
+module load apptainer
 
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
 echo "Array task: ${SLURM_ARRAY_TASK_ID}"
@@ -39,12 +38,12 @@ echo "Container:  ${SIF}"
 echo "-------------------------------------------------------------------"
 
 # Optional GPU check
-nvidia-smi || true
-
+# nvidia-smi || true
+# apptainer exec --nv
 # ---------------------------------------------------------------------------
 # Run Scaden
 # ---------------------------------------------------------------------------
-apptainer exec --nv \
+apptainer exec  \
     --bind "${PROJ}:${PROJ}" \
     "${SIF}" \
     bash -lc "cd '${CODE}' && python -u run_scaden.py '${SLURM_ARRAY_TASK_ID}'"

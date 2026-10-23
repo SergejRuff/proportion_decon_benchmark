@@ -40,14 +40,17 @@ apptainer exec  \
   --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
   --pwd "${CODE}" \
   "${SIF}" \
-  bash -lc '
+  env -u BASH_ENV bash --noprofile --norc -c '
         set -euo pipefail
 
-        echo "Inside container"
-        echo "Python: $(which python)"
-        python --version
+        # Select the container environment without sourcing host startup files.
+        CONTAINER_PYTHON=/opt/conda/envs/deconv/bin/python
 
-        python - <<PY_CHECK
+        echo "Inside container"
+        echo "Python: ${CONTAINER_PYTHON}"
+        "${CONTAINER_PYTHON}" --version
+
+        "${CONTAINER_PYTHON}" - <<PY_CHECK
 import torch
 print("PyTorch:", torch.__version__)
 print("CUDA available:", torch.cuda.is_available())
@@ -55,7 +58,7 @@ if torch.cuda.is_available():
     print("CUDA device:", torch.cuda.get_device_name(0))
 PY_CHECK
 
-        python -u tape_healthy.py
+        "${CONTAINER_PYTHON}" -u tape_healthy.py
     '
 
 echo "Finished: $(date)"
