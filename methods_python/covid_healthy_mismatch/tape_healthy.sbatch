@@ -1,9 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=tape_cov_mismatch
-#SBATCH --partition=grete:shared
+#SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --gpus=A100:1
 #SBATCH --time=48:00:00
 #SBATCH --array=0-9
 #SBATCH --output=/dev/null
@@ -33,9 +32,10 @@ echo "Container:  ${SIF}"
 echo "Output:     ${OUTPUT_ROOT}"
 echo "CUDA:       ${CUDA_VISIBLE_DEVICES:-not set}"
 
-module load cuda/12.6.2 apptainer
-
-apptainer exec --nv \
+#module load cuda/12.6.2 apptainer
+module load apptainer
+# apptainer exec --nv
+apptainer exec  \
   --bind "${PROJ}:${PROJ}" \
   --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
   --pwd "${CODE}" \
