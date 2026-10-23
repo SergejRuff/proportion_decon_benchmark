@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=bayes_cov_healthy
-#SBATCH --partition=standard96s:shared
+#SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=20
 #SBATCH --mem=250G
