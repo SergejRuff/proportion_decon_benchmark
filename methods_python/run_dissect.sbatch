@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=dissect_covid
 #SBATCH --partition=standard96:shared
-#SBATCH --gres=gpu:a100:1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
