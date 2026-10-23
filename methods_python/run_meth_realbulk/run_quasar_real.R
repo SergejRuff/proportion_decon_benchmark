@@ -171,8 +171,8 @@ for (k in seq_along(dataset_names)) {
   log_msg("  [%d] %s", k - 1L, dataset_names[k])
 }
 
-# A Slurm array index selects one dataset, so the four run in parallel. The
-# index is zero-based to match --array=0-3. Without one, every dataset is
+# A Slurm array index selects one dataset, so the eight run in parallel. The
+# index is zero-based to match --array=0-7. Without one, every dataset is
 # processed in sequence, which keeps the script usable interactively.
 args <- commandArgs(trailingOnly = TRUE)
 

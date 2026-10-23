@@ -9,6 +9,20 @@ PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
 
 source(file.path(PROJ, "proportion_decon_benchmark/methods_python/helper_functions.R"))
 
+# A zero-based CLI argument or Slurm task ID selects one of the eight datasets.
+args <- commandArgs(trailingOnly = TRUE)
+task_arg <- if (length(args)) args[1L] else
+  Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_)
+task_id <- NA_integer_
+if (!is.na(task_arg)) {
+  task_id <- suppressWarnings(as.integer(task_arg))
+  if (!grepl("^[0-9]+$", task_arg) || is.na(task_id)) {
+    stop("Array index must be a non-negative integer: ", task_arg)
+  }
+}
+# Keep standalone output names; array tasks get separate summaries and caches.
+task_tag <- if (is.na(task_id)) "" else paste0("_task", task_id)
+
 date <- format(Sys.time(), "%d%b%Y")
 
 DROP_CELLTYPES <- c("Dendritics")
@@ -20,7 +34,7 @@ sc_ref <- file.path(PROJ,
 
 out_root <- file.path(PROJ, "output/bayesprism_real")
 
-output_bayes <- file.path(out_root, paste0("run_", date))
+output_bayes <- file.path(out_root, paste0("run_", date, task_tag))
 tsv_out <- file.path(out_root, "predictions")
 
 dir.create(output_bayes, recursive = TRUE, showWarnings = FALSE)
@@ -73,16 +87,28 @@ bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
 
 if (length(bulk_files) == 0L) stop("No .rds bulk files found in: ", bulk_dir)
 
-bulk_numbers <- as.numeric(gsub("\\D", "", basename(bulk_files)))
-bulk_files <- bulk_files[order(bulk_numbers)]
-bulk_numbers <- bulk_numbers[order(bulk_numbers)]
+bulk_files <- sort(bulk_files)
+bulk_indices <- seq_along(bulk_files)
 
 dataset_names <- tools::file_path_sans_ext(basename(bulk_files))
-names(dataset_names) <- as.character(bulk_numbers)
+names(dataset_names) <- as.character(bulk_indices)
 
 cat("bulk datasets in processing order:\n")
-print(data.frame(index = bulk_numbers, dataset = dataset_names,
+print(data.frame(index = bulk_indices - 1L, dataset = dataset_names,
                  row.names = NULL))
+
+if (!is.na(task_id)) {
+  if (task_id >= length(bulk_files)) {
+    stop("Array index ", task_id, " out of range for ", length(bulk_files),
+         " bulk files.")
+  }
+  bulk_files <- bulk_files[task_id + 1L]
+  bulk_indices <- bulk_indices[task_id + 1L]
+  dataset_names <- dataset_names[task_id + 1L]
+  message("Array task ", task_id, ": ", dataset_names)
+} else {
+  message("No array index set, processing all bulk files sequentially")
+}
 
 ref <- readRDS(sc_ref)
 
@@ -133,13 +159,26 @@ cat("\nprepared reference written to:", sc_ref_prepared, "\n\n")
 
 rm(ref); gc()
 
-run_bayesprism_bulk(
-  single_cell_path = sc_ref_prepared,
-  bulk_dir         = bulk_dir,
-  output_dir       = output_bayes,
-  base_name        = base_nm,
-  celltype         = "celltype"
-)
+# The helper scans its input directory. Give it only the selected files,
+# using stable numeric names so arbitrary dataset filenames map back correctly.
+run_selected_bayesprism <- function() {
+  selected_dir <- tempfile("bayesprism_bulk_")
+  if (!dir.create(selected_dir)) stop("Cannot create input directory: ", selected_dir)
+  on.exit(unlink(selected_dir, recursive = TRUE), add = TRUE)
+  staged_files <- file.path(selected_dir, sprintf("bulk_%d.rds", bulk_indices))
+  if (!all(file.symlink(normalizePath(bulk_files, mustWork = TRUE), staged_files))) {
+    stop("Cannot stage selected BayesPrism bulk files")
+  }
+
+  run_bayesprism_bulk(
+    single_cell_path = sc_ref_prepared,
+    bulk_dir         = selected_dir,
+    output_dir       = output_bayes,
+    base_name        = base_nm,
+    celltype         = "celltype"
+  )
+}
+run_selected_bayesprism()
 
 get_idx <- function(f) as.integer(sub(".*_(\\d+)_bayesprism_result\\.rds$", "\\1", basename(f)))
 
@@ -157,9 +196,9 @@ write_props <- function(mat, file) {
   dim(mat)
 }
 
-res_files <- list.files(output_bayes, pattern = "_bayesprism_result\\.rds$",
-                        full.names = TRUE)
-res_files <- res_files[order(get_idx(res_files))]
+res_files <- file.path(output_bayes,
+                       paste0(base_nm, "_", bulk_indices, "_bayesprism_result.rds"))
+res_files <- res_files[file.exists(res_files)]
 
 for (f in res_files) {
   i <- get_idx(f)

@@ -5,6 +5,7 @@
 #SBATCH --cpus-per-task=20
 #SBATCH --mem=250G
 #SBATCH --time=48:00:00
+#SBATCH --array=0-7
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -18,7 +19,7 @@ LOG_DIR="${OUTPUT_ROOT}/slurm_logs"
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 
-LOG_BASE="${SLURM_JOB_NAME:-bayes_realbulk}-${SLURM_JOB_ID:-manual}"
+LOG_BASE="${SLURM_JOB_NAME:-bayes_realbulk}-${SLURM_ARRAY_JOB_ID:-${SLURM_JOB_ID:-manual}}_${SLURM_ARRAY_TASK_ID:-all}"
 STDOUT_LOG="${LOG_DIR}/${LOG_BASE}.out"
 STDERR_LOG="${LOG_DIR}/${LOG_BASE}.err"
 
@@ -43,6 +44,7 @@ trap on_exit EXIT
 trap on_term TERM
 
 echo "Job ID:       ${SLURM_JOB_ID:-manual}"
+echo "Array task:   ${SLURM_ARRAY_TASK_ID:-all}"
 echo "Job name:     ${SLURM_JOB_NAME:-bayes_realbulk}"
 echo "Node:         $(hostname)"
 echo "Started:      $(date)"
@@ -83,10 +85,10 @@ export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-20}"
 cd "${CODE}"
 
 echo
-echo "Running: Rscript --vanilla ${SCRIPT}"
+echo "Running: Rscript --vanilla ${SCRIPT} ${SLURM_ARRAY_TASK_ID:-}"
 echo
 
-Rscript --vanilla "${SCRIPT}"
+Rscript --vanilla "${SCRIPT}" ${SLURM_ARRAY_TASK_ID:+"${SLURM_ARRAY_TASK_ID}"}
 
 echo
 echo "R script completed successfully."

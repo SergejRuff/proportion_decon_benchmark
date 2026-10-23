@@ -5,7 +5,7 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --gpus=A100:1
 #SBATCH --time=48:00:00
-#SBATCH --array=0-3
+#SBATCH --array=0-7
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
