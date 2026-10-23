@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=omics_realdata
 #SBATCH --partition=large96s
-#SBATCH --gpus=1
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
