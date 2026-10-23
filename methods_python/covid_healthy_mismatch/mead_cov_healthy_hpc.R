@@ -9,6 +9,20 @@ suppressPackageStartupMessages({
 
 set.seed(0)
 
+# A zero-based CLI argument or Slurm task ID selects one bulk dataset.
+args <- commandArgs(trailingOnly = TRUE)
+task_arg <- if (length(args)) args[1L] else
+  Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_)
+task_id <- NA_integer_
+if (!is.na(task_arg)) {
+  task_id <- suppressWarnings(as.integer(task_arg))
+  if (!grepl("^[0-9]+$", task_arg) || is.na(task_id)) {
+    stop("Array index must be a non-negative integer: ", task_arg)
+  }
+}
+# Keep standalone output names; array tasks get separate summaries and caches.
+task_tag <- if (is.na(task_id)) "" else paste0("_task", task_id)
+
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
 
 bulk_dir <- file.path(PROJ,
@@ -300,6 +314,17 @@ bulk_files <- bulk_files[order(bulk_idx, basename(bulk_files), na.last = TRUE)]
 message("\nBulk datasets: ",
         paste(tools::file_path_sans_ext(basename(bulk_files)), collapse = ", "))
 
+if (!is.na(task_id)) {
+  if (task_id >= length(bulk_files)) {
+    stop("Array index ", task_id, " out of range for ", length(bulk_files),
+         " bulk files.")
+  }
+  bulk_files <- bulk_files[task_id + 1L]
+  message("Array task ", task_id, ": ", basename(bulk_files))
+} else {
+  message("No array index set, processing all bulk files sequentially")
+}
+
 all_preds    <- list()
 all_R1       <- list()
 all_metrics  <- list()
@@ -520,20 +545,20 @@ for (bf in bulk_files) {
   gc(verbose = FALSE)
 }
 
-saveRDS(all_preds,   file.path(out_base, "all_mead_predictions.rds"))
-saveRDS(all_R1,      file.path(out_base, "all_R1_per_sample.rds"))
-saveRDS(all_metrics, file.path(out_base, "all_mead_metrics_combined.rds"))
+saveRDS(all_preds,   file.path(out_base, paste0("all_mead_predictions", task_tag, ".rds")))
+saveRDS(all_R1,      file.path(out_base, paste0("all_R1_per_sample", task_tag, ".rds")))
+saveRDS(all_metrics, file.path(out_base, paste0("all_mead_metrics_combined", task_tag, ".rds")))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status, file.path(out_base, "run_status.tsv"),
+  write.table(run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)
 }
 
 if (length(mismatch_log)) {
   mismatch_log <- do.call(rbind, mismatch_log)
-  write.table(mismatch_log, file.path(out_base, "celltype_mismatch.tsv"),
+  write.table(mismatch_log, file.path(out_base, paste0("celltype_mismatch", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(mismatch_log, row.names = FALSE)
 }
@@ -548,14 +573,14 @@ if (length(all_metrics)) {
                cov95 = m$ci_coverage[["95"]], cov90 = m$ci_coverage[["90"]],
                cov80 = m$ci_coverage[["80"]], stringsAsFactors = FALSE)
   }))
-  write.table(summ, file.path(out_base, "metrics_summary.tsv"),
+  write.table(summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(summ, row.names = FALSE)
 }
 
 if (length(na_report)) {
   na_report <- do.call(rbind, na_report)
-  na_file <- file.path(tsv_base, "na_report.txt")
+  na_file <- file.path(tsv_base, paste0("na_report", task_tag, ".txt"))
   header_needed <- !file.exists(na_file)
 
   con <- file(na_file, open = if (header_needed) "wt" else "at")
