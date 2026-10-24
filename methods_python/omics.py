@@ -206,6 +206,12 @@ def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
 
+    pred_file = OUT_PRED / f"{run_id}_omicstweezer_proportions.tsv"
+
+    if pred_file.exists():
+        print(f"Skipping {run_id}: predictions already exist.", flush=True)
+        return None
+
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
     print("=" * 80, flush=True)
@@ -313,7 +319,10 @@ def main():
 
     summaries = []
     for test_path in test_files:
-        summaries.append(run_one_test_file(train_adata, test_path))
+        # summaries.append(run_one_test_file(train_adata, test_path))
+        result = run_one_test_file(train_adata, test_path)
+        if result is not None:
+            summaries.append(result)
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary{task_tag}.tsv"
