@@ -1,5 +1,8 @@
 rm(list = ls())
 
+# Set TRUE to rerun datasets whose output already exists.
+OVERWRITE <- FALSE
+
 if (.Platform$OS.type == "unix") {
   os_prefix <- "/home/ag_bioinf/"
 } else {
@@ -9,7 +12,14 @@ if (.Platform$OS.type == "unix") {
 library(BayesPrism)
 library(SingleCellExperiment)
 library(Seurat)
-source(paste0(os_prefix, 'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/helper_functions.R'))
+# Use the helper shipped with this runner when launched via Rscript.
+script_arg <- grep("^--file=", commandArgs(), value = TRUE)
+if (length(script_arg)) {
+  script_dir <- dirname(sub("^--file=", "", script_arg[1L]))
+  source(file.path(script_dir, "..", "helper_functions.R"))
+} else {
+  source(paste0(os_prefix, "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/helper_functions.R"))
+}
 
 date <- format(Sys.time(), "%d%b%Y")
 
@@ -25,30 +35,33 @@ dir.create(tsv_out, recursive = TRUE, showWarnings = FALSE)
 
 base_nm <- 'covid_healthy'
 
-ref <- readRDS(cov_train)
+cov_train_v3 <- file.path(output_bayes_mismatch, "healthy_ref_v3.RDS")
+if (isTRUE(OVERWRITE) || !file.exists(cov_train_v3)) {
+  ref <- readRDS(cov_train)
 
-if (inherits(ref[["RNA"]], "Assay5")) {
-  message("[INFO] converting Assay5 -> Assay")
-  cnt <- LayerData(ref, assay = "RNA", layer = "counts")
-  meta <- ref[[]]
-  options(Seurat.object.assay.version = "v3")
-  ref <- CreateSeuratObject(counts = cnt, meta.data = meta, assay = "RNA",
-                            min.cells = 0, min.features = 0)
-  rm(cnt); gc()
+  if (inherits(ref[["RNA"]], "Assay5")) {
+    message("[INFO] converting Assay5 -> Assay")
+    cnt <- LayerData(ref, assay = "RNA", layer = "counts")
+    meta <- ref[[]]
+    options(Seurat.object.assay.version = "v3")
+    ref <- CreateSeuratObject(counts = cnt, meta.data = meta, assay = "RNA",
+                              min.cells = 0, min.features = 0)
+    rm(cnt); gc()
+  }
+
+  ref@assays$RNA@counts <- as.matrix(ref@assays$RNA@counts)
+  ref$cell_type <- droplevels(factor(as.character(ref$cell_type)))
+  ref <- ref[, !is.na(ref$cell_type)]
+  Idents(ref) <- ref$cell_type
+
+  print(table(ref$cell_type))
+
+  saveRDS(ref, cov_train_v3)
+  rm(ref); gc()
 }
 
-ref@assays$RNA@counts <- as.matrix(ref@assays$RNA@counts)
-ref$cell_type <- droplevels(factor(as.character(ref$cell_type)))
-ref <- ref[, !is.na(ref$cell_type)]
-Idents(ref) <- ref$cell_type
-
-print(table(ref$cell_type))
-
-cov_train_v3 <- file.path(output_bayes_mismatch, "healthy_ref_v3.RDS")
-saveRDS(ref, cov_train_v3)
-rm(ref); gc()
-
 run_bayesprism_bulk(
+  overwrite = OVERWRITE,
   single_cell_path = cov_train_v3,
   bulk_dir         = cov_bulk_path,
   output_dir       = output_bayes_mismatch,
@@ -78,9 +91,16 @@ res_files <- res_files[order(get_idx(res_files))]
 
 for (f in res_files) {
   i <- get_idx(f)
+  rds_file <- file.path(tsv_out, sprintf("%s_%d_bayesprism.rds", base_nm, i))
+  tsv_file <- file.path(tsv_out, sprintf("%s_%d_bayesprism.tsv", base_nm, i))
+  if (!isTRUE(OVERWRITE) && file.exists(rds_file) && file.exists(tsv_file)) {
+    message("Skipping export for run ", i, ": output already exists")
+    next
+  }
   m <- extract_bayes(readRDS(f))
-  saveRDS(m, file.path(tsv_out, sprintf("%s_%d_bayesprism.rds", base_nm, i)))
-  d <- write_props(m, file.path(tsv_out, sprintf("%s_%d_bayesprism.tsv", base_nm, i)))
+  if (isTRUE(OVERWRITE) || !file.exists(rds_file)) saveRDS(m, rds_file)
+  d <- dim(m)
+  if (isTRUE(OVERWRITE) || !file.exists(tsv_file)) d <- write_props(m, tsv_file)
   cat(sprintf("run %2d: %d x %d\n", i, d[1], d[2]))
   gc()
 }

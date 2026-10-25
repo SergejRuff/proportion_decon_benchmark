@@ -79,6 +79,9 @@ for d in (OUTPUT_ROOT, OUT_LOG):
     d.mkdir(parents=True, exist_ok=True)
 
 
+# Set True to rerun datasets whose predictions already exist.
+OVERWRITE = False
+
 SIMULATED_FILENAME = "simulated.h5ad"
 
 STAGE_WITH_SYMLINK = True
@@ -289,9 +292,28 @@ def organize_outputs(experiment_folder: Path):
     }
 
 
+def prediction_path(test_path):
+    pred_dir = OUTPUT_ROOT / Path(test_path).stem / "predictions"
+    # Match the ensemble selection used by organize_outputs().
+    return next((p for p in sorted(pred_dir.glob("*fractions*.txt"))
+                 if p.is_file() and not p.stem.split("_")[-1].isdigit()), None)
+
+
+def outputs_exist(test_path):
+    return prediction_path(test_path) is not None
+
+
 def run_one_test_file(test_path: Path) -> dict:
     test_path = Path(test_path)
     run_id = test_path.stem
+
+    if not OVERWRITE and outputs_exist(test_path):
+        print(f"Skipping {run_id}: predictions already exist.", flush=True)
+        return {
+            "test_file": str(test_path),
+            "prediction_file": str(prediction_path(test_path)),
+            "status": "skipped",
+        }
 
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
@@ -382,6 +404,18 @@ def main():
     print("Total test files:", len(test_files), flush=True)
     print("This task processes:", [str(p) for p in selected], flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
+
+    if not OVERWRITE:
+        pending = []
+        for test_path in selected:
+            if outputs_exist(test_path):
+                print(f"Skipping {test_path.stem}: predictions already exist.", flush=True)
+            else:
+                pending.append(test_path)
+        selected = pending
+    if not selected:
+        print("All selected predictions already exist; nothing to run.", flush=True)
+        return
 
     summaries = []
     for test_path in selected:

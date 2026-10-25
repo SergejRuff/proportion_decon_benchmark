@@ -46,7 +46,7 @@ for (d in c(out_base, rds_dir, log_dir, tsv_base,
   dir.create(d, recursive = TRUE, showWarnings = FALSE)
 }
 
-OVERWRITE <- TRUE
+OVERWRITE <- FALSE
 
 
 log_msg <- function(fmt, ...) {

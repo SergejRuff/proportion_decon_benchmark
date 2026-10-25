@@ -465,9 +465,23 @@ def predict_adaptive_proportions_only(
 # 5) Main loop
 # =============================================================================
 
+def prediction_path(test_path, mode):
+    run_id = Path(test_path).stem
+    return OUT_PRED / mode / f"{run_id}_{mode}_adapted_proportions.tsv"
+
+
+def outputs_exist(test_path):
+    return all(prediction_path(test_path, mode).is_file()
+               for mode in ADAPTATION_MODES)
+
+
 def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
+
+    if not OVERWRITE and outputs_exist(test_path):
+        print(f"Skipping {run_id}: predictions already exist.", flush=True)
+        return []
 
     print("\n" + "=" * 80)
     print("Processing:", test_path)
@@ -531,7 +545,7 @@ def run_one_test_file(train_adata, test_path):
     for mode in ADAPTATION_MODES:
         pred_dir = OUT_PRED / mode
         pred_dir.mkdir(parents=True, exist_ok=True)
-        pred_file = pred_dir / f"{run_id}_{mode}_adapted_proportions.tsv"
+        pred_file = prediction_path(test_path, mode)
 
         if pred_file.exists() and not OVERWRITE:
             print(f"Skipping {run_id} [{mode}], prediction exists")
@@ -612,6 +626,18 @@ def main():
     print("Training file:", TRAIN_PATH)
     print("Number of test files to process:", len(test_files))
     print("Adaptation modes:", ADAPTATION_MODES)
+
+    if not OVERWRITE:
+        pending = []
+        for test_path in test_files:
+            if outputs_exist(test_path):
+                print(f"Skipping {test_path.stem}: predictions already exist.", flush=True)
+            else:
+                pending.append(test_path)
+        test_files = pending
+    if not test_files:
+        print("All selected predictions already exist; nothing to run.", flush=True)
+        return
 
     train_adata = anndata.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()

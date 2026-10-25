@@ -86,6 +86,9 @@ for d in (OUTPUT_ROOT, OUT_INTERMEDIATE, OUT_MODEL, OUT_PRED, OUT_LOG):
 # 1) Settings (match the requested Scaden hyperparameters)
 # =============================================================================
 
+# Set True to rerun datasets whose predictions already exist.
+OVERWRITE = False
+
 VAR_CUTOFF = 0.1          # Scaden default gene variance cutoff
 BATCH_SIZE = 128
 LEARNING_RATE = 0.0001
@@ -178,9 +181,26 @@ def h5ad_to_bulk_txt(test_path, out_txt):
 # 3) Per-test-file run
 # =============================================================================
 
+def prediction_path(test_path):
+    run_id = Path(test_path).stem
+    return OUT_PRED / f"{run_id}_scaden_predictions.txt"
+
+
+def outputs_exist(test_path):
+    return prediction_path(test_path).is_file()
+
+
 def run_one_test_file(train_h5ad, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
+
+    if not OVERWRITE and outputs_exist(test_path):
+        print(f"Skipping {run_id}: predictions already exist.", flush=True)
+        return {
+            "test_file": str(test_path),
+            "prediction_file": str(prediction_path(test_path)),
+            "status": "skipped",
+        }
 
     print("\n" + "=" * 80)
     print("Processing:", test_path)
@@ -198,7 +218,7 @@ def run_one_test_file(train_h5ad, test_path):
     print("Wrote bulk txt:", bulk_txt, "| samples:", len(sample_names))
 
     processed_path = inter_dir / "processed.h5ad"
-    out_name = OUT_PRED / f"{run_id}_scaden_predictions.txt"
+    out_name = prediction_path(test_path)
 
     # --- 1) process ------------------------------------------------------
     print("Scaden process")
@@ -275,6 +295,18 @@ def main():
     print("Training file:", TRAIN_PATH)
     print("Number of test files:", len(test_files))
     print("Output root:", OUTPUT_ROOT)
+
+    if not OVERWRITE:
+        pending = []
+        for test_path in test_files:
+            if outputs_exist(test_path):
+                print(f"Skipping {test_path.stem}: predictions already exist.", flush=True)
+            else:
+                pending.append(test_path)
+        test_files = pending
+    if not test_files:
+        print("All selected predictions already exist; nothing to run.", flush=True)
+        return
 
     # Each task prepares its own copy to avoid concurrent HDF5 writes.
     scaden_train_h5ad = OUT_INTERMEDIATE / f"scaden_train{task_tag}.h5ad"

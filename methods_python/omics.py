@@ -46,6 +46,9 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_LOG):
 # 1) Settings
 # =============================================================================
 
+# Set True to rerun datasets whose predictions already exist.
+OVERWRITE = False
+
 SCALE = True
 OT_WEIGHT = 1
 BATCH_SIZE = 128
@@ -202,13 +205,22 @@ def unpack_result(result, index, columns):
 # 3) Per-test-file run
 # =============================================================================
 
+def prediction_path(test_path):
+    run_id = Path(test_path).stem
+    return OUT_PRED / f"{run_id}_omicstweezer_proportions.tsv"
+
+
+def outputs_exist(test_path):
+    return prediction_path(test_path).is_file()
+
+
 def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
 
-    pred_file = OUT_PRED / f"{run_id}_omicstweezer_proportions.tsv"
+    pred_file = prediction_path(test_path)
 
-    if pred_file.exists():
+    if pred_file.exists() and not OVERWRITE:
         print(f"Skipping {run_id}: predictions already exist.", flush=True)
         return None
 
@@ -258,7 +270,7 @@ def run_one_test_file(train_adata, test_path):
 
     pred, per_model = unpack_result(result, sample_names, celltypes)
 
-    pred_file = OUT_PRED / f"{run_id}_omicstweezer_proportions.tsv"
+    pred_file = prediction_path(test_path)
     pred.to_csv(pred_file, sep="\t")
     print("Saved averaged proportions:", pred_file, flush=True)
 
@@ -314,12 +326,23 @@ def main():
     print("Number of test files:", len(test_files), flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
 
+    if not OVERWRITE:
+        pending = []
+        for test_path in test_files:
+            if outputs_exist(test_path):
+                print(f"Skipping {test_path.stem}: predictions already exist.", flush=True)
+            else:
+                pending.append(test_path)
+        test_files = pending
+    if not test_files:
+        print("All selected predictions already exist; nothing to run.", flush=True)
+        return
+
     train_adata = sc.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()
 
     summaries = []
     for test_path in test_files:
-        # summaries.append(run_one_test_file(train_adata, test_path))
         result = run_one_test_file(train_adata, test_path)
         if result is not None:
             summaries.append(result)

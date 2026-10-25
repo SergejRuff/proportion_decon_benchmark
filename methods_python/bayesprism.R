@@ -1,5 +1,8 @@
 rm(list = ls())
 
+# Set TRUE to rerun datasets whose output already exists.
+OVERWRITE <- FALSE
+
 if(.Platform$OS.type == "unix"){
   os_prefix <- "/home/ag_bioinf/"
 }else{
@@ -9,7 +12,14 @@ if(.Platform$OS.type == "unix"){
 library(BayesPrism)
 library(SingleCellExperiment)
 library(Seurat)
-source(paste0(os_prefix,'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods/helper_functions.R'))
+# Use the helper shipped with this runner when launched via Rscript.
+script_arg <- grep("^--file=", commandArgs(), value = TRUE)
+if (length(script_arg)) {
+  script_dir <- dirname(sub("^--file=", "", script_arg[1L]))
+  source(file.path(script_dir, "helper_functions.R"))
+} else {
+  source(paste0(os_prefix, "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/helper_functions.R"))
+}
 
 
 
@@ -31,6 +41,7 @@ sel_gene_col_cov <- paste0(os_prefix,'research/Ruff_Sergej/10_compare_deconvolut
 
 
 run_bayesprism_bulk(
+  overwrite = OVERWRITE,
   single_cell_path = cov_train,
   bulk_dir = cov_bulk_path,
   output_dir = output_bayes_cov,

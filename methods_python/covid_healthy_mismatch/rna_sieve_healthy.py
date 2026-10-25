@@ -119,7 +119,7 @@ MIN_COMPONENT_SUM = 0.0
 # Existing output is left alone unless this is set. The corrected significance
 # levels write to the same coverage-labelled filenames as the earlier run, so
 # without the guard a rerun would silently replace those results.
-OVERWRITE = True
+OVERWRITE = False
 
 
 
@@ -325,11 +325,20 @@ def save_marginal_sd(model, out_file, ref_sig=0.99, check_levels=(0.50, 0.05)):
 # 4) Per-test-file run
 # =============================================================================
 
+def prediction_path(test_path):
+    run_id = Path(test_path).stem
+    return OUT_PRED / f"{run_id}_rnasieve_{RUN_LABEL}_proportions.tsv"
+
+
+def outputs_exist(test_path):
+    return prediction_path(test_path).is_file()
+
+
 def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
 
-    pred_file = OUT_PRED / f"{run_id}_rnasieve_{RUN_LABEL}_proportions.tsv"
+    pred_file = prediction_path(test_path)
 
     if pred_file.exists() and not OVERWRITE:
         print("\n" + "=" * 80, flush=True)
@@ -526,6 +535,18 @@ def main():
     print("Total test files:", len(test_files), flush=True)
     print("This task processes:", [str(p) for p in selected], flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
+
+    if not OVERWRITE:
+        pending = []
+        for test_path in selected:
+            if outputs_exist(test_path):
+                print(f"Skipping {test_path.stem}: predictions already exist.", flush=True)
+            else:
+                pending.append(test_path)
+        selected = pending
+    if not selected:
+        print("All selected predictions already exist; nothing to run.", flush=True)
+        return
 
     train_adata = sc.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()

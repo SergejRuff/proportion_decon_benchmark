@@ -85,6 +85,9 @@ for d in (OUTPUT_ROOT, OUT_INTERMEDIATE, OUT_MODEL, OUT_PRED, OUT_LOG):
 # 1) Settings
 # =============================================================================
 
+# Set True to rerun datasets whose predictions already exist.
+OVERWRITE = False
+
 VAR_CUTOFF = 0.1
 BATCH_SIZE = 128
 LEARNING_RATE = 0.0001
@@ -172,9 +175,26 @@ def h5ad_to_bulk_txt(test_path, out_txt):
 # 3) Per-test-file run
 # =============================================================================
 
+def prediction_path(test_path):
+    run_id = Path(test_path).stem
+    return OUT_PRED / f"{run_id}_scaden_{RUN_LABEL}_predictions.txt"
+
+
+def outputs_exist(test_path):
+    return prediction_path(test_path).is_file()
+
+
 def run_one_test_file(train_h5ad, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
+
+    if not OVERWRITE and outputs_exist(test_path):
+        print(f"Skipping {run_id}: predictions already exist.", flush=True)
+        return {
+            "test_file": str(test_path),
+            "prediction_file": str(prediction_path(test_path)),
+            "status": "skipped",
+        }
 
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
@@ -191,7 +211,7 @@ def run_one_test_file(train_h5ad, test_path):
     print("Wrote bulk txt:", bulk_txt, "| samples:", len(sample_names), flush=True)
 
     processed_path = inter_dir / "processed.h5ad"
-    out_name = OUT_PRED / f"{run_id}_scaden_{RUN_LABEL}_predictions.txt"
+    out_name = prediction_path(test_path)
 
     print("Scaden process", flush=True)
     processing(
@@ -278,6 +298,18 @@ def main():
     print("Total test files:", len(test_files), flush=True)
     print("This task processes:", [str(p) for p in selected], flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
+
+    if not OVERWRITE:
+        pending = []
+        for test_path in selected:
+            if outputs_exist(test_path):
+                print(f"Skipping {test_path.stem}: predictions already exist.", flush=True)
+            else:
+                pending.append(test_path)
+        selected = pending
+    if not selected:
+        print("All selected predictions already exist; nothing to run.", flush=True)
+        return
 
     scaden_train_h5ad = OUT_INTERMEDIATE / f"scaden_train_{tag}.h5ad"
     celltypes = prepare_training_h5ad(TRAIN_PATH, scaden_train_h5ad)

@@ -83,6 +83,9 @@ for d in (OUTPUT_ROOT, OUT_LOG):
 
 
 
+# Set True to rerun datasets whose predictions already exist.
+OVERWRITE = False
+
 SIMULATED_FILENAME = "simulated.h5ad"
 
 # If True, stage the training bulk with a symlink (fast, no extra disk);
@@ -318,9 +321,28 @@ def organize_outputs(experiment_folder: Path):
 
 
 
+def prediction_path(test_path):
+    pred_dir = OUTPUT_ROOT / Path(test_path).stem / "predictions"
+    # Match the ensemble selection used by organize_outputs().
+    return next((p for p in sorted(pred_dir.glob("*fractions*.txt"))
+                 if p.is_file() and not p.stem.split("_")[-1].isdigit()), None)
+
+
+def outputs_exist(test_path):
+    return prediction_path(test_path) is not None
+
+
 def run_one_test_file(test_path: Path) -> dict:
     test_path = Path(test_path)
     run_id = test_path.stem
+
+    if not OVERWRITE and outputs_exist(test_path):
+        print(f"Skipping {run_id}: predictions already exist.", flush=True)
+        return {
+            "test_file": str(test_path),
+            "prediction_file": str(prediction_path(test_path)),
+            "status": "skipped",
+        }
 
     print("\n" + "=" * 80)
     print("Processing:", test_path)
@@ -405,6 +427,18 @@ def main():
     print("Training file:", TRAIN_PATH)
     print("Number of test files:", len(test_files))
     print("Output root:", OUTPUT_ROOT)
+
+    if not OVERWRITE:
+        pending = []
+        for test_path in test_files:
+            if outputs_exist(test_path):
+                print(f"Skipping {test_path.stem}: predictions already exist.", flush=True)
+            else:
+                pending.append(test_path)
+        test_files = pending
+    if not test_files:
+        print("All selected predictions already exist; nothing to run.", flush=True)
+        return
 
     summaries = []
     for test_path in test_files:

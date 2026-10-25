@@ -48,6 +48,9 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_LOG):
 # 1) Settings
 # =============================================================================
 
+# Set True to rerun datasets whose predictions already exist.
+OVERWRITE = False
+
 SCALE = True
 OT_WEIGHT = 1
 BATCH_SIZE = 128
@@ -204,9 +207,26 @@ def unpack_result(result, index, columns):
 # 3) Per-test-file run
 # =============================================================================
 
+def prediction_path(test_path):
+    run_id = Path(test_path).stem
+    return OUT_PRED / f"{run_id}_omicstweezer_{RUN_LABEL}_proportions.tsv"
+
+
+def outputs_exist(test_path):
+    return prediction_path(test_path).is_file()
+
+
 def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
+
+    if not OVERWRITE and outputs_exist(test_path):
+        print(f"Skipping {run_id}: predictions already exist.", flush=True)
+        return {
+            "test_file": str(test_path),
+            "prediction_file": str(prediction_path(test_path)),
+            "status": "skipped",
+        }
 
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
@@ -254,7 +274,7 @@ def run_one_test_file(train_adata, test_path):
 
     pred, per_model = unpack_result(result, sample_names, celltypes)
 
-    pred_file = OUT_PRED / f"{run_id}_omicstweezer_{RUN_LABEL}_proportions.tsv"
+    pred_file = prediction_path(test_path)
     pred.to_csv(pred_file, sep="\t")
     print("Saved averaged proportions:", pred_file, flush=True)
 
@@ -322,6 +342,18 @@ def main():
     print("Total test files:", len(test_files), flush=True)
     print("This task processes:", [str(p) for p in selected], flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
+
+    if not OVERWRITE:
+        pending = []
+        for test_path in selected:
+            if outputs_exist(test_path):
+                print(f"Skipping {test_path.stem}: predictions already exist.", flush=True)
+            else:
+                pending.append(test_path)
+        selected = pending
+    if not selected:
+        print("All selected predictions already exist; nothing to run.", flush=True)
+        return
 
     train_adata = sc.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()

@@ -30,6 +30,7 @@ dir.create(met_dir,  recursive = TRUE, showWarnings = FALSE)
 
 CI_LEVELS <- c(0.95, 0.90, 0.80)   # confidence levels to export
 N_PSEUDO  <- 3L                    # bootstrap cells used to fill each short reference group
+OVERWRITE <- FALSE                # Set TRUE to rerun completed datasets
 
 # collapse make.unique'd duplicate gene symbols (A1CF, A1CF.1, ...) into one row
 collapse_dupe_genes <- function(m) {
@@ -152,6 +153,17 @@ all_metrics <- list()
 for (bf in bulk_files) {
   ds <- tools::file_path_sans_ext(basename(bf))
   message("\n==================  ", ds, "  ==================")
+
+  pred_file <- file.path(pred_dir, paste0(ds, "_mead_predictions.rds"))
+  r1_file <- file.path(r1_dir, paste0(ds, "_R1_per_sample.rds"))
+  met_file <- file.path(met_dir, paste0(ds, "_metrics.rds"))
+  if (file.exists(pred_file) && !isTRUE(OVERWRITE)) {
+    message("  predictions already exist -- skipping")
+    all_preds[[ds]] <- readRDS(pred_file)
+    if (file.exists(r1_file)) all_R1[[ds]] <- readRDS(r1_file)
+    if (file.exists(met_file)) all_metrics[[ds]] <- readRDS(met_file)
+    next
+  }
 
   res <- tryCatch({
 

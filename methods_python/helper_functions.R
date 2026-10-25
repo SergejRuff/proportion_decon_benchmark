@@ -31,7 +31,8 @@ run_music_bulk <- function(single_cell_path,
                            output_dir,
                            celltype_column,
                            patient_column,
-                           base_name = "bulk_result") {
+                           base_name = "bulk_result",
+                           overwrite = FALSE) {
 
 
   if (!dir.exists(output_dir)) {
@@ -63,6 +64,12 @@ run_music_bulk <- function(single_cell_path,
 
   for (i in seq_along(bulk_files)) {
     bulk_file <- bulk_files[i]
+    result_name <- paste0(base_name, "_", i, "_music_result.rds")
+    output_file <- file.path(output_dir, result_name)
+    if (file.exists(output_file) && !isTRUE(overwrite)) {
+      message("Skipping ", basename(bulk_file), ": output already exists")
+      next
+    }
     message("Processing: ", bulk_file)
 
     bulk_matrix <- readRDS(bulk_file)
@@ -72,9 +79,6 @@ run_music_bulk <- function(single_cell_path,
 
     result <- run_music(bulk_matrix, single_cell, celltype_column, patient_column)
 
-
-    result_name <- paste0(base_name, "_", i, "_music_result.rds")
-    output_file <- file.path(output_dir, result_name)
 
     saveRDS(result, output_file)
 
@@ -251,7 +255,8 @@ run_bayesprism_bulk <- function(single_cell_path,
                                                      "other_Rb", "chrM",
                                                      "chrX", "chrY"),
                                 exp.cells        = 5,
-                                save_fractions   = TRUE) {
+                                save_fractions   = TRUE,
+                                overwrite        = FALSE) {
  
   if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
  
@@ -293,9 +298,11 @@ run_bayesprism_bulk <- function(single_cell_path,
                         nrow(prepared$reference), " cells x ",
                         ncol(prepared$reference), " genes"))
  
-  write.csv(data.frame(gene = colnames(prepared$reference)),
-            file = file.path(output_dir, "bayesprism_reference_genes_used.csv"),
-            row.names = FALSE)
+  genes_file <- file.path(output_dir, "bayesprism_reference_genes_used.csv")
+  if (isTRUE(overwrite) || !file.exists(genes_file)) {
+    write.csv(data.frame(gene = colnames(prepared$reference)),
+              file = genes_file, row.names = FALSE)
+  }
  
   rm(ref); invisible(gc())
  
@@ -308,6 +315,11 @@ run_bayesprism_bulk <- function(single_cell_path,
   for (i in seq_along(bulk_files)) {
     bulk_file <- bulk_files[i]
     run_num   <- bulk_numbers[i]
+    result_name <- paste0(base_name, "_", run_num, "_bayesprism_result.rds")
+    if (file.exists(file.path(output_dir, result_name)) && !isTRUE(overwrite)) {
+      message("Skipping ", basename(bulk_file), ": output already exists")
+      next
+    }
     message("[BayesPrism] Processing: ", bulk_file)
  
     test_mat <- readRDS(bulk_file)
@@ -335,7 +347,6 @@ run_bayesprism_bulk <- function(single_cell_path,
                                    n.cores  = n.cores,
                                    verbose  = TRUE)
  
-    result_name <- paste0(base_name, "_", run_num, "_bayesprism_result.rds")
     saveRDS(bp_res, file.path(output_dir, result_name))
     log_lines <- c(log_lines,
                    paste0("Saving ", basename(bulk_file), " ----> ", result_name))
@@ -479,7 +490,8 @@ run_quasar_scenario <- function(ref_path,
                                 stratified,
                                 scenario_name,
                                 seed,
-                                adjust_ref=TRUE) {
+                                adjust_ref=TRUE,
+                                overwrite=FALSE) {
 
   ref <- readRDS(ref_path)
   # select_genes <- readRDS(select_gene_file)
@@ -508,6 +520,13 @@ run_quasar_scenario <- function(ref_path,
   for (i in seq_along(bulk_files)) {
     bulk_file <- bulk_files[i]
     run_num <- bulk_numbers[i]
+    result_name <- paste0(
+      base_name, "_", run_num, "_quasar_", scenario_name, "_result.rds"
+    )
+    if (file.exists(file.path(scenario_dir, result_name)) && !isTRUE(overwrite)) {
+      message("Skipping ", basename(bulk_file), ": output already exists")
+      next
+    }
 
     # Unique seed per file
     file_seed <- as.integer(seed) + (i * 1000)
@@ -533,10 +552,6 @@ run_quasar_scenario <- function(ref_path,
 
     quasar_result <- do.call(quasar, quasar_args)
 
-    result_name <- paste0(
-      base_name, "_", run_num, "_quasar_", scenario_name,
-      "_result.rds"
-    )
     saveRDS(quasar_result, file.path(scenario_dir, result_name))
 
     log_lines <- c(log_lines, paste0("Saving ", basename(bulk_file), " ----> ", result_name))
@@ -596,7 +611,8 @@ scaden_deconv_batch <- function(
     steps = 5000,
     seed_base = 123,
     verbose = TRUE,
-    logging = FALSE
+    logging = FALSE,
+    overwrite = FALSE
 ) {
   ## ---- Create output dir ----
   if (!dir.exists(outdir)) dir.create(outdir, recursive = TRUE)
@@ -665,6 +681,14 @@ scaden_deconv_batch <- function(
   ## ---- Loop over bulks ----
   for (bulk_file in bulk_files) {
     bulk_name <- sub("\\..*$", "", basename(bulk_file))
+    pred_file <- file.path(outdir, paste0("bulk_", bulk_name), "scaden_predictions.txt")
+    if (file.exists(pred_file) && !isTRUE(overwrite)) {
+      message("Skipping ", bulk_name, ": predictions already exist")
+      predictions_list[[bulk_name]] <- read.delim(
+        pred_file, header = TRUE, row.names = 1, check.names = FALSE
+      )
+      next
+    }
     if (verbose) message("\nProcessing bulk: ", bulk_name)
 
     ## Load bulk RDS
@@ -769,7 +793,7 @@ scaden_deconv_batch <- function(
 
     preds <- read.delim(pred_file, header = TRUE, row.names = 1, check.names = FALSE)
     predictions_list[[bulk_name]] <- preds
-    file.copy(pred_file, file.path(pred_dir, basename(pred_file)), overwrite = TRUE)
+    file.copy(pred_file, file.path(pred_dir, basename(pred_file)), overwrite = overwrite)
 
     if (verbose) message("Bulk ", bulk_name, " finished successfully.")
   }
