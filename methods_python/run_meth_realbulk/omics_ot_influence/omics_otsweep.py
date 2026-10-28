@@ -29,6 +29,16 @@ DATA_ROOT = Path(
 TRAIN_PATH = DATA_ROOT / "train_data" / "pbmc_healthy_pb.h5ad"
 TEST_DIR = DATA_ROOT / "test_data"
 
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
+
 RUN_LABEL = "realdata_otsweep"
 
 OUTPUT_ROOT = Path(
@@ -242,6 +252,15 @@ def run_one_test_file(train_adata, test_path, ot_weight):
     pred_dir = OUT_PRED / tag
     pred_dir.mkdir(parents=True, exist_ok=True)
     pred_file = pred_dir / f"{run_id}_omicstweezer_{tag}_proportions.tsv"
+    if pred_file.exists() and not OVERWRITE:
+        print(f"Skipping {run_id}: prediction exists: {pred_file}", flush=True)
+        return {
+            "run_label": RUN_LABEL, "test_file": str(test_path),
+            "run_id": run_id, "prediction_file": str(pred_file),
+            "status": "skipped",
+            "ot_weight": ot_weight, "ot_tag": tag,
+        }
+
 
     test_adata = sc.read_h5ad(test_path)
     test_adata.var_names_make_unique()
@@ -255,7 +274,7 @@ def run_one_test_file(train_adata, test_path, ot_weight):
     train_sub.uns[CELLTYPE_UNS_KEY] = list(celltypes)
     print("Cell types:", celltypes, flush=True)
 
-    intermediate_dir = OUT_INTERMEDIATE / run_id
+    intermediate_dir = OUT_INTERMEDIATE / tag / run_id
     intermediate_dir.mkdir(parents=True, exist_ok=True)
 
     truth_file = intermediate_dir / "cytometry_truth.tsv"
@@ -270,8 +289,8 @@ def run_one_test_file(train_adata, test_path, ot_weight):
         if extra:
             print("NOTE: reference cell types absent from truth:", extra,
                   flush=True)
-        if not truth_file.exists():
-            test_truth.to_csv(truth_file, sep="\t")
+        if OVERWRITE or not truth_file.exists():
+            write_table(test_truth, truth_file, sep="\t")
     else:
         print("No numeric truth columns found in test .obs", flush=True)
 
@@ -308,13 +327,13 @@ def run_one_test_file(train_adata, test_path, ot_weight):
 
     pred, per_model = unpack_result(result, sample_names, celltypes)
 
-    pred.to_csv(pred_file, sep="\t")
+    write_table(pred, pred_file, sep="\t")
     print("Saved averaged proportions:", pred_file, flush=True)
 
     per_model_dir = OUT_PER_MODEL / tag / run_id
     per_model_dir.mkdir(parents=True, exist_ok=True)
     for key, frame in per_model.items():
-        frame.to_csv(per_model_dir / f"{key}.tsv", sep="\t")
+        write_table(frame, per_model_dir / f"{key}.tsv", sep="\t")
 
     return {
         "run_label": RUN_LABEL,
@@ -344,12 +363,15 @@ def run_one_test_file(train_adata, test_path, ot_weight):
 
 def list_test_files():
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 8:
+        raise ValueError(f"Expected 8 real-bulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
     return test_files
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
     if not TEST_DIR.exists():
@@ -397,7 +419,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Predictions saved in:", OUT_PRED, flush=True)

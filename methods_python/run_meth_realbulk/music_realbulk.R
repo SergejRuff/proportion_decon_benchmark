@@ -1,5 +1,14 @@
 rm(list = ls())
 
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
+
 if (.Platform$OS.type == "unix") {
   os_prefix <- "/home/ag_bioinf/"
 } else {
@@ -38,7 +47,7 @@ tsv_out <- paste0(
   'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/run_meth_realbulk/output/music'
 )
 
-clean_bulk_dir <- file.path(output_music, "bulk_cleaned")
+clean_bulk_dir <- tempfile("music_bulk_")
 
 dir.create(output_music, recursive = TRUE, showWarnings = FALSE)
 dir.create(tsv_out, recursive = TRUE, showWarnings = FALSE)
@@ -215,14 +224,25 @@ fill_missing_donor_cells <- function(obj, ct_col, donor_col, n_min = 3L,
 
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
+if (length(bulk_files) != 8L) {
+  stop("Expected 8 real-bulk RDS files in ", bulk_dir,
+       "; found ", length(bulk_files))
+}
 
-bulk_numbers <- as.numeric(gsub("\\D", "", basename(bulk_files)))
-bulk_files <- bulk_files[order(bulk_numbers)]
-
+bulk_files <- sort(bulk_files)
+bulk_indices <- seq_along(bulk_files)
 dataset_names <- tools::file_path_sans_ext(basename(bulk_files))
-
-cat("bulk datasets in processing order:\n")
-print(data.frame(index = seq_along(dataset_names), dataset = dataset_names))
+names(dataset_names) <- as.character(bulk_indices)
+message("Overwrite existing results: ", OVERWRITE)
+print(data.frame(index = bulk_indices - 1L, dataset = dataset_names, row.names = NULL))
+completed <- file.exists(file.path(tsv_out, paste0(dataset_names, "_music.tsv")))
+if (!OVERWRITE && any(completed)) {
+  message("Skipping existing predictions: ", paste(dataset_names[completed], collapse = ", "))
+  bulk_files <- bulk_files[!completed]
+  bulk_indices <- bulk_indices[!completed]
+  dataset_names <- dataset_names[!completed]
+}
+if (!length(bulk_files)) quit(save = "no", status = 0)
 
 cat("\ncleaning bulk matrices\n")
 
@@ -230,8 +250,8 @@ for (k in seq_along(bulk_files)) {
   b <- readRDS(bulk_files[k])
   b$bulk_expression_profiles <- sanitise_bulk(b$bulk_expression_profiles,
                                               dataset_names[k])
-  saveRDS(b, file.path(clean_bulk_dir,
-                       sprintf("%02d_%s.rds", k, dataset_names[k])))
+  write_output(saveRDS, b, file.path(clean_bulk_dir,
+                       sprintf("bulk_%d.rds", bulk_indices[k])))
   rm(b)
 }
 
@@ -300,19 +320,28 @@ cat("bulk genes e.g.:",
 rm(chk)
 
 sc_ref_filtered <- file.path(output_music, "pbmc_ref_prepared.rds")
-saveRDS(sc_d, sc_ref_filtered)
+write_output(saveRDS, sc_d, sc_ref_filtered)
 cat("\nprepared reference written to:", sc_ref_filtered, "\n\n")
 
 rm(sc_d); gc()
 
-run_music_bulk(
-  single_cell_path = sc_ref_filtered,
-  bulk_dir         = clean_bulk_dir,
-  output_dir       = output_music,
-  celltype_column  = "celltype",
-  patient_column   = "donor_id",
-  base_name        = 'realbulk'
-)
+res_files <- setNames(character(length(bulk_files)), dataset_names)
+for (k in seq_along(bulk_files)) {
+  selected_dir <- tempfile("music_selected_")
+  dir.create(selected_dir)
+  staged <- file.path(clean_bulk_dir, sprintf("bulk_%d.rds", bulk_indices[k]))
+  if (!file.copy(staged, file.path(selected_dir, "bulk_1.rds"))) {
+    stop("Cannot stage MuSiC bulk: ", staged)
+  }
+  dataset_output <- file.path(output_music, "datasets", dataset_names[k])
+  run_music_bulk(
+    single_cell_path = sc_ref_filtered,
+    bulk_dir = selected_dir, output_dir = dataset_output,
+    celltype_column = "celltype", patient_column = "donor_id",
+    base_name = "realbulk", overwrite = OVERWRITE
+  )
+  res_files[k] <- file.path(dataset_output, "realbulk_1_music_result.rds")
+}
 
 get_idx <- function(f) as.integer(sub(".*_(\\d+)_music_result\\.rds$", "\\1", basename(f)))
 
@@ -320,27 +349,18 @@ write_props <- function(mat, file) {
   mat <- as.matrix(mat)
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   dim(mat)
 }
 
-res_files <- list.files(output_music, pattern = "_music_result\\.rds$",
-                        full.names = TRUE)
-res_files <- res_files[order(get_idx(res_files))]
-
-for (f in res_files) {
-  i <- get_idx(f)
-
-  if (i < 1L || i > length(dataset_names)) {
-    warning("no dataset name for index ", i, ", skipping ", basename(f))
-    next
-  }
-
-  ds <- dataset_names[i]
+for (k in seq_along(res_files)) {
+  f <- res_files[k]
+  ds <- names(res_files)[k]
+  i <- bulk_indices[k]
   m <- as.matrix(readRDS(f))
 
-  saveRDS(m, file.path(tsv_out, sprintf("%s_music.rds", ds)))
+  write_output(saveRDS, m, file.path(tsv_out, sprintf("%s_music.rds", ds)))
   d <- write_props(m, file.path(tsv_out, sprintf("%s_music.tsv", ds)))
 
   cat(sprintf("%-12s (index %d): %d x %d  [%s]\n", ds, i, d[1], d[2],

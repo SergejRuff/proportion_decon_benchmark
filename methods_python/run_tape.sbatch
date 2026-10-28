@@ -1,6 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=tape_cov
-#SBATCH --partition=large96s
+#SBATCH --partition=grete:shared
+#SBATCH --gpus=A100:1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=24:00:00
@@ -9,6 +10,9 @@
 #SBATCH --error=/dev/null
 
 set -euo pipefail
+
+# Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
+export OVERWRITE="${OVERWRITE:-FALSE}"
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python
@@ -23,6 +27,7 @@ LOG_BASE=${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
     2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Array job:  ${SLURM_ARRAY_JOB_ID}"
 echo "Task ID:    ${SLURM_ARRAY_TASK_ID}"
 echo "Node:       $(hostname)"
@@ -32,11 +37,10 @@ echo "Container:  ${SIF}"
 echo "Output:     ${OUTPUT_ROOT}"
 echo "CUDA:       ${CUDA_VISIBLE_DEVICES:-not set}"
 
-#module load cuda/12.6.2 apptainer
-module load apptainer
-# apptainer exec --nv
-apptainer exec  \
+module load cuda/12.6.2 apptainer
+apptainer exec --nv \
     --bind "${PROJ}:${PROJ}" \
+    --env OVERWRITE="${OVERWRITE}" \
     --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
     --pwd "${CODE}" \
     "${SIF}" \

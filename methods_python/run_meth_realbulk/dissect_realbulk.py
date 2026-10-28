@@ -66,6 +66,22 @@ DATA_ROOT = Path(
 TRAIN_PATH = DATA_ROOT / "train_data" / "pbmc_healthy_pb.h5ad"
 TEST_DIR = DATA_ROOT / "test_data"
 
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
+
+
+def copy_output(source, target):
+    if Path(target).exists() and not OVERWRITE:
+        return str(target)
+    return shutil.copy2(source, target)
+
 RUN_LABEL = "realdata"
 
 OUTPUT_ROOT = Path(
@@ -223,7 +239,7 @@ def save_test_truth(test_path: Path, out_file: Path, celltypes):
         return None
 
     truth.index = adata.obs_names.astype(str)
-    truth.to_csv(out_file, sep="\t")
+    write_table(truth, out_file, sep="\t")
 
     print("Cytometry truth columns:", list(truth.columns), flush=True)
     missing = [c for c in truth.columns if c not in celltypes]
@@ -276,18 +292,21 @@ def organize_outputs(experiment_folder: Path):
     datasets_dir = experiment_folder / "datasets"
     if datasets_dir.is_dir():
         shutil.copytree(
-            datasets_dir, out_inter / "datasets", dirs_exist_ok=True
+            datasets_dir, out_inter / "datasets", dirs_exist_ok=True,
+            copy_function=copy_output,
         )
 
     model_dirs = sorted(
-        p for p in experiment_folder.glob("model*") if p.is_dir()
+        p for p in experiment_folder.glob("model*")
+        if p.is_dir() and p != out_model
     )
     for md in model_dirs:
-        shutil.copytree(md, out_model / md.name, dirs_exist_ok=True)
+        shutil.copytree(md, out_model / md.name, dirs_exist_ok=True,
+                        copy_function=copy_output)
 
     frac_files = sorted(experiment_folder.glob("*fractions*.txt"))
     for ff in frac_files:
-        shutil.copy2(ff, out_pred / ff.name)
+        copy_output(ff, out_pred / ff.name)
 
     final_pred_path = None
     per_model = [f for f in frac_files if f.stem.split("_")[-1].isdigit()]
@@ -305,7 +324,7 @@ def organize_outputs(experiment_folder: Path):
         row_sums = mean_df.sum(axis=1).replace(0, np.nan)
         mean_df = mean_df.div(row_sums, axis=0).fillna(0.0)
         final_pred_path = out_pred / "dissect_fractions_ensemble.txt"
-        mean_df.to_csv(final_pred_path, sep="\t")
+        write_table(mean_df, final_pred_path, sep="\t")
 
     return {
         "n_models": len(model_dirs),
@@ -319,6 +338,16 @@ def organize_outputs(experiment_folder: Path):
 def run_one_test_file(test_path: Path) -> dict:
     test_path = Path(test_path)
     run_id = test_path.stem
+
+    pred_file = OUT_FLAT_PRED / f"{run_id}_dissect_{RUN_LABEL}_proportions.txt"
+    if pred_file.exists() and not OVERWRITE:
+        print(f"Skipping {run_id}: prediction exists: {pred_file}", flush=True)
+        return {
+            "run_label": RUN_LABEL, "test_file": str(test_path),
+            "run_id": run_id, "prediction_file": str(pred_file),
+            "status": "skipped",
+        }
+
 
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
@@ -363,7 +392,7 @@ def run_one_test_file(test_path: Path) -> dict:
     flat_pred = ""
     if info["final_prediction"]:
         flat_pred = OUT_FLAT_PRED / f"{run_id}_dissect_{RUN_LABEL}_proportions.txt"
-        shutil.copy2(info["final_prediction"], flat_pred)
+        copy_output(info["final_prediction"], flat_pred)
         flat_pred = str(flat_pred)
 
     print("Models exported:", info["n_models"], flush=True)
@@ -390,12 +419,15 @@ def run_one_test_file(test_path: Path) -> dict:
 
 def list_test_files():
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 8:
+        raise ValueError(f"Expected 8 real-bulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
     return test_files
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
 
@@ -434,7 +466,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Per-file outputs under:", OUTPUT_ROOT, flush=True)

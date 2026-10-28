@@ -118,7 +118,15 @@ MIN_COMPONENT_SUM = 0.0
 
 # When False, any dataset whose prediction file already exists is skipped, so a
 # rerun only fills in what failed previously.
-OVERWRITE = True
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 # Datasets stored on a log scale. GSE65133 is NOT one of them: its values run
 # from 66 to 16267, i.e. linear Illumina intensity. Exponentiating it overflowed
@@ -309,7 +317,7 @@ def save_confidence_intervals(model, sample_names, celltypes, sig, out_file):
             )
 
     ci_df = pd.DataFrame(rows)
-    ci_df.to_csv(out_file, sep="\t", index=False)
+    write_table(ci_df, out_file, sep="\t", index=False)
 
 
 def save_marginal_sd(model, out_file, ref_sig=0.99, check_levels=(0.50, 0.05)):
@@ -368,7 +376,7 @@ def save_marginal_sd(model, out_file, ref_sig=0.99, check_levels=(0.50, 0.05)):
 
     df = pd.DataFrame(sd, index=list(errs.index), columns=list(errs.columns))
     df.index.name = "sample"
-    df.to_csv(out_file, sep="\t")
+    write_table(df, out_file, sep="\t")
 
     return df
 
@@ -429,7 +437,7 @@ def run_one_test_file(train_adata, test_path):
         if extra:
             print("NOTE: reference cell types absent from truth:", extra,
                   flush=True)
-        test_truth.to_csv(intermediate_dir / "cytometry_truth.tsv", sep="\t")
+        write_table(test_truth, intermediate_dir / "cytometry_truth.tsv", sep="\t")
     else:
         print("No numeric truth columns found in test .obs", flush=True)
 
@@ -462,7 +470,7 @@ def run_one_test_file(train_adata, test_path):
         celltypes=celltypes,
     )
 
-    pred.to_csv(pred_file, sep="\t")
+    write_table(pred, pred_file, sep="\t")
 
     print("Saved predictions:", pred_file, flush=True)
 
@@ -511,21 +519,21 @@ def run_one_test_file(train_adata, test_path):
             print("WARNING: could not save standard deviations:", repr(e),
                   flush=True)
 
-    pd.Series(common_genes).to_csv(
+    write_table(pd.Series(common_genes),
         intermediate_dir / "genes.tsv",
         sep="\t",
         index=False,
         header=False,
     )
 
-    pd.Series(celltypes).to_csv(
+    write_table(pd.Series(celltypes),
         intermediate_dir / "celltypes.tsv",
         sep="\t",
         index=False,
         header=False,
     )
 
-    pd.Series(sample_names).to_csv(
+    write_table(pd.Series(sample_names),
         intermediate_dir / "samplenames.tsv",
         sep="\t",
         index=False,
@@ -559,6 +567,8 @@ def run_one_test_file(train_adata, test_path):
 
 def list_test_files():
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 8:
+        raise ValueError(f"Expected 8 real-bulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
 
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
@@ -618,7 +628,7 @@ def main():
     summary_df = pd.DataFrame(summaries)
 
     summary_file = OUT_LOG / f"run_summary_{tag}_rerun.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Summary saved in:", summary_file, flush=True)

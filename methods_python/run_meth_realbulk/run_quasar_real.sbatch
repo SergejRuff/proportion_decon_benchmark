@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=quasar_realdata
 #SBATCH --partition=grete:shared
-#SBATCH --gpus=A100:1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=12:00:00
@@ -10,6 +9,9 @@
 #SBATCH --error=/dev/null
 
 set -euo pipefail
+
+# Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
+export OVERWRITE="${OVERWRITE:-FALSE}"
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/run_meth_realbulk
@@ -34,6 +36,7 @@ CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
 export APPTAINERENV_LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
 export APPTAINERENV_PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID})"
 echo "Node:       $(hostname)"
 echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
@@ -52,10 +55,11 @@ nvidia-smi || true
 
 apptainer exec --nv \
   --bind "${PROJ}:${PROJ}" \
+  --env OVERWRITE="${OVERWRITE}" \
   --bind "${CUDA_HOME}:${CUDA_HOME}" \
   --pwd "${CODE}" \
   "${SIF}" \
-  bash -lc "
+  env -u BASH_ENV bash --noprofile --norc -c "
     echo 'Inside container'
     echo \"LD_LIBRARY_PATH=\$LD_LIBRARY_PATH\"
 

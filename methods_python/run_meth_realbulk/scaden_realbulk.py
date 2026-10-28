@@ -65,6 +65,16 @@ DATA_ROOT = Path(
 TRAIN_PATH = DATA_ROOT / "train_data" / "pbmc_healthy_pb.h5ad"
 TEST_DIR = DATA_ROOT / "test_data"
 
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
+
 RUN_LABEL = "realdata"
 
 OUTPUT_ROOT = Path(
@@ -144,7 +154,8 @@ def prepare_training_h5ad(train_path, out_path):
     if "ds" not in adata.obs.columns:
         adata.obs["ds"] = "pbmc_healthy_pb"
 
-    adata.write_h5ad(out_path)
+    if OVERWRITE or not Path(out_path).exists():
+        adata.write_h5ad(out_path)
     return list(celltypes)
 
 
@@ -164,7 +175,7 @@ def h5ad_to_bulk_txt(test_path, out_txt):
     )
     df = df.T
     df.index.name = "gene"
-    df.to_csv(out_txt, sep="\t")
+    write_table(df, out_txt, sep="\t")
     return list(adata.obs_names.astype(str))
 
 
@@ -180,7 +191,7 @@ def save_test_truth(test_path, out_file):
         return None
 
     truth.index = adata.obs_names.astype(str)
-    truth.to_csv(out_file, sep="\t")
+    write_table(truth, out_file, sep="\t")
     return list(truth.columns)
 
 
@@ -191,6 +202,16 @@ def save_test_truth(test_path, out_file):
 def run_one_test_file(train_h5ad, test_path, celltypes):
     test_path = Path(test_path)
     run_id = test_path.stem
+
+    pred_file = OUT_PRED / f"{run_id}_scaden_{RUN_LABEL}_predictions.txt"
+    if pred_file.exists() and not OVERWRITE:
+        print(f"Skipping {run_id}: prediction exists: {pred_file}", flush=True)
+        return {
+            "run_label": RUN_LABEL, "test_file": str(test_path),
+            "run_id": run_id, "prediction_file": str(pred_file),
+            "status": "skipped",
+        }
+
 
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
@@ -271,12 +292,15 @@ def run_one_test_file(train_h5ad, test_path, celltypes):
 
 def list_test_files():
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 8:
+        raise ValueError(f"Expected 8 real-bulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
     return test_files
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
     if not TEST_DIR.exists():
@@ -309,17 +333,20 @@ def main():
     print("Output root:", OUTPUT_ROOT, flush=True)
 
     scaden_train_h5ad = OUT_INTERMEDIATE / f"scaden_train_{tag}.h5ad"
-    celltypes = prepare_training_h5ad(TRAIN_PATH, scaden_train_h5ad)
-    print("Prepared training data:", scaden_train_h5ad, flush=True)
-    print("Cell types:", celltypes, flush=True)
+    celltypes = None
 
     summaries = []
     for test_path in selected:
+        pred_file = OUT_PRED / f"{test_path.stem}_scaden_{RUN_LABEL}_predictions.txt"
+        if celltypes is None and (OVERWRITE or not pred_file.exists()):
+            celltypes = prepare_training_h5ad(TRAIN_PATH, scaden_train_h5ad)
+            print("Prepared training data:", scaden_train_h5ad, flush=True)
+            print("Cell types:", celltypes, flush=True)
         summaries.append(run_one_test_file(scaden_train_h5ad, test_path, celltypes))
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Summary saved in:", summary_file, flush=True)

@@ -45,7 +45,14 @@ dir.create(pred_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(raw_dir,  recursive = TRUE, showWarnings = FALSE)
 dir.create(met_dir,  recursive = TRUE, showWarnings = FALSE)
 
-OVERWRITE <- FALSE
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
 
 stopifnot(file.exists(sc_ref), dir.exists(bulk_dir))
 
@@ -249,7 +256,7 @@ write_props <- function(mat, file) {
   mat <- as.matrix(mat)
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   invisible(dim(mat))
 }
@@ -416,8 +423,8 @@ for (k in seq_along(bulk_files)) {
 
     m <- as.matrix(est$Est.prop.weighted)
 
-    saveRDS(est, raw_file)
-    saveRDS(m,   rds_file)
+    write_output(saveRDS, est, raw_file)
+    write_output(saveRDS, m,   rds_file)
     d <- write_props(m, tsv_file)
 
     if (!is.null(est$Est.prop.allgene))
@@ -426,7 +433,7 @@ for (k in seq_along(bulk_files)) {
 
     mets <- prop_metrics(m, gt)
     if (!is.null(mets)) {
-      saveRDS(mets, met_file)
+      write_output(saveRDS, mets, met_file)
       cat(sprintf("  overall r = %.3f | RMSE = %.4f\n",
                   mets$overall_r, mets$overall_rmse))
     } else {
@@ -460,12 +467,12 @@ for (k in seq_along(bulk_files)) {
   gc(verbose = FALSE)
 }
 
-saveRDS(all_preds,   file.path(out_base, paste0("all_music_predictions", task_tag, ".rds")))
-saveRDS(all_metrics, file.path(out_base, paste0("all_music_metrics", task_tag, ".rds")))
+write_output(saveRDS, all_preds,   file.path(out_base, paste0("all_music_predictions", task_tag, ".rds")))
+write_output(saveRDS, all_metrics, file.path(out_base, paste0("all_music_metrics", task_tag, ".rds")))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
+  write_output(write.table, run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)
 }
@@ -476,7 +483,7 @@ if (length(all_metrics)) {
     data.frame(dataset = ds, overall_r = m$overall_r,
                overall_rmse = m$overall_rmse, stringsAsFactors = FALSE)
   }))
-  write.table(summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
+  write_output(write.table, summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(summ, row.names = FALSE)
 }

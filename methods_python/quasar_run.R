@@ -46,7 +46,14 @@ for (d in c(out_base, rds_dir, log_dir, tsv_base,
   dir.create(d, recursive = TRUE, showWarnings = FALSE)
 }
 
-OVERWRITE <- FALSE
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
 
 
 log_msg <- function(fmt, ...) {
@@ -57,7 +64,7 @@ write_props <- function(mat, file) {
   mat <- as.matrix(mat)
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   invisible(dim(mat))
 }
@@ -337,7 +344,7 @@ for (i in seq_along(bulk_files)) {
               paste(format(ci_level), collapse = ", "))
     }
 
-    saveRDS(fit, file.path(rds_dir, paste0(ds, "_quasar.rds")))
+    write_output(saveRDS, fit, file.path(rds_dir, paste0(ds, "_quasar.rds")))
 
     write_props(mean_mat, file.path(tsv_mean, paste0(ds, "_quasar_mean.tsv")))
 
@@ -401,12 +408,12 @@ for (i in seq_along(bulk_files)) {
 
 tag <- if (!is.na(task_id)) sprintf("_task%d", task_id) else ""
 
-saveRDS(all_results,
+write_output(saveRDS, all_results,
         file.path(out_base, sprintf("all_quasar_predictions%s.rds", tag)))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status,
+  write_output(write.table, run_status,
               file.path(log_dir, sprintf("run_status%s.tsv", tag)),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)

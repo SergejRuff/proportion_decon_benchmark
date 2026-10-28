@@ -46,8 +46,15 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_LOG):
 # 1) Settings
 # =============================================================================
 
-# Set True to rerun datasets whose predictions already exist.
-OVERWRITE = False
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 SCALE = True
 OT_WEIGHT = 1
@@ -271,13 +278,13 @@ def run_one_test_file(train_adata, test_path):
     pred, per_model = unpack_result(result, sample_names, celltypes)
 
     pred_file = prediction_path(test_path)
-    pred.to_csv(pred_file, sep="\t")
+    write_table(pred, pred_file, sep="\t")
     print("Saved averaged proportions:", pred_file, flush=True)
 
     per_model_dir = OUT_PER_MODEL / run_id
     per_model_dir.mkdir(parents=True, exist_ok=True)
     for key, frame in per_model.items():
-        frame.to_csv(per_model_dir / f"{key}.tsv", sep="\t")
+        write_table(frame, per_model_dir / f"{key}.tsv", sep="\t")
 
     return {
         "test_file": str(test_path),
@@ -298,6 +305,7 @@ def run_one_test_file(train_adata, test_path):
 # =============================================================================
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
     if not TEST_DIR.exists():
@@ -349,7 +357,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary{task_tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished selected test files.", flush=True)
     print("Predictions saved in:", OUT_PRED, flush=True)

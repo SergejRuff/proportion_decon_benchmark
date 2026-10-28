@@ -11,6 +11,9 @@
 
 set -Eeuo pipefail
 
+# Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
+export OVERWRITE="${OVERWRITE:-FALSE}"
+
 PROJ="/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
 CODE="${PROJ}/proportion_decon_benchmark/methods_python/run_meth_realbulk"
 SCRIPT="${CODE}/bayesprism_real_hpc.R"
@@ -43,6 +46,7 @@ on_term() {
 trap on_exit EXIT
 trap on_term TERM
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Job ID:       ${SLURM_JOB_ID:-manual}"
 echo "Array task:   ${SLURM_ARRAY_TASK_ID:-all}"
 echo "Job name:     ${SLURM_JOB_NAME:-bayes_realbulk}"

@@ -70,7 +70,15 @@ BATCH_SIZE = 128
 EPOCHS = 128
 SEED = 1
 
-OVERWRITE = False
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 # This microarray dataset is already on a log/intensity scale, so applying
 # log1p again would compress its dynamic range.
@@ -386,6 +394,16 @@ def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
 
+    pred_file = OUT_PRED / f"{run_id}_{RUN_LABEL}_overall_no_adaptation_proportions.tsv"
+    if pred_file.exists() and not OVERWRITE:
+        print(f"Skipping {run_id}: prediction exists: {pred_file}", flush=True)
+        return {
+            "run_label": RUN_LABEL, "test_file": str(test_path),
+            "run_id": run_id, "prediction_file": str(pred_file),
+            "status": "skipped",
+        }
+
+
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
     print("=" * 80, flush=True)
@@ -429,34 +447,35 @@ def run_one_test_file(train_adata, test_path):
                 flush=True,
             )
 
-        test_truth.to_csv(intermediate_dir / "cytometry_truth.tsv", sep="\t")
+        write_table(test_truth, intermediate_dir / "cytometry_truth.tsv", sep="\t")
     else:
         print("No numeric truth columns found in test .obs", flush=True)
 
-    pd.Series(genes).to_csv(
+    write_table(pd.Series(genes),
         intermediate_dir / "genes.tsv",
         sep="\t",
         index=False,
         header=False,
     )
-    pd.Series(celltypes).to_csv(
+    write_table(pd.Series(celltypes),
         intermediate_dir / "celltypes.tsv",
         sep="\t",
         index=False,
         header=False,
     )
-    pd.Series(samplenames).to_csv(
+    write_table(pd.Series(samplenames),
         intermediate_dir / "samplenames.tsv",
         sep="\t",
         index=False,
         header=False,
     )
-    np.savez_compressed(
-        intermediate_dir / "processed_arrays.npz",
-        train_x=train_x,
-        train_y=train_y,
-        test_x=test_x,
-    )
+    if OVERWRITE or not (intermediate_dir / "processed_arrays.npz").exists():
+        np.savez_compressed(
+            intermediate_dir / "processed_arrays.npz",
+            train_x=train_x,
+            train_y=train_y,
+            test_x=test_x,
+        )
 
     reproducibility(SEED)
 
@@ -468,7 +487,8 @@ def run_one_test_file(train_adata, test_path):
     )
 
     model_file = OUT_MODEL / f"{run_id}_{RUN_LABEL}_model_state_dict.pt"
-    torch.save(model.state_dict(), model_file)
+    if OVERWRITE or not model_file.exists():
+        torch.save(model.state_dict(), model_file)
 
     pred_file = (
         OUT_PRED
@@ -488,7 +508,7 @@ def run_one_test_file(train_adata, test_path):
             adaptive=False,
             mode="overall",
         )
-        pred.to_csv(pred_file, sep="\t")
+        write_table(pred, pred_file, sep="\t")
         print("Saved baseline proportions:", pred_file, flush=True)
         status = "complete"
 
@@ -511,6 +531,7 @@ def run_one_test_file(train_adata, test_path):
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     print("Run label:", RUN_LABEL, flush=True)
     print("Device:", DEVICE, flush=True)
     print("Inference mode: overall, no adaptation", flush=True)
@@ -524,6 +545,8 @@ def main():
         raise FileNotFoundError(f"Test directory not found: {TEST_DIR}")
 
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 8:
+        raise ValueError(f"Expected 8 real-bulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
 
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
@@ -564,7 +587,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary{shard}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Predictions saved in:", OUT_PRED, flush=True)

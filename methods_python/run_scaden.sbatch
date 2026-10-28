@@ -1,6 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=scaden_covid
-#SBATCH --partition=large96s
+#SBATCH --partition=grete:shared
+#SBATCH --gpus=A100:1
 #SBATCH --cpus-per-task=16
 #SBATCH --ntasks=1
 #SBATCH --time=08:00:00
@@ -14,6 +15,9 @@
 
 set -euo pipefail
 
+# Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
+export OVERWRITE="${OVERWRITE:-FALSE}"
+
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
@@ -24,9 +28,9 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 # ---------------------------------------------------------------------------
 # Environment
 # ---------------------------------------------------------------------------
-# module load cuda
-module load apptainer
+module load cuda/12.6.2 apptainer
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
 echo "Array task: ${SLURM_ARRAY_TASK_ID}"
 echo "Node:       $(hostname)"
@@ -38,15 +42,16 @@ echo "Container:  ${SIF}"
 echo "-------------------------------------------------------------------"
 
 # Optional GPU check
-# nvidia-smi || true
-# apptainer exec --nv
+nvidia-smi || true
 # ---------------------------------------------------------------------------
 # Run Scaden
 # ---------------------------------------------------------------------------
-apptainer exec  \
+apptainer exec --nv \
     --bind "${PROJ}:${PROJ}" \
+    --env OVERWRITE="${OVERWRITE}" \
+    --pwd "${CODE}" \
     "${SIF}" \
-    bash -lc "cd '${CODE}' && python -u run_scaden.py '${SLURM_ARRAY_TASK_ID}'"
+    /opt/conda/envs/deconv/bin/python -u run_scaden.py "${SLURM_ARRAY_TASK_ID}"
 
 exit_code=$?
 

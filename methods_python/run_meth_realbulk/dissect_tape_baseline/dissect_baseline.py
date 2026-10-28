@@ -122,6 +122,22 @@ TEST_DIR = (
 # Baseline naming
 # =============================================================================
 
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
+
+
+def copy_output(source, target):
+    if Path(target).exists() and not OVERWRITE:
+        return str(target)
+    return shutil.copy2(source, target)
+
 RUN_LABEL = "baseline"
 
 
@@ -495,7 +511,7 @@ def save_test_truth(
         .astype(str)
     )
 
-    truth.to_csv(
+    write_table(truth,
         out_file,
         sep="\t"
     )
@@ -671,7 +687,8 @@ def organize_outputs(
         shutil.copytree(
             datasets_dir,
             out_inter / "datasets",
-            dirs_exist_ok=True
+            dirs_exist_ok=True,
+            copy_function=copy_output,
         )
 
     model_dirs = sorted(
@@ -680,7 +697,7 @@ def organize_outputs(
         in experiment_folder.glob(
             "model*"
         )
-        if p.is_dir()
+        if p.is_dir() and p != out_model
     )
 
     for md in model_dirs:
@@ -688,7 +705,8 @@ def organize_outputs(
         shutil.copytree(
             md,
             out_model / md.name,
-            dirs_exist_ok=True
+            dirs_exist_ok=True,
+            copy_function=copy_output,
         )
 
     frac_files = sorted(
@@ -699,7 +717,7 @@ def organize_outputs(
 
     for ff in frac_files:
 
-        shutil.copy2(
+        copy_output(
             ff,
             out_pred / ff.name
         )
@@ -772,7 +790,7 @@ def organize_outputs(
             / "dissect_fractions_ensemble.txt"
         )
 
-        mean_df.to_csv(
+        write_table(mean_df,
             final_pred_path,
             sep="\t"
         )
@@ -811,6 +829,16 @@ def run_one_test_file(
     run_id = (
         test_path.stem
     )
+
+    pred_file = OUT_FLAT_PRED / f"{run_id}_dissect_{RUN_LABEL}_proportions.txt"
+    if pred_file.exists() and not OVERWRITE:
+        print(f"Skipping {run_id}: prediction exists: {pred_file}", flush=True)
+        return {
+            "run_label": RUN_LABEL, "test_file": str(test_path),
+            "run_id": run_id, "prediction_file": str(pred_file),
+            "status": "skipped",
+        }
+
 
     print(
         "\n" + "=" * 80,
@@ -1003,7 +1031,7 @@ def run_one_test_file(
             )
         )
 
-        shutil.copy2(
+        copy_output(
             info["final_prediction"],
             flat_pred
         )
@@ -1111,6 +1139,8 @@ def list_test_files():
             "*.h5ad"
         )
     )
+    if len(test_files) != 8:
+        raise ValueError(f"Expected 8 real-bulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
 
     if len(test_files) == 0:
 
@@ -1127,6 +1157,7 @@ def list_test_files():
 # =============================================================================
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
 
     if not TRAIN_PATH.exists():
 
@@ -1281,7 +1312,7 @@ def main():
         / f"run_summary_{tag}.tsv"
     )
 
-    summary_df.to_csv(
+    write_table(summary_df,
         summary_file,
         sep="\t",
         index=False

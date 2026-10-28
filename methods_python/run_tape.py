@@ -64,7 +64,15 @@ SEED = 1
 ADAPTATION_MODES = ["overall", "per_sample"]
 
 # Skip a (test file, mode) pair when its prediction already exists
-OVERWRITE = False
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 warnings.filterwarnings("ignore")
@@ -500,33 +508,34 @@ def run_one_test_file(train_adata, test_path):
     print("Cell types:", celltypes)
 
     # Save intermediate metadata only, not cell-type expression
-    pd.Series(genes).to_csv(
+    write_table(pd.Series(genes),
         intermediate_dir / "genes.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    pd.Series(celltypes).to_csv(
+    write_table(pd.Series(celltypes),
         intermediate_dir / "celltypes.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    pd.Series(samplenames).to_csv(
+    write_table(pd.Series(samplenames),
         intermediate_dir / "samplenames.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    np.savez_compressed(
-        intermediate_dir / "processed_arrays.npz",
-        train_x=train_x,
-        train_y=train_y,
-        test_x=test_x
-    )
+    if OVERWRITE or not Path(intermediate_dir / 'processed_arrays.npz').exists():
+        np.savez_compressed(
+            intermediate_dir / "processed_arrays.npz",
+            train_x=train_x,
+            train_y=train_y,
+            test_x=test_x
+        )
 
     reproducibility(SEED)
 
@@ -538,7 +547,8 @@ def run_one_test_file(train_adata, test_path):
     )
 
     model_file = OUT_MODEL / f"{run_id}_model_state_dict.pt"
-    torch.save(model.state_dict(), model_file)
+    if OVERWRITE or not Path(model_file).exists():
+        torch.save(model.state_dict(), model_file)
 
     summaries = []
 
@@ -570,7 +580,7 @@ def run_one_test_file(train_adata, test_path):
             mode=mode
         )
 
-        pred.to_csv(pred_file, sep="\t")
+        write_table(pred, pred_file, sep="\t")
         print("Saved adapted proportions:", pred_file)
 
         summaries.append({
@@ -589,6 +599,7 @@ def run_one_test_file(train_adata, test_path):
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     print("Device:", DEVICE)
 
     if not TRAIN_PATH.exists():
@@ -650,7 +661,7 @@ def main():
     summary_df = pd.DataFrame(summaries)
 
     summary_file = OUT_LOG / f"run_summary{shard}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.")
     print("Predictions saved in:", OUT_PRED)

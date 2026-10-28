@@ -63,7 +63,15 @@ SEED = 1
 
 ADAPTATION_MODES = ["overall", "per_sample"]
 
-OVERWRITE = False
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 # Datasets already on a log/intensity scale (microarray). log1p is skipped for
 # these; applying it twice compresses the dynamic range and degrades training.
@@ -479,6 +487,19 @@ def run_one_test_file(train_adata, test_path):
     test_path = Path(test_path)
     run_id = test_path.stem
 
+    predictions = {
+        mode: OUT_PRED / mode / f"{run_id}_{RUN_LABEL}_{mode}_adapted_proportions.tsv"
+        for mode in ADAPTATION_MODES
+    }
+    if not OVERWRITE and all(p.exists() for p in predictions.values()):
+        print(f"Skipping {run_id}: all adaptation predictions exist", flush=True)
+        return [
+            {"run_label": RUN_LABEL, "test_file": str(test_path),
+             "run_id": run_id, "adaptation_mode": mode,
+             "prediction_file": str(path), "status": "skipped"}
+            for mode, path in predictions.items()
+        ]
+
     print("\n" + "=" * 80, flush=True)
     print("Processing:", test_path, flush=True)
     print("=" * 80, flush=True)
@@ -505,39 +526,40 @@ def run_one_test_file(train_adata, test_path):
             print("WARNING: truth cell types absent from reference:", missing, flush=True)
         if extra:
             print("NOTE: reference cell types absent from truth:", extra, flush=True)
-        test_truth.to_csv(
+        write_table(test_truth,
             intermediate_dir / "cytometry_truth.tsv", sep="\t"
         )
     else:
         print("No numeric truth columns found in test .obs", flush=True)
 
-    pd.Series(genes).to_csv(
+    write_table(pd.Series(genes),
         intermediate_dir / "genes.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    pd.Series(celltypes).to_csv(
+    write_table(pd.Series(celltypes),
         intermediate_dir / "celltypes.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    pd.Series(samplenames).to_csv(
+    write_table(pd.Series(samplenames),
         intermediate_dir / "samplenames.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    np.savez_compressed(
-        intermediate_dir / "processed_arrays.npz",
-        train_x=train_x,
-        train_y=train_y,
-        test_x=test_x
-    )
+    if OVERWRITE or not (intermediate_dir / "processed_arrays.npz").exists():
+        np.savez_compressed(
+            intermediate_dir / "processed_arrays.npz",
+            train_x=train_x,
+            train_y=train_y,
+            test_x=test_x
+        )
 
     reproducibility(SEED)
 
@@ -549,7 +571,8 @@ def run_one_test_file(train_adata, test_path):
     )
 
     model_file = OUT_MODEL / f"{run_id}_{RUN_LABEL}_model_state_dict.pt"
-    torch.save(model.state_dict(), model_file)
+    if OVERWRITE or not model_file.exists():
+        torch.save(model.state_dict(), model_file)
 
     summaries = []
 
@@ -585,7 +608,7 @@ def run_one_test_file(train_adata, test_path):
             mode=mode
         )
 
-        pred.to_csv(pred_file, sep="\t")
+        write_table(pred, pred_file, sep="\t")
         print("Saved adapted proportions:", pred_file, flush=True)
 
         summaries.append({
@@ -608,6 +631,7 @@ def run_one_test_file(train_adata, test_path):
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     print("Run label:", RUN_LABEL, flush=True)
     print("Device:", DEVICE, flush=True)
 
@@ -618,6 +642,8 @@ def main():
         raise FileNotFoundError(f"Test directory not found: {TEST_DIR}")
 
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 8:
+        raise ValueError(f"Expected 8 real-bulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
 
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
@@ -658,7 +684,7 @@ def main():
     summary_df = pd.DataFrame(summaries)
 
     summary_file = OUT_LOG / f"run_summary{shard}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Predictions saved in:", OUT_PRED, flush=True)

@@ -86,8 +86,15 @@ for d in (OUTPUT_ROOT, OUT_INTERMEDIATE, OUT_MODEL, OUT_PRED, OUT_LOG):
 # 1) Settings (match the requested Scaden hyperparameters)
 # =============================================================================
 
-# Set True to rerun datasets whose predictions already exist.
-OVERWRITE = False
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 VAR_CUTOFF = 0.1          # Scaden default gene variance cutoff
 BATCH_SIZE = 128
@@ -152,7 +159,8 @@ def prepare_training_h5ad(train_path, out_path):
     if "ds" not in adata.obs.columns:
         adata.obs["ds"] = "train_bulk"
 
-    adata.write_h5ad(out_path)
+    if OVERWRITE or not Path(out_path).exists():
+        adata.write_h5ad(out_path)
     return list(celltypes)
 
 
@@ -173,7 +181,7 @@ def h5ad_to_bulk_txt(test_path, out_txt):
     # genes in rows, samples in columns
     df = df.T
     df.index.name = "gene"
-    df.to_csv(out_txt, sep="\t")
+    write_table(df, out_txt, sep="\t")
     return list(adata.obs_names.astype(str))
 
 
@@ -268,6 +276,7 @@ def run_one_test_file(train_h5ad, test_path):
 # =============================================================================
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
     if not TEST_DIR.exists():
@@ -320,7 +329,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary{task_tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished selected test files.")
     print("Intermediate files in:", OUT_INTERMEDIATE)

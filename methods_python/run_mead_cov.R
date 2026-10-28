@@ -30,7 +30,14 @@ dir.create(met_dir,  recursive = TRUE, showWarnings = FALSE)
 
 CI_LEVELS <- c(0.95, 0.90, 0.80)   # confidence levels to export
 N_PSEUDO  <- 3L                    # bootstrap cells used to fill each short reference group
-OVERWRITE <- FALSE                # Set TRUE to rerun completed datasets
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
 
 # collapse make.unique'd duplicate gene symbols (A1CF, A1CF.1, ...) into one row
 collapse_dupe_genes <- function(m) {
@@ -273,10 +280,10 @@ for (bf in bulk_files) {
 
     mets <- mead_metrics(p_hat, gt_common, ci_list)
 
-    saveRDS(preds,         file.path(pred_dir, paste0(ds, "_mead_predictions.rds")))
-    saveRDS(R1_per_sample, file.path(r1_dir,   paste0(ds, "_R1_per_sample.rds")))
-    saveRDS(mets,          file.path(met_dir,  paste0(ds, "_metrics.rds")))
-    write.csv(long, file.path(pred_dir, paste0(ds, "_mead_long.csv")), row.names = FALSE)
+    write_output(saveRDS, preds,         file.path(pred_dir, paste0(ds, "_mead_predictions.rds")))
+    write_output(saveRDS, R1_per_sample, file.path(r1_dir,   paste0(ds, "_R1_per_sample.rds")))
+    write_output(saveRDS, mets,          file.path(met_dir,  paste0(ds, "_metrics.rds")))
+    write_output(write.csv, long, file.path(pred_dir, paste0(ds, "_mead_long.csv")), row.names = FALSE)
 
     message("  saved predictions/R1/metrics for ", ds)
     message(sprintf("  overall r = %.3f | RMSE = %.4f | coverage 95/90/80 = %.2f/%.2f/%.2f",
@@ -296,9 +303,9 @@ for (bf in bulk_files) {
   }
 }
 
-saveRDS(all_preds,   file.path(out_base, "all_mead_predictions.rds"))
-saveRDS(all_R1,      file.path(out_base, "all_R1_per_sample.rds"))
-saveRDS(all_metrics, file.path(out_base, "all_mead_metrics_combined.rds"))
+write_output(saveRDS, all_preds,   file.path(out_base, "all_mead_predictions.rds"))
+write_output(saveRDS, all_R1,      file.path(out_base, "all_R1_per_sample.rds"))
+write_output(saveRDS, all_metrics, file.path(out_base, "all_mead_metrics_combined.rds"))
 
 cat("\nDone. Output under:\n  ", out_base, "\n",
     "    predictions/<dataset>_mead_predictions.rds  (p_hat, p_hat_se, ci$`95`/`90`/`80`, R01, R1, fit)\n",

@@ -1,7 +1,7 @@
 rm(list = ls())
 
-# Set TRUE to rerun datasets whose output already exists.
-OVERWRITE <- FALSE
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
 
 if(.Platform$OS.type == "unix"){
   os_prefix <- "/home/ag_bioinf/"

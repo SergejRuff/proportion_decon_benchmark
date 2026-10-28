@@ -5,10 +5,13 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --gpus=A100:1
 #SBATCH --time=48:00:00
-#SBATCH --array=0-3
+#SBATCH --array=0-7
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 set -euo pipefail
+
+# Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
+export OVERWRITE="${OVERWRITE:-FALSE}"
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/run_meth_realbulk/dissect_tape_baseline
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
@@ -18,6 +21,7 @@ mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
 LOG_BASE=${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
      2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Array job:  ${SLURM_ARRAY_JOB_ID}"
 echo "Task ID:    ${SLURM_ARRAY_TASK_ID}"
 echo "Node:       $(hostname)"
@@ -29,21 +33,22 @@ echo "CUDA:       ${CUDA_VISIBLE_DEVICES:-not set}"
 module load cuda/12.6.2 apptainer
 apptainer exec --nv \
     --bind "${PROJ}:${PROJ}" \
+    --env OVERWRITE="${OVERWRITE}" \
     --env "SLURM_ARRAY_TASK_ID=${SLURM_ARRAY_TASK_ID}" \
     --pwd "${CODE}" \
     "${SIF}" \
-    bash -s <<'CONTAINER_SCRIPT'
+    env -u BASH_ENV bash --noprofile --norc -s <<'CONTAINER_SCRIPT'
 set -euo pipefail
 echo "Inside container"
-echo "Python: $(command -v python)"
-python --version
-python - <<'PY_CHECK'
+echo "Python: /opt/conda/envs/deconv/bin/python"
+/opt/conda/envs/deconv/bin/python --version
+/opt/conda/envs/deconv/bin/python - <<'PY_CHECK'
 import torch
 print("PyTorch:", torch.__version__)
 print("CUDA available:", torch.cuda.is_available())
 if torch.cuda.is_available():
     print("CUDA device:", torch.cuda.get_device_name(0))
 PY_CHECK
-python -u tape_realbulk_no_adaptation.py
+/opt/conda/envs/deconv/bin/python -u tape_realbulk_no_adaptation.py
 CONTAINER_SCRIPT
 echo "Finished: $(date)"

@@ -1,5 +1,14 @@
 rm(list = ls())
 
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
+
 library(BayesPrism)
 library(SingleCellExperiment)
 library(Seurat)
@@ -84,6 +93,10 @@ as_v3_assay <- function(obj) {
 
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
+if (length(bulk_files) != 8L) {
+  stop("Expected 8 real-bulk RDS files in ", bulk_dir,
+       "; found ", length(bulk_files))
+}
 
 if (length(bulk_files) == 0L) stop("No .rds bulk files found in: ", bulk_dir)
 
@@ -109,6 +122,16 @@ if (!is.na(task_id)) {
 } else {
   message("No array index set, processing all bulk files sequentially")
 }
+
+message("Overwrite existing results: ", OVERWRITE)
+completed <- file.exists(file.path(tsv_out, paste0(dataset_names, "_bayesprism.tsv")))
+if (!OVERWRITE && any(completed)) {
+  message("Skipping existing predictions: ", paste(dataset_names[completed], collapse = ", "))
+  bulk_files <- bulk_files[!completed]
+  bulk_indices <- bulk_indices[!completed]
+  dataset_names <- dataset_names[!completed]
+}
+if (!length(bulk_files)) quit(save = "no", status = 0)
 
 ref <- readRDS(sc_ref)
 
@@ -154,7 +177,7 @@ cat("counts matrix:", nrow(ref@assays$RNA@counts), "x",
               ncol(ref@assays$RNA@counts) * 8 / 1024^3), "\n")
 
 sc_ref_prepared <- file.path(output_bayes, "pbmc_ref_prepared.RDS")
-saveRDS(ref, sc_ref_prepared)
+write_output(saveRDS, ref, sc_ref_prepared)
 cat("\nprepared reference written to:", sc_ref_prepared, "\n\n")
 
 rm(ref); gc()
@@ -175,7 +198,8 @@ run_selected_bayesprism <- function() {
     bulk_dir         = selected_dir,
     output_dir       = output_bayes,
     base_name        = base_nm,
-    celltype         = "celltype"
+    celltype         = "celltype",
+    overwrite        = OVERWRITE
   )
 }
 run_selected_bayesprism()
@@ -191,7 +215,7 @@ extract_bayes <- function(x) {
 write_props <- function(mat, file) {
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   dim(mat)
 }
@@ -211,7 +235,7 @@ for (f in res_files) {
 
   m <- extract_bayes(readRDS(f))
 
-  saveRDS(m, file.path(tsv_out, sprintf("%s_bayesprism.rds", ds)))
+  write_output(saveRDS, m, file.path(tsv_out, sprintf("%s_bayesprism.rds", ds)))
   d <- write_props(m, file.path(tsv_out, sprintf("%s_bayesprism.tsv", ds)))
 
   cat(sprintf("%-12s (index %d): %d x %d  [%s]\n", ds, i, d[1], d[2],

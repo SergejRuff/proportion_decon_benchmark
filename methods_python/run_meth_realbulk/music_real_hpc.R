@@ -50,7 +50,14 @@ dir.create(met_dir,  recursive = TRUE, showWarnings = FALSE)
 dir.create(tsv_base, recursive = TRUE, showWarnings = FALSE)
 dir.create(tsv_nnls, recursive = TRUE, showWarnings = FALSE)
 
-OVERWRITE <- FALSE
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
 
 stopifnot(file.exists(sc_ref), dir.exists(bulk_dir))
 
@@ -58,7 +65,7 @@ write_props <- function(mat, file) {
   mat <- as.matrix(mat)
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   invisible(dim(mat))
 }
@@ -336,6 +343,10 @@ rm(sc_all); gc(verbose = FALSE)
 
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
+if (length(bulk_files) != 8L) {
+  stop("Expected 8 real-bulk RDS files in ", bulk_dir,
+       "; found ", length(bulk_files))
+}
 
 if (length(bulk_files) == 0L) stop("No .rds bulk files found in: ", bulk_dir)
 
@@ -447,10 +458,10 @@ for (bf in bulk_files) {
       individuals = sort(unique(colData(sce)$individual)),
       fit = est)
 
-    saveRDS(preds, file.path(pred_dir, paste0(ds, "_music_predictions.rds")))
-    saveRDS(est,   file.path(raw_dir,  paste0(ds, "_music_result.rds")))
-    saveRDS(mets,  file.path(met_dir,  paste0(ds, "_metrics.rds")))
-    write.csv(long, file.path(pred_dir, paste0(ds, "_music_long.csv")),
+    write_output(saveRDS, preds, file.path(pred_dir, paste0(ds, "_music_predictions.rds")))
+    write_output(saveRDS, est,   file.path(raw_dir,  paste0(ds, "_music_result.rds")))
+    write_output(saveRDS, mets,  file.path(met_dir,  paste0(ds, "_metrics.rds")))
+    write_output(write.csv, long, file.path(pred_dir, paste0(ds, "_music_long.csv")),
               row.names = FALSE)
 
     write_props(p_hat, file.path(tsv_base, paste0(ds, "_music.tsv")))
@@ -487,12 +498,12 @@ for (bf in bulk_files) {
   gc(verbose = FALSE)
 }
 
-saveRDS(all_preds,   file.path(out_base, paste0("all_music_predictions", task_tag, ".rds")))
-saveRDS(all_metrics, file.path(out_base, paste0("all_music_metrics_combined", task_tag, ".rds")))
+write_output(saveRDS, all_preds,   file.path(out_base, paste0("all_music_predictions", task_tag, ".rds")))
+write_output(saveRDS, all_metrics, file.path(out_base, paste0("all_music_metrics_combined", task_tag, ".rds")))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
+  write_output(write.table, run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)
 }
@@ -506,7 +517,7 @@ if (length(all_metrics)) {
                n_samples = length(m$samples),
                stringsAsFactors = FALSE)
   }))
-  write.table(summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
+  write_output(write.table, summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(summ, row.names = FALSE)
 }

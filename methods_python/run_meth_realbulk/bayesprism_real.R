@@ -1,5 +1,14 @@
 rm(list = ls())
 
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
+
 if (.Platform$OS.type == "unix") {
   os_prefix <- "/home/ag_bioinf/"
 } else {
@@ -37,7 +46,7 @@ tsv_out <- paste0(
   'research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/methods_python/run_meth_realbulk/output/bayesprism'
 )
 
-clean_bulk_dir <- file.path(output_bayes, "bulk_cleaned")
+clean_bulk_dir <- tempfile("bayesprism_bulk_")
 
 dir.create(output_bayes, recursive = TRUE, showWarnings = FALSE)
 dir.create(tsv_out, recursive = TRUE, showWarnings = FALSE)
@@ -147,14 +156,25 @@ as_v3_assay <- function(obj) {
 
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
+if (length(bulk_files) != 8L) {
+  stop("Expected 8 real-bulk RDS files in ", bulk_dir,
+       "; found ", length(bulk_files))
+}
 
-bulk_numbers <- as.numeric(gsub("\\D", "", basename(bulk_files)))
-bulk_files <- bulk_files[order(bulk_numbers)]
-
+bulk_files <- sort(bulk_files)
+bulk_indices <- seq_along(bulk_files)
 dataset_names <- tools::file_path_sans_ext(basename(bulk_files))
-
-cat("bulk datasets in processing order:\n")
-print(data.frame(index = seq_along(dataset_names), dataset = dataset_names))
+names(dataset_names) <- as.character(bulk_indices)
+message("Overwrite existing results: ", OVERWRITE)
+print(data.frame(index = bulk_indices - 1L, dataset = dataset_names, row.names = NULL))
+completed <- file.exists(file.path(tsv_out, paste0(dataset_names, "_bayesprism.tsv")))
+if (!OVERWRITE && any(completed)) {
+  message("Skipping existing predictions: ", paste(dataset_names[completed], collapse = ", "))
+  bulk_files <- bulk_files[!completed]
+  bulk_indices <- bulk_indices[!completed]
+  dataset_names <- dataset_names[!completed]
+}
+if (!length(bulk_files)) quit(save = "no", status = 0)
 
 cat("\ncleaning bulk matrices\n")
 
@@ -162,8 +182,8 @@ for (k in seq_along(bulk_files)) {
   b <- readRDS(bulk_files[k])
   b$bulk_expression_profiles <- sanitise_bulk(b$bulk_expression_profiles,
                                               dataset_names[k])
-  saveRDS(b, file.path(clean_bulk_dir,
-                       sprintf("%02d_%s.rds", k, dataset_names[k])))
+  write_output(saveRDS, b, file.path(clean_bulk_dir,
+                       sprintf("bulk_%d.rds", bulk_indices[k])))
   rm(b)
 }
 
@@ -211,7 +231,7 @@ cat("counts matrix:", nrow(ref@assays$RNA@counts), "x",
               ncol(ref@assays$RNA@counts) * 8 / 1024^3), "\n")
 
 sc_ref_prepared <- file.path(output_bayes, "pbmc_ref_prepared.RDS")
-saveRDS(ref, sc_ref_prepared)
+write_output(saveRDS, ref, sc_ref_prepared)
 cat("\nprepared reference written to:", sc_ref_prepared, "\n\n")
 
 rm(ref); gc()
@@ -221,7 +241,8 @@ run_bayesprism_bulk(
   bulk_dir         = clean_bulk_dir,
   output_dir       = output_bayes,
   base_name        = base_nm,
-  celltype         = "celltype"
+  celltype         = "celltype",
+  overwrite        = OVERWRITE
 )
 
 get_idx <- function(f) as.integer(sub(".*_(\\d+)_bayesprism_result\\.rds$", "\\1", basename(f)))
@@ -235,27 +256,27 @@ extract_bayes <- function(x) {
 write_props <- function(mat, file) {
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   dim(mat)
 }
 
-res_files <- list.files(output_bayes, pattern = "_bayesprism_result\\.rds$",
-                        full.names = TRUE)
-res_files <- res_files[order(get_idx(res_files))]
+res_files <- file.path(output_bayes,
+                       paste0(base_nm, "_", bulk_indices, "_bayesprism_result.rds"))
+res_files <- res_files[file.exists(res_files)]
 
 for (f in res_files) {
   i <- get_idx(f)
 
-  if (i < 1L || i > length(dataset_names)) {
+  if (!as.character(i) %in% names(dataset_names)) {
     warning("no dataset name for index ", i, ", skipping ", basename(f))
     next
   }
 
-  ds <- dataset_names[i]
+  ds <- dataset_names[[as.character(i)]]
   m <- extract_bayes(readRDS(f))
 
-  saveRDS(m, file.path(tsv_out, sprintf("%s_bayesprism.rds", ds)))
+  write_output(saveRDS, m, file.path(tsv_out, sprintf("%s_bayesprism.rds", ds)))
   d <- write_props(m, file.path(tsv_out, sprintf("%s_bayesprism.tsv", ds)))
 
   cat(sprintf("%-12s (index %d): %d x %d  [%s]\n", ds, i, d[1], d[2],

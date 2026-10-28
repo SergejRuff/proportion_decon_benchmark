@@ -83,8 +83,22 @@ for d in (OUTPUT_ROOT, OUT_LOG):
 
 
 
-# Set True to rerun datasets whose predictions already exist.
-OVERWRITE = False
+# Default: keep existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
+
+
+def copy_output(source, target):
+    if Path(target).exists() and not OVERWRITE:
+        return str(target)
+    return shutil.copy2(source, target)
+
 
 SIMULATED_FILENAME = "simulated.h5ad"
 
@@ -252,6 +266,8 @@ def build_config(experiment_folder: Path,
 
 def dump_config(cfg: dict, path: Path) -> None:
     """Save the resolved config as JSON (best-effort, non-serializable -> str)."""
+    if Path(path).exists() and not OVERWRITE:
+        return
     with open(path, "w") as fh:
         json.dump(cfg, fh, indent=2, default=str)
 
@@ -273,20 +289,23 @@ def organize_outputs(experiment_folder: Path):
     datasets_dir = experiment_folder / "datasets"
     if datasets_dir.is_dir():
         shutil.copytree(
-            datasets_dir, out_inter / "datasets", dirs_exist_ok=True
+            datasets_dir, out_inter / "datasets", dirs_exist_ok=True,
+            copy_function=copy_output,
         )
 
     # --- models ----------------------------------------------------------
     model_dirs = sorted(
-        p for p in experiment_folder.glob("model*") if p.is_dir()
+        p for p in experiment_folder.glob("model*")
+        if p.is_dir() and p != out_model
     )
     for md in model_dirs:
-        shutil.copytree(md, out_model / md.name, dirs_exist_ok=True)
+        shutil.copytree(md, out_model / md.name, dirs_exist_ok=True,
+                        copy_function=copy_output)
 
     # --- fraction predictions -------------------------------------------
     frac_files = sorted(experiment_folder.glob("*fractions*.txt"))
     for ff in frac_files:
-        shutil.copy2(ff, out_pred / ff.name)
+        copy_output(ff, out_pred / ff.name)
 
     # Identify a final (ensemble) prediction, else build one.
     final_pred_path = None
@@ -308,7 +327,7 @@ def organize_outputs(experiment_folder: Path):
         row_sums = mean_df.sum(axis=1).replace(0, np.nan)
         mean_df = mean_df.div(row_sums, axis=0).fillna(0.0)
         final_pred_path = out_pred / "dissect_fractions_ensemble.txt"
-        mean_df.to_csv(final_pred_path, sep="\t")
+        write_table(mean_df, final_pred_path, sep="\t")
 
     return {
         "n_models": len(model_dirs),
@@ -399,6 +418,7 @@ def run_one_test_file(test_path: Path) -> dict:
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
 
@@ -447,7 +467,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary{task_tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished selected test files.")
     print("Per-file outputs under:", OUTPUT_ROOT)
