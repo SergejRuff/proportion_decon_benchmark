@@ -1,15 +1,20 @@
 #!/bin/bash
 #SBATCH --job-name=omics_og_10seeds
-#SBATCH --partition=large96s
+#SBATCH --partition=grete:shared,grete-h100:shared
+#SBATCH --gpus=1
+# Request one full A100 or H100; a GPU partition alone does not allocate a GPU.
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
-#SBATCH --time=48:00:00
+#SBATCH --cpus-per-task=1
+#SBATCH --time=01:00:00
 #SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 set -euo pipefail
+
+# Preserve existing results unless OVERWRITE=TRUE is supplied.
+export OVERWRITE="${OVERWRITE:-FALSE}"
 
 CODE="/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_r/omics_tweezer_r"
 OMICS="/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/OmicsTweezer"
@@ -30,7 +35,6 @@ unset PYTHONPATH
 source "${ENV}/bin/activate"
 
 export PYTHONPATH="${OMICS}"
-export CUDA_VISIBLE_DEVICES=-1
 
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
@@ -39,12 +43,13 @@ export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 
 cd "${CODE}"
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Job ID: ${SLURM_JOB_ID}"
 echo "Array task: ${SLURM_ARRAY_TASK_ID}"
 echo "Node: $(hostname)"
 echo "Python: $(which python)"
 echo "Python version: $(python --version 2>&1)"
-echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES}"
+echo "CUDA_VISIBLE_DEVICES: ${CUDA_VISIBLE_DEVICES:-not set}"
 echo "CPUs: ${SLURM_CPUS_PER_TASK}"
 
 python - <<'PY'

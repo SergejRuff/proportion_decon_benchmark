@@ -56,6 +56,36 @@ warnings.filterwarnings("ignore")
 # 0) Paths
 # =============================================================================
 
+# Default: preserve existing results. Set OVERWRITE=TRUE to rerun them.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Keep output files; append new seed records to existing progress logs."""
+    path = Path(path)
+    if path.exists() and not OVERWRITE:
+        if path.name.startswith("run_summary"):
+            try:
+                previous = pd.read_csv(path, sep=kwargs.get("sep", "\t"))
+            except Exception:
+                print(f"Keeping unreadable existing summary: {path}")
+                return
+            if set(previous.columns) != set(frame.columns):
+                print(f"Keeping existing summary with a different schema: {path}")
+                return
+            keys = [k for k in ("run_id", "test_file", "seed", "adaptation_mode", "status")
+                    if k in frame.columns]
+            if not keys:
+                return
+            old_keys = set(previous[keys].fillna("").astype(str).itertuples(index=False, name=None))
+            new_keys = frame[keys].fillna("").astype(str).itertuples(index=False, name=None)
+            pending = frame.loc[[key not in old_keys for key in new_keys], previous.columns]
+            if not pending.empty:
+                pending.to_csv(path, **dict(kwargs, mode="a", header=False))
+        return
+    frame.to_csv(path, **kwargs)
+
+
 DATA_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
     "bulk_deconvolution/data/data_derived/covid_immune_atlas/train_test_data"
@@ -156,7 +186,8 @@ def prepare_training_h5ad(train_path, out_path):
     if "ds" not in adata.obs.columns:
         adata.obs["ds"] = "train_bulk"
 
-    adata.write_h5ad(out_path)
+    if OVERWRITE or not Path(out_path).exists():
+        adata.write_h5ad(out_path)
     return list(celltypes)
 
 
@@ -176,7 +207,7 @@ def h5ad_to_bulk_txt(test_path, out_txt):
     ).T
 
     bulk.index.name = "gene"
-    bulk.to_csv(out_txt, sep="\t")
+    write_table(bulk, out_txt, sep="\t")
 
     return list(adata.obs_names.astype(str))
 
@@ -209,12 +240,13 @@ def process_one_test_file(train_h5ad, test_path):
     processed_path = intermediate_dir / "processed.h5ad"
 
     print("Scaden process")
-    processing(
-        data_path=str(bulk_txt),
-        training_data=str(train_h5ad),
-        processed_path=str(processed_path),
-        var_cutoff=VAR_CUTOFF,
-    )
+    if OVERWRITE or not processed_path.exists():
+        processing(
+            data_path=str(bulk_txt),
+            training_data=str(train_h5ad),
+            processed_path=str(processed_path),
+            var_cutoff=VAR_CUTOFF,
+        )
 
     return {
         "run_id": run_id,
@@ -229,8 +261,19 @@ def process_one_test_file(train_h5ad, test_path):
 # 4) Per-seed training and prediction
 # =============================================================================
 
+def prediction_path(test_path, seed):
+    return OUT_PRED / f"seed_{seed}" / f"{Path(test_path).stem}_scaden_predictions.txt"
+
+
+def outputs_exist(test_path):
+    return all(prediction_path(test_path, seed).exists() for seed in SEEDS)
+
+
 def run_one_seed(processed, seed):
     run_id = processed["run_id"]
+    if not OVERWRITE and prediction_path(run_id, seed).exists():
+        print(f"Skipping {run_id}, seed {seed}: prediction already exists")
+        return None
     seed_name = f"seed_{seed}"
 
     print("\n" + "-" * 80)
@@ -239,8 +282,8 @@ def run_one_seed(processed, seed):
 
     model_dir = OUT_MODEL / seed_name / run_id
 
-    # Ensure that an interrupted or previous run cannot leave stale model files.
-    if model_dir.exists():
+    # Replace model files only when explicitly requested.
+    if model_dir.exists() and OVERWRITE:
         shutil.rmtree(model_dir)
     model_dir.mkdir(parents=True, exist_ok=True)
 
@@ -253,15 +296,16 @@ def run_one_seed(processed, seed):
     )
 
     print("Scaden train")
-    training(
-        data_path=str(processed["processed_path"]),
-        train_datasets=TRAIN_DATASETS,
-        model_dir=str(model_dir),
-        batch_size=BATCH_SIZE,
-        learning_rate=LEARNING_RATE,
-        num_steps=NUM_STEPS,
-        seed=int(seed),
-    )
+    if OVERWRITE or not any(model_dir.iterdir()):
+        training(
+            data_path=str(processed["processed_path"]),
+            train_datasets=TRAIN_DATASETS,
+            model_dir=str(model_dir),
+            batch_size=BATCH_SIZE,
+            learning_rate=LEARNING_RATE,
+            num_steps=NUM_STEPS,
+            seed=int(seed),
+        )
 
     print("Scaden predict")
     prediction(
@@ -295,6 +339,8 @@ def run_one_seed(processed, seed):
 
 def select_test_files(test_files):
     """Select one dataset per array task, keeping all seeds for that file."""
+    if len(test_files) != 10:
+        raise ValueError(f"Expected 10 pseudobulk files, found {len(test_files)}")
     if not ARRAY_TASK_ID:
         return test_files
     task_index = int(ARRAY_TASK_ID)
@@ -308,6 +354,7 @@ def select_test_files(test_files):
 
 
 def main():
+    print("Overwrite:", OVERWRITE)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
 
@@ -320,6 +367,11 @@ def main():
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
 
     test_files = select_test_files(test_files)
+    if not OVERWRITE:
+        test_files = [p for p in test_files if not outputs_exist(p)]
+    if not test_files:
+        print("All selected seed predictions already exist; nothing to run.")
+        return
     summary_file = OUT_LOG / f"run_summary{SHARD_SUFFIX}.tsv"
 
     print("Training file:", TRAIN_PATH)
@@ -343,11 +395,13 @@ def main():
 
         for seed in SEEDS:
             summary = run_one_seed(processed, seed)
+            if summary is None:
+                continue
             summaries.append(summary)
 
             # Update the summary after every completed run so progress is
             # retained if the job is interrupted.
-            pd.DataFrame(summaries).to_csv(
+            write_table(pd.DataFrame(summaries),
                 summary_file,
                 sep="\t",
                 index=False,

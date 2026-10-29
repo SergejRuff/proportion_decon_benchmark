@@ -1,18 +1,22 @@
 #!/bin/bash
 #SBATCH --job-name=scaden_10seeds
-#SBATCH --partition=large96s
-#SBATCH --cpus-per-task=16
+#SBATCH --partition=grete:shared,grete-h100:shared
+#SBATCH --gpus=1
+# Request one full A100 or H100; a GPU partition alone does not allocate a GPU.
+#SBATCH --cpus-per-task=1
 #SBATCH --ntasks=1
-#SBATCH --time=48:00:00
+#SBATCH --time=01:00:00
 #SBATCH --array=0-9
 #SBATCH --output=slurm_logs/%x-%A_%a.out
 #SBATCH --error=slurm_logs/%x-%A_%a.err
 # Optional extras — uncomment if needed:
-##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
 ##SBATCH --mail-user=sergej.ruff@tiho-hannover.de
 
 set -euo pipefail
+
+# Preserve existing results unless OVERWRITE=TRUE is supplied.
+export OVERWRITE="${OVERWRITE:-FALSE}"
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -24,12 +28,13 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 # ---------------------------------------------------------------------------
 # Environment
 # ---------------------------------------------------------------------------
-module load apptainer
+module load cuda/12.6.2 apptainer
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
 echo "Array task: ${SLURM_ARRAY_TASK_ID}"
 echo "Node:       $(hostname)"
-echo "Device: CPU"
+echo "GPU(s): ${CUDA_VISIBLE_DEVICES:-not set}"
 echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
 echo "Started:    $(date)"
 echo "Code:       ${CODE}"
@@ -39,14 +44,15 @@ echo "-------------------------------------------------------------------"
 # ---------------------------------------------------------------------------
 # Run Scaden
 # ---------------------------------------------------------------------------
-apptainer exec \
+apptainer exec --nv \
   --bind "${PROJ}:${PROJ}" \
   --pwd "${CODE}" \
-  --env CUDA_VISIBLE_DEVICES=-1 \
+  --env OVERWRITE="${OVERWRITE}" \
   --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
   --env OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
   --env MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
   --env OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
   --env TF_NUM_INTRAOP_THREADS="${SLURM_CPUS_PER_TASK}" \
   --env TF_NUM_INTEROP_THREADS=1 \
   "${SIF}" \

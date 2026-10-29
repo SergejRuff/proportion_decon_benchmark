@@ -24,6 +24,36 @@ if (length(missing_functions) > 0L) {
   )
 }
 
+# Default: preserve existing results. Override with OVERWRITE=TRUE.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L && file.exists(file) && !OVERWRITE) {
+    # Progress logs retain old records and append newly completed seeds.
+    if (grepl("^run_(summary|timings).*\\.tsv$", basename(file)) && is.data.frame(object)) {
+      previous <- tryCatch(read.delim(file, check.names = FALSE, stringsAsFactors = FALSE),
+                           error = function(e) NULL)
+      if (is.null(previous) || !setequal(names(previous), names(object))) {
+        message("Keeping existing progress log with unreadable/different columns: ", file)
+        return(invisible(NULL))
+      }
+      keys <- intersect(c("dataset", "run_id", "test_file", "seed", "run_seed",
+                          "mode", "adaptation_mode", "status", "completed_at"), names(object))
+      if (!length(keys)) return(invisible(NULL))
+      row_key <- function(x) do.call(paste, c(x[, keys, drop = FALSE], sep = "\r"))
+      pending <- object[!row_key(object) %in% row_key(previous), names(previous), drop = FALSE]
+      if (nrow(pending)) {
+        args <- list(...)
+        args$append <- TRUE
+        args$col.names <- FALSE
+        do.call(writer, c(list(pending, file), args))
+      }
+    }
+    return(invisible(NULL))
+  }
+  writer(object, file, ...)
+}
+
 DATA_ROOT <- paste0(
   "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/",
   "bulk_deconvolution/data/data_derived/covid_immune_atlas/rdsfiles"
@@ -40,6 +70,20 @@ OUTPUT_ROOT <- paste0(
 OUT_PRED      <- file.path(OUTPUT_ROOT, "predictions")
 OUT_PER_MODEL <- file.path(OUTPUT_ROOT, "per_model")
 OUT_LOG       <- file.path(OUTPUT_ROOT, "logs")
+
+ARRAY_TASK_ID <- Sys.getenv("SLURM_ARRAY_TASK_ID", unset = "")
+SHARD_SUFFIX <- if (nzchar(ARRAY_TASK_ID)) paste0("_task", ARRAY_TASK_ID) else ""
+
+select_test_files <- function(test_files) {
+  if (length(test_files) != 10L) stop("Expected 10 pseudobulk files; found ", length(test_files))
+  if (!nzchar(ARRAY_TASK_ID)) return(test_files)
+  task_index <- suppressWarnings(as.integer(ARRAY_TASK_ID))
+  if (!grepl("^[0-9]+$", ARRAY_TASK_ID) || is.na(task_index) ||
+      task_index < 0L || task_index >= length(test_files)) {
+    stop("Array index out of range: ", ARRAY_TASK_ID)
+  }
+  test_files[task_index + 1L]
+}
 
 for (d in c(OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_LOG)) {
   dir.create(d, recursive = TRUE, showWarnings = FALSE)
@@ -283,7 +327,7 @@ renormalize_prediction_rows <- function(x) {
 }
 
 write_prediction <- function(x, path) {
-  write.table(
+  write_output(write.table,
     x,
     file = path,
     sep = "\t",
@@ -349,8 +393,21 @@ run_r_ensemble <- function(processed) {
   )
 }
 
+prediction_path <- function(test_path, seed = NULL) {
+  directory <- if (is.null(seed)) OUT_PRED else file.path(OUT_PRED, paste0("seed_", seed))
+  file.path(directory, paste0(tools::file_path_sans_ext(basename(test_path)), "_omicstweezer_proportions.tsv"))
+}
+
+outputs_exist <- function(test_path) {
+  file.exists(prediction_path(test_path))
+}
+
 run_one_test_file <- function(training, test_path) {
   run_id <- tools::file_path_sans_ext(basename(test_path))
+  if (!OVERWRITE && file.exists(prediction_path(test_path))) {
+    message("Skipping existing prediction: ", prediction_path(test_path))
+    return(NULL)
+  }
   start_time <- Sys.time()
 
   cat("\n", paste(rep("=", 80), collapse = ""), "\n", sep = "")
@@ -465,6 +522,12 @@ main <- function() {
 
   run_numbers <- vapply(test_files, extract_run_number, integer(1))
   test_files <- test_files[order(run_numbers)]
+  test_files <- select_test_files(test_files)
+  if (!OVERWRITE) test_files <- test_files[!vapply(test_files, outputs_exist, logical(1))]
+  if (!length(test_files)) {
+    message("All selected predictions already exist; nothing to run.")
+    return(invisible(NULL))
+  }
 
   cat("Training file: ", TRAIN_PATH, "\n", sep = "")
   cat("Number of test files: ", length(test_files), "\n", sep = "")
@@ -522,8 +585,8 @@ main <- function() {
   summary_table <- do.call(rbind, summaries)
   rownames(summary_table) <- NULL
 
-  summary_file <- file.path(OUT_LOG, "run_summary.tsv")
-  write.table(
+  summary_file <- file.path(OUT_LOG, paste0("run_summary", SHARD_SUFFIX, ".tsv"))
+  write_output(write.table,
     summary_table,
     file = summary_file,
     sep = "\t",

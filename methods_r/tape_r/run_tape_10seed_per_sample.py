@@ -88,7 +88,34 @@ SEEDS = list(range(10))
 # - valid existing models are reused when a prediction is missing;
 # - existing intermediate files are retained;
 # - the existing summary is loaded and extended.
-OVERWRITE = False
+# Default: preserve existing results. Set OVERWRITE=TRUE to rerun them.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Keep output files; append new seed records to existing progress logs."""
+    path = Path(path)
+    if path.exists() and not OVERWRITE:
+        if path.name.startswith("run_summary"):
+            try:
+                previous = pd.read_csv(path, sep=kwargs.get("sep", "\t"))
+            except Exception:
+                print(f"Keeping unreadable existing summary: {path}")
+                return
+            if set(previous.columns) != set(frame.columns):
+                print(f"Keeping existing summary with a different schema: {path}")
+                return
+            keys = [k for k in ("run_id", "test_file", "seed", "adaptation_mode", "status")
+                    if k in frame.columns]
+            if not keys:
+                return
+            old_keys = set(previous[keys].fillna("").astype(str).itertuples(index=False, name=None))
+            new_keys = frame[keys].fillna("").astype(str).itertuples(index=False, name=None)
+            pending = frame.loc[[key not in old_keys for key in new_keys], previous.columns]
+            if not pending.empty:
+                pending.to_csv(path, **dict(kwargs, mode="a", header=False))
+        return
+    frame.to_csv(path, **kwargs)
 
 # Continue with the remaining dataset/seed combinations after an error.
 CONTINUE_ON_ERROR = True
@@ -120,6 +147,10 @@ def temporary_path(path):
 
 def atomic_dataframe_to_csv(dataframe, path, **kwargs):
     path = Path(path)
+    if path == SUMMARY_FILE:
+        return write_table(dataframe, path, **kwargs)
+    if path.exists() and not OVERWRITE:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = temporary_path(path)
 
@@ -133,6 +164,8 @@ def atomic_dataframe_to_csv(dataframe, path, **kwargs):
 
 def atomic_series_to_csv(series, path, **kwargs):
     path = Path(path)
+    if path.exists() and not OVERWRITE:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = temporary_path(path)
 
@@ -146,6 +179,8 @@ def atomic_series_to_csv(series, path, **kwargs):
 
 def atomic_save_model(state_dict, path):
     path = Path(path)
+    if path.exists() and not OVERWRITE:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = temporary_path(path)
 
@@ -159,6 +194,8 @@ def atomic_save_model(state_dict, path):
 
 def atomic_save_npz(path, **arrays):
     path = Path(path)
+    if path.exists() and not OVERWRITE:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.stem}.tmp.{os.getpid()}.npz")
 
@@ -1072,6 +1109,8 @@ def main():
         raise FileNotFoundError(f"Test directory not found: {TEST_DIR}")
 
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 10:
+        raise ValueError(f"Expected 10 pseudobulk files, found {len(test_files)}")
 
     if not test_files:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
@@ -1104,6 +1143,13 @@ def main():
     print("Model directory:", OUT_MODEL)
     print("Intermediate directory:", OUT_INTERMEDIATE)
     print("Summary:", SUMMARY_FILE)
+
+    if not OVERWRITE:
+        test_files = [p for p in test_files
+                      if not all(prediction_path(p.stem, seed).exists() for seed in SEEDS)]
+    if not test_files:
+        print("All selected seed predictions already exist; nothing to run.")
+        return
 
     train_adata = anndata.read_h5ad(TRAIN_PATH)
     train_adata.var_names_make_unique()

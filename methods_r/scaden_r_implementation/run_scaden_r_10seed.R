@@ -39,6 +39,36 @@ if (length(missing_functions) > 0L) {
 # 0) Paths
 # =============================================================================
 
+# Default: preserve existing results. Override with OVERWRITE=TRUE.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L && file.exists(file) && !OVERWRITE) {
+    # Progress logs retain old records and append newly completed seeds.
+    if (grepl("^run_(summary|timings).*\\.tsv$", basename(file)) && is.data.frame(object)) {
+      previous <- tryCatch(read.delim(file, check.names = FALSE, stringsAsFactors = FALSE),
+                           error = function(e) NULL)
+      if (is.null(previous) || !setequal(names(previous), names(object))) {
+        message("Keeping existing progress log with unreadable/different columns: ", file)
+        return(invisible(NULL))
+      }
+      keys <- intersect(c("dataset", "run_id", "test_file", "seed", "run_seed",
+                          "mode", "adaptation_mode", "status", "completed_at"), names(object))
+      if (!length(keys)) return(invisible(NULL))
+      row_key <- function(x) do.call(paste, c(x[, keys, drop = FALSE], sep = "\r"))
+      pending <- object[!row_key(object) %in% row_key(previous), names(previous), drop = FALSE]
+      if (nrow(pending)) {
+        args <- list(...)
+        args$append <- TRUE
+        args$col.names <- FALSE
+        do.call(writer, c(list(pending, file), args))
+      }
+    }
+    return(invisible(NULL))
+  }
+  writer(object, file, ...)
+}
+
 DATA_ROOT <- paste0(
   "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/",
   "bulk_deconvolution/data/data_derived/covid_immune_atlas/rdsfiles"
@@ -61,6 +91,7 @@ ARRAY_TASK_ID <- Sys.getenv("SLURM_ARRAY_TASK_ID", unset = "")
 SHARD_SUFFIX <- if (nzchar(ARRAY_TASK_ID)) paste0("_task", ARRAY_TASK_ID) else ""
 
 select_test_files <- function(test_files) {
+  if (length(test_files) != 10L) stop("Expected 10 pseudobulk files; found ", length(test_files))
   if (!nzchar(ARRAY_TASK_ID)) return(test_files)
   task_index <- suppressWarnings(as.integer(ARRAY_TASK_ID))
   if (!grepl("^[0-9]+$", ARRAY_TASK_ID) || is.na(task_index) ||
@@ -292,7 +323,7 @@ extract_run_number <- function(path) {
 
 
 write_prediction <- function(x, path) {
-  write.table(
+  write_output(write.table,
     x,
     file = path,
     sep = "\t",
@@ -597,23 +628,23 @@ train_scaden_exact_steps <- function(
 
 
 save_model_outputs <- function(fit, model_dir) {
-  if (dir.exists(model_dir)) {
+  if (dir.exists(model_dir) && OVERWRITE) {
     unlink(model_dir, recursive = TRUE, force = TRUE)
   }
 
   dir.create(model_dir, recursive = TRUE, showWarnings = FALSE)
 
-  torch::torch_save(
+  write_output(torch::torch_save,
     fit$model256$state_dict(),
     file.path(model_dir, "m256_state_dict.pt")
   )
 
-  torch::torch_save(
+  write_output(torch::torch_save,
     fit$model512$state_dict(),
     file.path(model_dir, "m512_state_dict.pt")
   )
 
-  torch::torch_save(
+  write_output(torch::torch_save,
     fit$model1024$state_dict(),
     file.path(model_dir, "m1024_state_dict.pt")
   )
@@ -625,7 +656,7 @@ save_model_outputs <- function(fit, model_dir) {
     m1024 = fit$loss1024
   )
 
-  write.table(
+  write_output(write.table,
     loss_table,
     file = file.path(model_dir, "training_losses.tsv"),
     sep = "\t",
@@ -652,7 +683,7 @@ save_model_outputs <- function(fit, model_dir) {
     )
   ]
 
-  saveRDS(metadata, file.path(model_dir, "metadata.rds"))
+  write_output(saveRDS, metadata, file.path(model_dir, "metadata.rds"))
 }
 
 
@@ -689,7 +720,7 @@ process_one_test_file <- function(training, test_path) {
   )
 
   processed_file <- file.path(intermediate_dir, "processed.rds")
-  saveRDS(processed, processed_file)
+  write_output(saveRDS, processed, processed_file)
 
   list(
     run_id = run_id,
@@ -704,8 +735,21 @@ process_one_test_file <- function(training, test_path) {
 }
 
 
+prediction_path <- function(test_path, seed = NULL) {
+  directory <- if (is.null(seed)) OUT_PRED else file.path(OUT_PRED, paste0("seed_", seed))
+  file.path(directory, paste0(tools::file_path_sans_ext(basename(test_path)), "_scaden_predictions.txt"))
+}
+
+outputs_exist <- function(test_path) {
+  all(vapply(SEEDS, function(seed) file.exists(prediction_path(test_path, seed)), logical(1)))
+}
+
 run_one_seed <- function(processed_run, seed) {
   run_id <- processed_run$run_id
+  if (!OVERWRITE && file.exists(prediction_path(run_id, seed))) {
+    message("Skipping existing prediction: ", prediction_path(run_id, seed))
+    return(NULL)
+  }
   seed_name <- paste0("seed_", seed)
   start_time <- Sys.time()
 
@@ -821,6 +865,11 @@ main <- function() {
   # Match Python's sorted(Path.glob(...)) behavior.
   test_files <- sort(test_files)
   test_files <- select_test_files(test_files)
+  if (!OVERWRITE) test_files <- test_files[!vapply(test_files, outputs_exist, logical(1))]
+  if (!length(test_files)) {
+    message("All selected predictions already exist; nothing to run.")
+    return(invisible(NULL))
+  }
 
   cat("Training file: ", TRAIN_PATH, "\n", sep = "")
   cat("Number of test files: ", length(test_files), "\n", sep = "")
@@ -868,11 +917,12 @@ main <- function() {
         processed_run = processed_run,
         seed = seed
       )
+      if (is.null(summaries[[key]])) next
 
       summary_table <- do.call(rbind, summaries)
       rownames(summary_table) <- NULL
 
-      write.table(
+      write_output(write.table,
         summary_table,
         file = summary_file,
         sep = "\t",

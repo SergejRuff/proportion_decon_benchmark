@@ -26,6 +26,36 @@ warnings.filterwarnings("ignore")
 # 0) Paths
 # =============================================================================
 
+# Default: preserve existing results. Set OVERWRITE=TRUE to rerun them.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Keep output files; append new seed records to existing progress logs."""
+    path = Path(path)
+    if path.exists() and not OVERWRITE:
+        if path.name.startswith("run_summary"):
+            try:
+                previous = pd.read_csv(path, sep=kwargs.get("sep", "\t"))
+            except Exception:
+                print(f"Keeping unreadable existing summary: {path}")
+                return
+            if set(previous.columns) != set(frame.columns):
+                print(f"Keeping existing summary with a different schema: {path}")
+                return
+            keys = [k for k in ("run_id", "test_file", "seed", "adaptation_mode", "status")
+                    if k in frame.columns]
+            if not keys:
+                return
+            old_keys = set(previous[keys].fillna("").astype(str).itertuples(index=False, name=None))
+            new_keys = frame[keys].fillna("").astype(str).itertuples(index=False, name=None)
+            pending = frame.loc[[key not in old_keys for key in new_keys], previous.columns]
+            if not pending.empty:
+                pending.to_csv(path, **dict(kwargs, mode="a", header=False))
+        return
+    frame.to_csv(path, **kwargs)
+
+
 DATA_ROOT = Path(
     "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/"
     "bulk_deconvolution/data/data_derived/covid_immune_atlas/train_test_data"
@@ -268,12 +298,23 @@ def extract_run_number(path):
 # 4) Run one seed on one test dataset
 # =============================================================================
 
+def prediction_path(test_path, seed):
+    return OUT_PRED / f"seed_{seed}" / f"{Path(test_path).stem}_omicstweezer_proportions.tsv"
+
+
+def outputs_exist(test_path):
+    return all(prediction_path(test_path, seed).exists() for seed in SEEDS)
+
+
 def run_one_test_file(train_adata, test_path, seed):
     seed = int(seed)
     set_seed(seed)
 
     test_path = Path(test_path)
     run_id = test_path.stem
+    if not OVERWRITE and prediction_path(test_path, seed).exists():
+        print(f"Skipping {run_id}, seed {seed}: prediction already exists")
+        return None
 
     print("\n" + "=" * 80)
     print(f"Seed: {seed}")
@@ -354,14 +395,14 @@ def run_one_test_file(train_adata, test_path, seed):
         / f"{run_id}_omicstweezer_proportions.tsv"
     )
 
-    prediction.to_csv(prediction_file, sep="\t")
+    write_table(prediction, prediction_file, sep="\t")
     print("Saved averaged proportions:", prediction_file)
 
     per_model_dir = OUT_PER_MODEL / seed_name / run_id
     per_model_dir.mkdir(parents=True, exist_ok=True)
 
     for model_name, frame in per_model.items():
-        frame.to_csv(
+        write_table(frame,
             per_model_dir / f"{model_name}.tsv",
             sep="\t",
         )
@@ -397,6 +438,8 @@ def run_one_test_file(train_adata, test_path, seed):
 
 def select_test_files(test_files):
     """Select one dataset per array task, keeping all seeds for that file."""
+    if len(test_files) != 10:
+        raise ValueError(f"Expected 10 pseudobulk files, found {len(test_files)}")
     if not ARRAY_TASK_ID:
         return test_files
     task_index = int(ARRAY_TASK_ID)
@@ -410,6 +453,7 @@ def select_test_files(test_files):
 
 
 def main():
+    print("Overwrite:", OVERWRITE)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(
             f"Training file not found: {TRAIN_PATH}"
@@ -431,6 +475,11 @@ def main():
         )
 
     test_files = select_test_files(test_files)
+    if not OVERWRITE:
+        test_files = [p for p in test_files if not outputs_exist(p)]
+    if not test_files:
+        print("All selected seed predictions already exist; nothing to run.")
+        return
 
     print("Training file:", TRAIN_PATH)
     print("Number of test files:", len(test_files))
@@ -455,7 +504,8 @@ def main():
                     test_path=test_path,
                     seed=seed,
                 )
-                summaries.append(summary)
+                if summary is not None:
+                    summaries.append(summary)
 
             except Exception as error:
                 run_id = Path(test_path).stem
@@ -497,7 +547,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary{SHARD_SUFFIX}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished all datasets and seeds.")
     print("Predictions saved in:", OUT_PRED)

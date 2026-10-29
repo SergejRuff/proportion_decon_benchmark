@@ -74,7 +74,35 @@ ADAPT_MAX_ITER      <- 3L
 CHUNK_SIZE          <- 16L
 MODES               <- RUN_MODE
 
-OVERWRITE <- FALSE
+# Default: preserve existing results. Override with OVERWRITE=TRUE.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L && file.exists(file) && !OVERWRITE) {
+    # Progress logs retain old records and append newly completed seeds.
+    if (grepl("^run_(summary|timings).*\\.tsv$", basename(file)) && is.data.frame(object)) {
+      previous <- tryCatch(read.delim(file, check.names = FALSE, stringsAsFactors = FALSE),
+                           error = function(e) NULL)
+      if (is.null(previous) || !setequal(names(previous), names(object))) {
+        message("Keeping existing progress log with unreadable/different columns: ", file)
+        return(invisible(NULL))
+      }
+      keys <- intersect(c("dataset", "run_id", "test_file", "seed", "run_seed",
+                          "mode", "adaptation_mode", "status", "completed_at"), names(object))
+      if (!length(keys)) return(invisible(NULL))
+      row_key <- function(x) do.call(paste, c(x[, keys, drop = FALSE], sep = "\r"))
+      pending <- object[!row_key(object) %in% row_key(previous), names(previous), drop = FALSE]
+      if (nrow(pending)) {
+        args <- list(...)
+        args$append <- TRUE
+        args$col.names <- FALSE
+        do.call(writer, c(list(pending, file), args))
+      }
+    }
+    return(invisible(NULL))
+  }
+  writer(object, file, ...)
+}
 
 ARRAY_TASK_ID <- Sys.getenv("SLURM_ARRAY_TASK_ID", unset = "")
 SHARD_SUFFIX <- if (nzchar(ARRAY_TASK_ID)) paste0("_task", ARRAY_TASK_ID) else ""
@@ -113,7 +141,7 @@ write_signatures <- function(sigm, dataset_id, seed, mode, celltypes) {
       paste0(dataset_id, "_", mode, "_expression_", safe, ".tsv")
     )
 
-    write.table(
+    write_output(write.table,
       sigm[[nm]],
       file = path,
       sep = "\t",
@@ -132,7 +160,7 @@ write_signatures <- function(sigm, dataset_id, seed, mode, celltypes) {
 write_prediction <- function(pred, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
 
-  write.table(
+  write_output(write.table,
     pred,
     file = path,
     sep = "\t",
@@ -199,7 +227,7 @@ update_summary <- function(row) {
     drop = FALSE
   ]
 
-  write.table(
+  write_output(write.table,
     run_summary,
     file = SUMMARY_FILE,
     sep = "\t",
@@ -256,7 +284,7 @@ update_timings <- function(row) {
     drop = FALSE
   ]
 
-  write.table(
+  write_output(write.table,
     run_timings,
     file = TIMINGS_FILE,
     sep = "\t",
@@ -506,7 +534,7 @@ predict_per_sample_proportions <- function(model, processed,
 save_tape_model <- function(model, processed, seed, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
 
-  torch_save(
+  write_output(torch_save,
     list(
       encoder_state_dict = model$encoder$state_dict(),
       decoder_state_dict = model$decoder$state_dict(),
@@ -542,17 +570,18 @@ test_files <- list.files(
   full.names = TRUE
 )
 
-if (length(test_files) == 0L) {
-  stop("No pseudobulk test RDS files found in: ", TEST_DIR)
+if (length(test_files) != 10L) {
+  stop("Expected 10 pseudobulk files in ", TEST_DIR, "; found ", length(test_files))
 }
 
 run_numbers <- vapply(test_files, extract_run_number, integer(1))
 test_files <- test_files[order(run_numbers)]
 
 if (nzchar(ARRAY_TASK_ID)) {
-  task_index <- as.integer(ARRAY_TASK_ID)
+  task_index <- suppressWarnings(as.integer(ARRAY_TASK_ID))
 
-  if (is.na(task_index) || task_index < 0L || task_index >= length(test_files)) {
+  if (!grepl("^[0-9]+$", ARRAY_TASK_ID) || is.na(task_index) ||
+      task_index < 0L || task_index >= length(test_files)) {
     stop(
       "Array index ", ARRAY_TASK_ID, " is out of range for ",
       length(test_files), " test files."
@@ -602,13 +631,13 @@ for (test_path in test_files) {
     scaler = SCALER
   )
 
-  saveRDS(
+  write_output(saveRDS,
     processed,
     file.path(intermediate_dir, "processed_data.rds"),
     compress = TRUE
   )
 
-  write.table(
+  write_output(write.table,
     processed$genename,
     file.path(intermediate_dir, "genes.tsv"),
     sep = "\t",
@@ -617,7 +646,7 @@ for (test_path in test_files) {
     col.names = FALSE
   )
 
-  write.table(
+  write_output(write.table,
     processed$celltypes,
     file.path(intermediate_dir, "celltypes.tsv"),
     sep = "\t",
@@ -626,7 +655,7 @@ for (test_path in test_files) {
     col.names = FALSE
   )
 
-  write.table(
+  write_output(write.table,
     processed$samplename,
     file.path(intermediate_dir, "samplenames.tsv"),
     sep = "\t",

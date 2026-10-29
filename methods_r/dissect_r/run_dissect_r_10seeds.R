@@ -83,6 +83,7 @@ SUMMARY_FILE <- file.path(OUT_LOG, paste0("run_summary", SHARD_SUFFIX, ".tsv"))
 SETTINGS_FILE <- file.path(OUT_LOG, paste0("resolved_settings", SHARD_SUFFIX, ".rds"))
 
 select_test_files <- function(test_files) {
+  if (length(test_files) != 10L) stop("Expected 10 pseudobulk files; found ", length(test_files))
   if (!nzchar(ARRAY_TASK_ID)) return(test_files)
   task_index <- suppressWarnings(as.integer(ARRAY_TASK_ID))
   if (!grepl("^[0-9]+$", ARRAY_TASK_ID) || is.na(task_index) ||
@@ -106,7 +107,35 @@ RUN_SEEDS <- 0:9
 
 # Keep every original dissect_process() and dissect_prop() argument at its
 # default. In particular, dissect_prop() keeps its original five-model default.
-OVERWRITE <- FALSE
+# Default: preserve existing results. Override with OVERWRITE=TRUE.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L && file.exists(file) && !OVERWRITE) {
+    # Progress logs retain old records and append newly completed seeds.
+    if (grepl("^run_(summary|timings).*\\.tsv$", basename(file)) && is.data.frame(object)) {
+      previous <- tryCatch(read.delim(file, check.names = FALSE, stringsAsFactors = FALSE),
+                           error = function(e) NULL)
+      if (is.null(previous) || !setequal(names(previous), names(object))) {
+        message("Keeping existing progress log with unreadable/different columns: ", file)
+        return(invisible(NULL))
+      }
+      keys <- intersect(c("dataset", "run_id", "test_file", "seed", "run_seed",
+                          "mode", "adaptation_mode", "status", "completed_at"), names(object))
+      if (!length(keys)) return(invisible(NULL))
+      row_key <- function(x) do.call(paste, c(x[, keys, drop = FALSE], sep = "\r"))
+      pending <- object[!row_key(object) %in% row_key(previous), names(previous), drop = FALSE]
+      if (nrow(pending)) {
+        args <- list(...)
+        args$append <- TRUE
+        args$col.names <- FALSE
+        do.call(writer, c(list(pending, file), args))
+      }
+    }
+    return(invisible(NULL))
+  }
+  writer(object, file, ...)
+}
 CONTINUE_ON_ERROR <- TRUE
 
 
@@ -266,7 +295,7 @@ get_required_component <- function(object, component, path) {
 write_matrix_table <- function(x, path) {
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
 
-  write.table(
+  write_output(write.table,
     x,
     file = path,
     sep = "\t",
@@ -390,7 +419,7 @@ update_summary <- function(row) {
     drop = FALSE
   ]
 
-  write.table(
+  write_output(write.table,
     run_summary,
     file = SUMMARY_FILE,
     sep = "\t",
@@ -665,7 +694,7 @@ prepare_test_bulk <- function(test_object, test_path, training_genes) {
 # 8) Save resolved settings
 # =============================================================================
 
-saveRDS(
+write_output(saveRDS,
   list(
     run_seeds = RUN_SEEDS,
     original_default_models = DEFAULT_MODELS,
@@ -806,7 +835,7 @@ for (test_path in test_files) {
     showWarnings = FALSE
   )
 
-  saveRDS(
+  write_output(saveRDS,
     list(
       dataset = dataset_id,
       test_file = test_path,
@@ -951,7 +980,7 @@ for (test_path in test_files) {
       showWarnings = FALSE
     )
 
-    saveRDS(
+    write_output(saveRDS,
       list(
         dataset = dataset_id,
         run_seed = as.integer(run_seed),

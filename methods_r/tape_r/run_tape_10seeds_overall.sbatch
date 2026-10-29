@@ -1,14 +1,19 @@
 #!/bin/bash
 #SBATCH --job-name=tape_expr_prop_overall
-#SBATCH --partition=large96s
+#SBATCH --partition=grete:shared,grete-h100:shared
+#SBATCH --gpus=1
+# Request one full A100 or H100; a GPU partition alone does not allocate a GPU.
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
+#SBATCH --cpus-per-task=1
 #SBATCH --time=24:00:00
 #SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 set -euo pipefail
+
+# Preserve existing results unless OVERWRITE=TRUE is supplied.
+export OVERWRITE="${OVERWRITE:-FALSE}"
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_r/tape_r
@@ -23,6 +28,7 @@ LOG_BASE=${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
     2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Array job:    ${SLURM_ARRAY_JOB_ID}"
 echo "Task ID:      ${SLURM_ARRAY_TASK_ID}"
 echo "Node:         $(hostname)"
@@ -30,18 +36,19 @@ echo "Started:      $(date)"
 echo "Code:         ${CODE}"
 echo "Container:    ${SIF}"
 echo "Output root:  ${OUTPUT_ROOT}"
-echo "Device: CPU"
+echo "GPU(s): ${CUDA_VISIBLE_DEVICES:-not set}"
 
-module load apptainer
+module load cuda/12.6.2 apptainer
 
-apptainer exec \
+apptainer exec --nv \
   --bind "${PROJ}:${PROJ}" \
   --pwd "${CODE}" \
-  --env CUDA_VISIBLE_DEVICES=-1 \
+  --env OVERWRITE="${OVERWRITE}" \
   --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
   --env OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
   --env MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
   --env OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
+  --env NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}" \
   "${SIF}" \
   env -u BASH_ENV bash --noprofile --norc -s <<'CONTAINER_SCRIPT'
 set -euo pipefail
