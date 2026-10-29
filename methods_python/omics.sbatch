@@ -1,11 +1,12 @@
 #!/bin/bash
 #SBATCH --job-name=omics
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=A100:1
+#SBATCH --partition=grete:shared,grete-h100:shared
+#SBATCH --gpus=1
+# One full A100 or H100 per task; keep the GPU request with these partitions.
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
-#SBATCH --time=24:00:00
+#SBATCH --cpus-per-task=1
+#SBATCH --time=01:00:00
 #SBATCH --array=0-9
 #SBATCH --output=slurm_logs/%x-%A_%a.out
 #SBATCH --error=slurm_logs/%x-%A_%a.err
@@ -14,6 +15,12 @@ set -euo pipefail
 
 # Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
 export OVERWRITE="${OVERWRITE:-FALSE}"
+
+# Keep numerical-library threads within the CPU allocation.
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 
 CODE="/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python"
 OMICS="/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/OmicsTweezer"
@@ -26,12 +33,6 @@ source "${ENV}/bin/activate"
 
 # Allow imports from the separate OmicsTweezer repository
 export PYTHONPATH="${OMICS}"
-
-# Use the CPUs assigned by Slurm
-export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
-export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
-export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
-export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 
 cd "${CODE}"
 

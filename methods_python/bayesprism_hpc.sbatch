@@ -3,8 +3,7 @@
 #SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=50
-#SBATCH --mem=250G
-#SBATCH --time=48:00:00
+#SBATCH --time=08:00:00
 #SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null

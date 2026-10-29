@@ -1,9 +1,11 @@
 #!/bin/bash
 #SBATCH --job-name=tape_realdata
-#SBATCH --partition=grete:shared
+#SBATCH --partition=grete:shared,grete-h100:shared
+#SBATCH --gpus=1
+# One full A100 or H100 per task; keep the GPU request with these partitions.
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
-#SBATCH --time=48:00:00
+#SBATCH --cpus-per-task=1
+#SBATCH --time=24:00:00
 #SBATCH --array=0-7
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
@@ -12,6 +14,12 @@ set -euo pipefail
 
 # Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
 export OVERWRITE="${OVERWRITE:-FALSE}"
+
+# Keep numerical-library threads within the CPU allocation.
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/run_meth_realbulk
@@ -40,6 +48,10 @@ module load cuda/12.6.2 apptainer
 apptainer exec --nv \
   --bind "${PROJ}:${PROJ}" \
   --env OVERWRITE="${OVERWRITE}" \
+  --env OMP_NUM_THREADS="${OMP_NUM_THREADS}" \
+  --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \
+  --env OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS}" \
+  --env NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS}" \
   --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
   --pwd "${CODE}" \
   "${SIF}" \

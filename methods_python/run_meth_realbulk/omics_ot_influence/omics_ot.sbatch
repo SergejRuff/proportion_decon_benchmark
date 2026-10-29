@@ -1,12 +1,14 @@
 #!/bin/bash
 #SBATCH --job-name=omics_otsweep
-#SBATCH --partition=grete:shared
+#SBATCH --partition=grete:shared,grete-h100:shared
+#SBATCH --gpus=1
+# One full A100 or H100 per task; keep the GPU request with these partitions.
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
-#SBATCH --gpus=A100:1
-#SBATCH --time=48:00:00
-#SBATCH --array=0-14
-# One task per OT weight; each task processes all eight real-bulk datasets.
+#SBATCH --cpus-per-task=1
+#SBATCH --time=01:00:00
+#SBATCH --array=0-119
+# One dataset/weight pair per task: 15 OT weights x 8 datasets.
+# Task id = weight index * 8 + sorted dataset index.
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -14,6 +16,12 @@ set -euo pipefail
 
 # Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
 export OVERWRITE="${OVERWRITE:-FALSE}"
+
+# Keep numerical-library threads within the CPU allocation.
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export NUMEXPR_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/run_meth_realbulk/omics_ot_influence
@@ -45,6 +53,10 @@ module load cuda/12.6.2 apptainer
 apptainer exec --nv \
   --bind "${PROJ}:${PROJ}" \
   --env OVERWRITE="${OVERWRITE}" \
+  --env OMP_NUM_THREADS="${OMP_NUM_THREADS}" \
+  --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \
+  --env OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS}" \
+  --env NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS}" \
   --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
   --env PYTHONPATH="${OMICS}" \
   --pwd "${CODE}" \

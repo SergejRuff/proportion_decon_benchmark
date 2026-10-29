@@ -49,7 +49,15 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_PER_MODEL, OUT_LOG):
 # =============================================================================
 
 # Set True to rerun datasets whose predictions already exist.
-OVERWRITE = False
+# Default: preserve existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including those from partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 SCALE = True
 OT_WEIGHT = 1
@@ -275,13 +283,13 @@ def run_one_test_file(train_adata, test_path):
     pred, per_model = unpack_result(result, sample_names, celltypes)
 
     pred_file = prediction_path(test_path)
-    pred.to_csv(pred_file, sep="\t")
+    write_table(pred, pred_file, sep="\t")
     print("Saved averaged proportions:", pred_file, flush=True)
 
     per_model_dir = OUT_PER_MODEL / run_id
     per_model_dir.mkdir(parents=True, exist_ok=True)
     for key, frame in per_model.items():
-        frame.to_csv(per_model_dir / f"{key}.tsv", sep="\t")
+        write_table(frame, per_model_dir / f"{key}.tsv", sep="\t")
 
     return {
         "run_label": RUN_LABEL,
@@ -306,12 +314,15 @@ def run_one_test_file(train_adata, test_path):
 
 def list_test_files():
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 10:
+        raise ValueError(f"Expected 10 pseudobulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
     return test_files
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
     if not TEST_DIR.exists():
@@ -364,7 +375,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Summary saved in:", summary_file, flush=True)

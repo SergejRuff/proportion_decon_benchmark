@@ -51,7 +51,14 @@ dir.create(tsv_se,   recursive = TRUE, showWarnings = FALSE)
 
 CI_LEVELS <- c(0.95, 0.90, 0.80)
 N_PSEUDO  <- 3L
-OVERWRITE <- FALSE
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
 
 for (lv in as.character(CI_LEVELS * 100)) {
   dir.create(file.path(tsv_base, lv, "lower"), recursive = TRUE, showWarnings = FALSE)
@@ -64,7 +71,7 @@ write_props <- function(mat, file) {
   mat <- as.matrix(mat)
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   invisible(dim(mat))
 }
@@ -306,7 +313,7 @@ if (nrow(thin)) {
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
 
-if (length(bulk_files) == 0L) stop("No .rds bulk files found in: ", bulk_dir)
+if (length(bulk_files) != 10L) stop("Expected 10 .rds bulk files in ", bulk_dir, "; found ", length(bulk_files))
 
 bulk_idx <- suppressWarnings(as.numeric(gsub("\\D", "", basename(bulk_files))))
 bulk_files <- bulk_files[order(bulk_idx, basename(bulk_files), na.last = TRUE)]
@@ -488,11 +495,11 @@ for (bf in bulk_files) {
 
     mets <- mead_metrics(p_hat, gt, ci_list)
 
-    saveRDS(preds,         file.path(pred_dir, paste0(ds, "_mead_predictions.rds")))
-    saveRDS(R1_per_sample, file.path(r1_dir,   paste0(ds, "_R1_per_sample.rds")))
+    write_output(saveRDS, preds,         file.path(pred_dir, paste0(ds, "_mead_predictions.rds")))
+    write_output(saveRDS, R1_per_sample, file.path(r1_dir,   paste0(ds, "_R1_per_sample.rds")))
     if (!is.null(mets))
-      saveRDS(mets, file.path(met_dir, paste0(ds, "_metrics.rds")))
-    write.csv(long, file.path(pred_dir, paste0(ds, "_mead_long.csv")), row.names = FALSE)
+      write_output(saveRDS, mets, file.path(met_dir, paste0(ds, "_metrics.rds")))
+    write_output(write.csv, long, file.path(pred_dir, paste0(ds, "_mead_long.csv")), row.names = FALSE)
 
     write_props(p_hat,    file.path(tsv_mean, paste0(ds, "_mead_mean.tsv")))
     write_props(p_hat_se, file.path(tsv_se,   paste0(ds, "_mead_se.tsv")))
@@ -545,20 +552,20 @@ for (bf in bulk_files) {
   gc(verbose = FALSE)
 }
 
-saveRDS(all_preds,   file.path(out_base, paste0("all_mead_predictions", task_tag, ".rds")))
-saveRDS(all_R1,      file.path(out_base, paste0("all_R1_per_sample", task_tag, ".rds")))
-saveRDS(all_metrics, file.path(out_base, paste0("all_mead_metrics_combined", task_tag, ".rds")))
+write_output(saveRDS, all_preds,   file.path(out_base, paste0("all_mead_predictions", task_tag, ".rds")))
+write_output(saveRDS, all_R1,      file.path(out_base, paste0("all_R1_per_sample", task_tag, ".rds")))
+write_output(saveRDS, all_metrics, file.path(out_base, paste0("all_mead_metrics_combined", task_tag, ".rds")))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
+  write_output(write.table, run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)
 }
 
 if (length(mismatch_log)) {
   mismatch_log <- do.call(rbind, mismatch_log)
-  write.table(mismatch_log, file.path(out_base, paste0("celltype_mismatch", task_tag, ".tsv")),
+  write_output(write.table, mismatch_log, file.path(out_base, paste0("celltype_mismatch", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(mismatch_log, row.names = FALSE)
 }
@@ -573,7 +580,7 @@ if (length(all_metrics)) {
                cov95 = m$ci_coverage[["95"]], cov90 = m$ci_coverage[["90"]],
                cov80 = m$ci_coverage[["80"]], stringsAsFactors = FALSE)
   }))
-  write.table(summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
+  write_output(write.table, summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(summ, row.names = FALSE)
 }
@@ -591,7 +598,7 @@ if (length(na_report)) {
                  ""), con)
   }
   writeLines(paste0("# session ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")), con)
-  write.table(na_report, con, sep = "\t", quote = FALSE, row.names = FALSE,
+  write_output(write.table, na_report, con, sep = "\t", quote = FALSE, row.names = FALSE,
               col.names = header_needed)
   close(con)
   print(na_report)

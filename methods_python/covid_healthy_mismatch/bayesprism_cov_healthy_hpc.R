@@ -62,7 +62,14 @@ dir.create(met_dir,  recursive = TRUE, showWarnings = FALSE)
 
 N_CORES <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", unset = "8"))
 
-OVERWRITE       <- FALSE
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
 CACHE_REFERENCE <- FALSE
 
 prepared_cache <- file.path(out_base, paste0("reference_prepared", task_tag, ".rds"))
@@ -143,7 +150,7 @@ write_props <- function(mat, file) {
   mat <- as.matrix(mat)
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   invisible(dim(mat))
 }
@@ -206,7 +213,7 @@ downsample_by_type <- function(labels, n_max) {
 bulk_files <- list.files(bulk_dir, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
 
-if (length(bulk_files) == 0L) stop("No .rds bulk files found in: ", bulk_dir)
+if (length(bulk_files) != 10L) stop("Expected 10 .rds bulk files in ", bulk_dir, "; found ", length(bulk_files))
 
 bulk_idx <- suppressWarnings(as.numeric(gsub("\\D", "", basename(bulk_files))))
 bulk_files <- bulk_files[order(bulk_idx, basename(bulk_files), na.last = TRUE)]
@@ -281,7 +288,7 @@ if (isTRUE(CACHE_REFERENCE) && file.exists(prepared_cache) &&
   rm(ref); gc(verbose = FALSE)
 
   if (isTRUE(CACHE_REFERENCE)) {
-    saveRDS(prepared, prepared_cache)
+    write_output(saveRDS, prepared, prepared_cache)
     cat("\nprepared reference cached at:", prepared_cache, "\n")
   }
 }
@@ -295,7 +302,7 @@ cat("cell types (", length(ref_celltypes), "): ",
 cat("ref genes e.g.:", paste(head(colnames(prepared$reference), 3),
                              collapse = ", "), "\n")
 
-saveRDS(list(labels = prepared$labels, genes = colnames(prepared$reference)),
+write_output(saveRDS, list(labels = prepared$labels, genes = colnames(prepared$reference)),
         file.path(out_base, paste0("reference_labels", task_tag, ".rds")))
 
 all_preds    <- list()
@@ -355,13 +362,13 @@ for (k in seq_along(bulk_files)) {
     theta <- as.matrix(get.fraction(bp = bp, which.theta = "final",
                                     state.or.type = "type"))
 
-    saveRDS(bp,    raw_file)
-    saveRDS(theta, rds_file)
+    write_output(saveRDS, bp,    raw_file)
+    write_output(saveRDS, theta, rds_file)
     d <- write_props(theta, tsv_file)
 
     mets <- prop_metrics(theta, gt)
     if (!is.null(mets)) {
-      saveRDS(mets, met_file)
+      write_output(saveRDS, mets, met_file)
       cat(sprintf("  overall r = %.3f | RMSE = %.4f | shared types = %d\n",
                   mets$overall_r, mets$overall_rmse, mets$n_shared_celltypes))
     } else {
@@ -395,19 +402,19 @@ for (k in seq_along(bulk_files)) {
   gc(verbose = FALSE)
 }
 
-saveRDS(all_preds,   file.path(out_base, paste0("all_bayesprism_predictions", task_tag, ".rds")))
-saveRDS(all_metrics, file.path(out_base, paste0("all_bayesprism_metrics", task_tag, ".rds")))
+write_output(saveRDS, all_preds,   file.path(out_base, paste0("all_bayesprism_predictions", task_tag, ".rds")))
+write_output(saveRDS, all_metrics, file.path(out_base, paste0("all_bayesprism_metrics", task_tag, ".rds")))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
+  write_output(write.table, run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)
 }
 
 if (length(mismatch_log)) {
   mismatch_log <- do.call(rbind, mismatch_log)
-  write.table(mismatch_log, file.path(out_base, paste0("celltype_mismatch", task_tag, ".tsv")),
+  write_output(write.table, mismatch_log, file.path(out_base, paste0("celltype_mismatch", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(mismatch_log, row.names = FALSE)
 }
@@ -421,7 +428,7 @@ if (length(all_metrics)) {
                unmatched_gt_mass = m$unmatched_gt_mass,
                stringsAsFactors = FALSE)
   }))
-  write.table(summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
+  write_output(write.table, summ, file.path(out_base, paste0("metrics_summary", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(summ, row.names = FALSE)
 }

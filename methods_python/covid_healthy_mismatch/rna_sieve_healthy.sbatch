@@ -11,6 +11,9 @@
 
 set -euo pipefail
 
+# Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
+export OVERWRITE="${OVERWRITE:-FALSE}"
+
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/covid_healthy_mismatch
 SCRIPT=${CODE}/rna_sieve_healthy.py
@@ -21,6 +24,7 @@ mkdir -p ${LOGDIR}
 LOG=${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
 exec > ${LOG} 2>&1
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Job started on: $(hostname)"
 echo "Date: $(date)"
 echo "Array task: ${SLURM_ARRAY_TASK_ID}"

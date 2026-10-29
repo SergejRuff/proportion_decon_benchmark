@@ -119,7 +119,15 @@ MIN_COMPONENT_SUM = 0.0
 # Existing output is left alone unless this is set. The corrected significance
 # levels write to the same coverage-labelled filenames as the earlier run, so
 # without the guard a rerun would silently replace those results.
-OVERWRITE = False
+# Default: preserve existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including those from partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 
 
@@ -257,7 +265,7 @@ def save_confidence_intervals(model, sample_names, celltypes, sig, out_file):
             )
 
     ci_df = pd.DataFrame(rows)
-    ci_df.to_csv(out_file, sep="\t", index=False)
+    write_table(ci_df, out_file, sep="\t", index=False)
 
 
 def save_marginal_sd(model, out_file, ref_sig=0.99, check_levels=(0.50, 0.05)):
@@ -316,7 +324,7 @@ def save_marginal_sd(model, out_file, ref_sig=0.99, check_levels=(0.50, 0.05)):
 
     df = pd.DataFrame(sd, index=list(errs.index), columns=list(errs.columns))
     df.index.name = "sample"
-    df.to_csv(out_file, sep="\t")
+    write_table(df, out_file, sep="\t")
 
     return df
 
@@ -398,7 +406,7 @@ def run_one_test_file(train_adata, test_path):
         celltypes=celltypes,
     )
 
-    pred.to_csv(pred_file, sep="\t")
+    write_table(pred, pred_file, sep="\t")
 
     print("Saved predictions:", pred_file, flush=True)
 
@@ -450,21 +458,21 @@ def run_one_test_file(train_adata, test_path):
     intermediate_dir = OUT_INTERMEDIATE / run_id
     intermediate_dir.mkdir(parents=True, exist_ok=True)
 
-    pd.Series(common_genes).to_csv(
+    write_table(pd.Series(common_genes),
         intermediate_dir / "genes.tsv",
         sep="\t",
         index=False,
         header=False,
     )
 
-    pd.Series(celltypes).to_csv(
+    write_table(pd.Series(celltypes),
         intermediate_dir / "celltypes.tsv",
         sep="\t",
         index=False,
         header=False,
     )
 
-    pd.Series(sample_names).to_csv(
+    write_table(pd.Series(sample_names),
         intermediate_dir / "samplenames.tsv",
         sep="\t",
         index=False,
@@ -495,6 +503,8 @@ def run_one_test_file(train_adata, test_path):
 
 def list_test_files():
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 10:
+        raise ValueError(f"Expected 10 pseudobulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
 
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
@@ -564,7 +574,7 @@ def main():
     summary_df = pd.DataFrame(summaries)
 
     summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Summary saved in:", summary_file, flush=True)

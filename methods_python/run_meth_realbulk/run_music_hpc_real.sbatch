@@ -2,9 +2,8 @@
 #SBATCH --job-name=music_realbulk
 #SBATCH --partition=large96s
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=180G
-#SBATCH --time=24:00:00
+#SBATCH --cpus-per-task=1
+#SBATCH --time=01:00:00
 #SBATCH --array=0-7
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
@@ -57,7 +56,7 @@ echo "Code:         ${CODE}"
 echo "R script:     ${SCRIPT}"
 echo "Output root:  ${OUTPUT_ROOT}"
 echo "Log directory:${LOG_DIR}"
-echo "CPUs:         ${SLURM_CPUS_PER_TASK:-8}"
+echo "CPUs:         ${SLURM_CPUS_PER_TASK:-1}"
 echo "Memory:       ${SLURM_MEM_PER_NODE:-unset} MB"
 
 if [[ ! -d "${CODE}" ]]; then
@@ -90,9 +89,9 @@ echo
 echo "Free space on the output filesystem:"
 df -h "${OUTPUT_ROOT}"
 
-export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
-export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
-export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-8}"
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 
 cd "${CODE}"
 

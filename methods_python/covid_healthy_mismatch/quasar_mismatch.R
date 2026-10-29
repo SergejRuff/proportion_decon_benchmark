@@ -47,7 +47,14 @@ for (d in c(out_base, rds_dir, log_dir, tsv_base,
   dir.create(d, recursive = TRUE, showWarnings = FALSE)
 }
 
-OVERWRITE <- FALSE
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -61,7 +68,7 @@ write_props <- function(mat, file) {
   mat <- as.matrix(mat)
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   invisible(dim(mat))
 }
@@ -195,7 +202,7 @@ train_ref <- train
 bulk_files <- list.files(TEST_DIR, pattern = "\\.rds$", full.names = TRUE,
                          ignore.case = TRUE)
 
-if (length(bulk_files) == 0L) stop("No .rds test files found in: ", TEST_DIR)
+if (length(bulk_files) != 10L) stop("Expected 10 .rds test files in ", TEST_DIR, "; found ", length(bulk_files))
 
 
 run_no <- suppressWarnings(as.integer(gsub("\\D", "",
@@ -210,14 +217,19 @@ for (k in seq_along(dataset_names)) {
 }
 
 
+# A zero-based CLI argument or Slurm task ID selects one bulk dataset.
 args <- commandArgs(trailingOnly = TRUE)
-
-task_id <- if (length(args) >= 1L) {
-  suppressWarnings(as.integer(args[1]))
-} else {
-  env <- Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_)
-  if (is.na(env) || !nzchar(env)) NA_integer_ else suppressWarnings(as.integer(env))
+task_arg <- if (length(args)) args[1L] else
+  Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_)
+task_id <- NA_integer_
+if (!is.na(task_arg)) {
+  task_id <- suppressWarnings(as.integer(task_arg))
+  if (!grepl("^[0-9]+$", task_arg) || is.na(task_id)) {
+    stop("Array index must be a non-negative integer: ", task_arg)
+  }
 }
+# Keep standalone output names; array tasks get separate summaries and caches.
+task_tag <- if (is.na(task_id)) "" else paste0("_task", task_id)
 
 if (!is.na(task_id)) {
   if (task_id < 0L || task_id >= length(bulk_files)) {
@@ -348,7 +360,7 @@ for (i in seq_along(bulk_files)) {
               paste(format(ci_level), collapse = ", "))
     }
 
-    saveRDS(fit, file.path(rds_dir, paste0(ds, "_quasar.rds")))
+    write_output(saveRDS, fit, file.path(rds_dir, paste0(ds, "_quasar.rds")))
 
     write_props(mean_mat, file.path(tsv_mean, paste0(ds, "_quasar_mean.tsv")))
 
@@ -412,12 +424,12 @@ for (i in seq_along(bulk_files)) {
 
 tag <- if (!is.na(task_id)) sprintf("_task%d", task_id) else ""
 
-saveRDS(all_results,
+write_output(saveRDS, all_results,
         file.path(out_base, sprintf("all_quasar_predictions%s.rds", tag)))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status,
+  write_output(write.table, run_status,
               file.path(log_dir, sprintf("run_status%s.tsv", tag)),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)

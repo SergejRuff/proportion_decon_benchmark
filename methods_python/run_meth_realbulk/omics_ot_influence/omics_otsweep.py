@@ -69,7 +69,8 @@ CELLTYPE_UNS_KEY = "cell_types"
 
 ARCHITECTURE_ORDER = ["m256", "m512", "m1024"]
 
-# Optimal-transport loss weights to sweep. The array task id indexes this list.
+# Optimal-transport loss weights to sweep. Each array task runs one weight/file pair:
+# task_id = weight_index * number_of_test_files + sorted_test_file_index.
 OT_WEIGHTS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 2, 3, 4, 5]
 
 
@@ -390,12 +391,18 @@ def main():
         weights = OT_WEIGHTS
         tag = "all"
     else:
-        if task_id < 0 or task_id >= len(OT_WEIGHTS):
+        n_tasks = len(OT_WEIGHTS) * len(test_files)
+        if task_id < 0 or task_id >= n_tasks:
             raise IndexError(
-                f"Task id {task_id} out of range: {len(OT_WEIGHTS)} OT weights defined."
+                f"Task id {task_id} out of range: expected 0–{n_tasks - 1} "
+                f"for {len(OT_WEIGHTS)} OT weights × {len(test_files)} test files."
             )
-        weights = [OT_WEIGHTS[task_id]]
-        tag = ot_tag(weights[0])
+        weight_index, file_index = divmod(task_id, len(test_files))
+        weights = [OT_WEIGHTS[weight_index]]
+        test_files = [test_files[file_index]]
+        tag = f"{ot_tag(weights[0])}_task{task_id}"
+        print(f"Array task {task_id}: {test_files[0].name}, OT weight {weights[0]}",
+              flush=True)
 
     print("Run label:", RUN_LABEL, flush=True)
     print("Training file:", TRAIN_PATH, flush=True)

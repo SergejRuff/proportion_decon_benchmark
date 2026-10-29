@@ -3,6 +3,7 @@ import sys
 import copy
 import json
 import shutil
+import tempfile
 import warnings
 from pathlib import Path
 import anndata
@@ -80,7 +81,15 @@ for d in (OUTPUT_ROOT, OUT_LOG):
 
 
 # Set True to rerun datasets whose predictions already exist.
-OVERWRITE = False
+# Default: preserve existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including those from partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 SIMULATED_FILENAME = "simulated.h5ad"
 
@@ -161,6 +170,8 @@ def stage_pretrained_simulation(train_path: Path,
 
     target = simulation_dir / SIMULATED_FILENAME
 
+    if target.exists() and not OVERWRITE:
+        return target
     if target.exists() or target.is_symlink():
         target.unlink()
 
@@ -234,12 +245,20 @@ def build_config(experiment_folder: Path,
 
 def dump_config(cfg: dict, path: Path) -> None:
     """Save the resolved config as JSON (best-effort, non-serializable -> str)."""
+    if Path(path).exists() and not OVERWRITE:
+        return
     with open(path, "w") as fh:
         json.dump(cfg, fh, indent=2, default=str)
 
 
 def _read_fraction_table(path: Path) -> pd.DataFrame:
     return pd.read_csv(path, sep="\t", index_col=0)
+
+
+def copy_output(source, target):
+    if Path(target).exists() and not OVERWRITE:
+        return str(target)
+    return shutil.copy2(source, target)
 
 
 def organize_outputs(experiment_folder: Path):
@@ -252,18 +271,20 @@ def organize_outputs(experiment_folder: Path):
     datasets_dir = experiment_folder / "datasets"
     if datasets_dir.is_dir():
         shutil.copytree(
-            datasets_dir, out_inter / "datasets", dirs_exist_ok=True
+            datasets_dir, out_inter / "datasets", dirs_exist_ok=True,
+            copy_function=copy_output
         )
 
     model_dirs = sorted(
-        p for p in experiment_folder.glob("model*") if p.is_dir()
+        p for p in experiment_folder.glob("model*") if p.is_dir() and p != out_model
     )
     for md in model_dirs:
-        shutil.copytree(md, out_model / md.name, dirs_exist_ok=True)
+        shutil.copytree(md, out_model / md.name, dirs_exist_ok=True,
+                        copy_function=copy_output)
 
     frac_files = sorted(experiment_folder.glob("*fractions*.txt"))
     for ff in frac_files:
-        shutil.copy2(ff, out_pred / ff.name)
+        copy_output(ff, out_pred / ff.name)
 
     final_pred_path = None
     per_model = [f for f in frac_files if f.stem.split("_")[-1].isdigit()]
@@ -281,7 +302,7 @@ def organize_outputs(experiment_folder: Path):
         row_sums = mean_df.sum(axis=1).replace(0, np.nan)
         mean_df = mean_df.div(row_sums, axis=0).fillna(0.0)
         final_pred_path = out_pred / "dissect_fractions_ensemble.txt"
-        mean_df.to_csv(final_pred_path, sep="\t")
+        write_table(mean_df, final_pred_path, sep="\t")
 
     return {
         "n_models": len(model_dirs),
@@ -303,23 +324,7 @@ def outputs_exist(test_path):
     return prediction_path(test_path) is not None
 
 
-def run_one_test_file(test_path: Path) -> dict:
-    test_path = Path(test_path)
-    run_id = test_path.stem
-
-    if not OVERWRITE and outputs_exist(test_path):
-        print(f"Skipping {run_id}: predictions already exist.", flush=True)
-        return {
-            "test_file": str(test_path),
-            "prediction_file": str(prediction_path(test_path)),
-            "status": "skipped",
-        }
-
-    print("\n" + "=" * 80, flush=True)
-    print("Processing:", test_path, flush=True)
-    print("=" * 80, flush=True)
-
-    experiment_folder = OUTPUT_ROOT / run_id
+def run_experiment(test_path, experiment_folder):
     experiment_folder.mkdir(parents=True, exist_ok=True)
 
     simulated_path = stage_pretrained_simulation(TRAIN_PATH, experiment_folder)
@@ -346,6 +351,40 @@ def run_one_test_file(test_path: Path) -> dict:
 
     info = organize_outputs(experiment_folder)
 
+    return info
+
+
+def run_one_test_file(test_path: Path) -> dict:
+    test_path = Path(test_path)
+    run_id = test_path.stem
+
+    if not OVERWRITE and outputs_exist(test_path):
+        print(f"Skipping {run_id}: predictions already exist.", flush=True)
+        return {
+            "test_file": str(test_path),
+            "prediction_file": str(prediction_path(test_path)),
+            "status": "skipped",
+        }
+
+    print("\n" + "=" * 80, flush=True)
+    print("Processing:", test_path, flush=True)
+    print("=" * 80, flush=True)
+
+    experiment_folder = OUTPUT_ROOT / run_id
+    if experiment_folder.exists() and not OVERWRITE:
+        # Rebuild an incomplete run separately so DISSECT cannot replace its
+        # existing raw datasets or model checkpoints. Publish only missing files.
+        with tempfile.TemporaryDirectory(prefix=f".{run_id}_", dir=OUTPUT_ROOT) as work:
+            work_dir = Path(work)
+            info = run_experiment(test_path, work_dir)
+            shutil.copytree(work_dir, experiment_folder, dirs_exist_ok=True,
+                            copy_function=copy_output)
+            if info["final_prediction"]:
+                relative_prediction = Path(info["final_prediction"]).relative_to(work_dir)
+                info["final_prediction"] = str(experiment_folder / relative_prediction)
+    else:
+        info = run_experiment(test_path, experiment_folder)
+
     print("Models exported:", info["n_models"], flush=True)
     print("Fraction files:", info["n_fraction_files"], flush=True)
     print("Final prediction:", info["final_prediction"], flush=True)
@@ -367,12 +406,15 @@ def run_one_test_file(test_path: Path) -> dict:
 
 def list_test_files():
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 10:
+        raise ValueError(f"Expected 10 pseudobulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
     return test_files
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
 
@@ -423,7 +465,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Per-file outputs under:", OUTPUT_ROOT, flush=True)

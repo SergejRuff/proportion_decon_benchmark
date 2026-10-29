@@ -63,7 +63,15 @@ SEED = 1
 
 ADAPTATION_MODES = ["overall", "per_sample"]
 
-OVERWRITE = False
+# Default: preserve existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including those from partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 warnings.filterwarnings("ignore")
@@ -486,33 +494,34 @@ def run_one_test_file(train_adata, test_path):
     print("Test shape:", test_x.shape, flush=True)
     print("Cell types:", celltypes, flush=True)
 
-    pd.Series(genes).to_csv(
+    write_table(pd.Series(genes),
         intermediate_dir / "genes.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    pd.Series(celltypes).to_csv(
+    write_table(pd.Series(celltypes),
         intermediate_dir / "celltypes.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    pd.Series(samplenames).to_csv(
+    write_table(pd.Series(samplenames),
         intermediate_dir / "samplenames.tsv",
         sep="\t",
         index=False,
         header=False
     )
 
-    np.savez_compressed(
-        intermediate_dir / "processed_arrays.npz",
-        train_x=train_x,
-        train_y=train_y,
-        test_x=test_x
-    )
+    if OVERWRITE or not (intermediate_dir / "processed_arrays.npz").exists():
+        np.savez_compressed(
+            intermediate_dir / "processed_arrays.npz",
+            train_x=train_x,
+            train_y=train_y,
+            test_x=test_x
+        )
 
     reproducibility(SEED)
 
@@ -524,7 +533,8 @@ def run_one_test_file(train_adata, test_path):
     )
 
     model_file = OUT_MODEL / f"{run_id}_{RUN_LABEL}_model_state_dict.pt"
-    torch.save(model.state_dict(), model_file)
+    if OVERWRITE or not model_file.exists():
+        torch.save(model.state_dict(), model_file)
 
     summaries = []
 
@@ -558,7 +568,7 @@ def run_one_test_file(train_adata, test_path):
             mode=mode
         )
 
-        pred.to_csv(pred_file, sep="\t")
+        write_table(pred, pred_file, sep="\t")
         print("Saved adapted proportions:", pred_file, flush=True)
 
         summaries.append({
@@ -579,6 +589,7 @@ def run_one_test_file(train_adata, test_path):
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     print("Run label:", RUN_LABEL, flush=True)
     print("Device:", DEVICE, flush=True)
 
@@ -589,6 +600,8 @@ def main():
         raise FileNotFoundError(f"Test directory not found: {TEST_DIR}")
 
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 10:
+        raise ValueError(f"Expected 10 pseudobulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
 
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
@@ -641,7 +654,7 @@ def main():
     summary_df = pd.DataFrame(summaries)
 
     summary_file = OUT_LOG / f"run_summary{shard}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Predictions saved in:", OUT_PRED, flush=True)

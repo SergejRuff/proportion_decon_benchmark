@@ -1,5 +1,19 @@
 rm(list = ls())
 
+# A zero-based CLI argument or Slurm task ID selects one bulk dataset.
+args <- commandArgs(trailingOnly = TRUE)
+task_arg <- if (length(args)) args[1L] else
+  Sys.getenv("SLURM_ARRAY_TASK_ID", unset = NA_character_)
+task_id <- NA_integer_
+if (!is.na(task_arg)) {
+  task_id <- suppressWarnings(as.integer(task_arg))
+  if (!grepl("^[0-9]+$", task_arg) || is.na(task_id)) {
+    stop("Array index must be a non-negative integer: ", task_arg)
+  }
+}
+# Keep standalone output names; array tasks get separate summaries and caches.
+task_tag <- if (is.na(task_id)) "" else paste0("_task", task_id)
+
 suppressPackageStartupMessages({
   library(MEAD)
   library(SingleCellExperiment)
@@ -39,7 +53,14 @@ N_PSEUDO  <- 3L
 
 # When FALSE, a dataset whose full TSV set already exists is skipped rather
 # than recomputed, so a rerun only fills in what is missing.
-OVERWRITE <- FALSE
+# Default: preserve existing results. Set OVERWRITE=TRUE to replace them.
+OVERWRITE <- identical(toupper(trimws(Sys.getenv("OVERWRITE", "FALSE"))), "TRUE")
+
+write_output <- function(writer, object, file, ...) {
+  if (is.character(file) && length(file) == 1L &&
+      file.exists(file) && !OVERWRITE) return(invisible(NULL))
+  writer(object, file, ...)
+}
 
 for (lv in as.character(CI_LEVELS * 100)) {
   dir.create(file.path(tsv_base, lv, "lower"), recursive = TRUE, showWarnings = FALSE)
@@ -50,7 +71,7 @@ write_props <- function(mat, file) {
   mat <- as.matrix(mat)
   df <- data.frame(sample = rownames(mat), mat, check.names = FALSE,
                    stringsAsFactors = FALSE)
-  write.table(df, file = file, sep = "\t", quote = FALSE,
+  write_output(write.table, df, file = file, sep = "\t", quote = FALSE,
               row.names = FALSE, col.names = TRUE)
   invisible(dim(mat))
 }
@@ -195,7 +216,16 @@ message("Reference individuals: ",
         paste(sort(unique(as.character(sc_all$individual))), collapse = ", "))
 print(table(sc_all$cell_type, sc_all$individual))
 
-bulk_files  <- list.files(cov_gt, full.names = TRUE)
+bulk_files <- list.files(cov_gt, pattern = "\\.rds$", full.names = TRUE,
+                         ignore.case = TRUE)
+if (length(bulk_files) != 10L) stop("Expected 10 .rds files in ", cov_gt)
+bulk_idx <- suppressWarnings(as.numeric(gsub("\\D", "", basename(bulk_files))))
+bulk_files <- bulk_files[order(bulk_idx, basename(bulk_files), na.last = TRUE)]
+if (!is.na(task_id)) {
+  if (task_id >= length(bulk_files)) stop("Array index out of range: ", task_id)
+  bulk_files <- bulk_files[task_id + 1L]
+  message("Array task ", task_id, ": ", basename(bulk_files))
+}
 all_preds   <- list()
 all_R1      <- list()
 all_metrics <- list()
@@ -335,10 +365,10 @@ for (bf in bulk_files) {
 
     mets <- mead_metrics(p_hat, gt_common, ci_list)
 
-    saveRDS(preds,         file.path(pred_dir, paste0(ds, "_mead_predictions.rds")))
-    saveRDS(R1_per_sample, file.path(r1_dir,   paste0(ds, "_R1_per_sample.rds")))
-    saveRDS(mets,          file.path(met_dir,  paste0(ds, "_metrics.rds")))
-    write.csv(long, file.path(pred_dir, paste0(ds, "_mead_long.csv")), row.names = FALSE)
+    write_output(saveRDS, preds,         file.path(pred_dir, paste0(ds, "_mead_predictions.rds")))
+    write_output(saveRDS, R1_per_sample, file.path(r1_dir,   paste0(ds, "_R1_per_sample.rds")))
+    write_output(saveRDS, mets,          file.path(met_dir,  paste0(ds, "_metrics.rds")))
+    write_output(write.csv, long, file.path(pred_dir, paste0(ds, "_mead_long.csv")), row.names = FALSE)
 
     write_props(p_hat,    file.path(tsv_mean, paste0(ds, "_mead_mean.tsv")))
     write_props(p_hat_se, file.path(tsv_se,   paste0(ds, "_mead_se.tsv")))
@@ -385,13 +415,13 @@ for (bf in bulk_files) {
     stringsAsFactors = FALSE)
 }
 
-saveRDS(all_preds,   file.path(out_base, "all_mead_predictions.rds"))
-saveRDS(all_R1,      file.path(out_base, "all_R1_per_sample.rds"))
-saveRDS(all_metrics, file.path(out_base, "all_mead_metrics_combined.rds"))
+write_output(saveRDS, all_preds,   file.path(out_base, paste0("all_mead_predictions", task_tag, ".rds")))
+write_output(saveRDS, all_R1,      file.path(out_base, paste0("all_R1_per_sample", task_tag, ".rds")))
+write_output(saveRDS, all_metrics, file.path(out_base, paste0("all_mead_metrics_combined", task_tag, ".rds")))
 
 if (length(run_status)) {
   run_status <- do.call(rbind, run_status)
-  write.table(run_status, file.path(out_base, "run_status.tsv"),
+  write_output(write.table, run_status, file.path(out_base, paste0("run_status", task_tag, ".tsv")),
               sep = "\t", quote = FALSE, row.names = FALSE)
   cat("\n"); print(run_status, row.names = FALSE)
 }
@@ -400,7 +430,7 @@ if (length(run_status)) {
 # appended to rather than replaced so earlier runs are not lost.
 if (length(na_report)) {
   na_report <- do.call(rbind, na_report)
-  na_file <- file.path(tsv_base, "na_report.txt")
+  na_file <- file.path(tsv_base, paste0("na_report", task_tag, ".txt"))
   header_needed <- !file.exists(na_file)
 
   con <- file(na_file, open = if (header_needed) "wt" else "at")
@@ -411,7 +441,7 @@ if (length(na_report)) {
                  ""), con)
   }
   writeLines(paste0("# session ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")), con)
-  write.table(na_report, con, sep = "\t", quote = FALSE, row.names = FALSE,
+  write_output(write.table, na_report, con, sep = "\t", quote = FALSE, row.names = FALSE,
               col.names = header_needed)
   close(con)
   print(na_report)

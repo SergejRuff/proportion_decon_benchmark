@@ -3,13 +3,15 @@
 #SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=20
-#SBATCH --mem=250G
-#SBATCH --time=48:00:00
+#SBATCH --time=08:00:00
 #SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 set -Eeuo pipefail
+
+# Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
+export OVERWRITE="${OVERWRITE:-FALSE}"
 
 PROJ="/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
 CODE="${PROJ}/proportion_decon_benchmark/methods_python/covid_healthy_mismatch"
@@ -44,6 +46,7 @@ exit 143
 trap on_exit EXIT
 trap on_term TERM
 
+echo "Overwrite existing results: ${OVERWRITE}"
 echo "Job ID:       ${SLURM_JOB_ID:-manual}"
 echo "Array task:   ${SLURM_ARRAY_TASK_ID:-all}"
 echo "Job name:     ${SLURM_JOB_NAME:-bayes_cov_healthy}"

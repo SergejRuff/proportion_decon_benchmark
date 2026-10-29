@@ -1,16 +1,14 @@
 #!/bin/bash
 #SBATCH --job-name=dissect_covid
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=A100:1
+#SBATCH --partition=large96s
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=24:00:00
+#SBATCH --time=03:00:00
 #SBATCH --array=0-9
 #SBATCH --output=slurm_logs/%x-%A_%a.out
 #SBATCH --error=slurm_logs/%x-%A_%a.err
 # Optional:
-##SBATCH --mem=64G
 ##SBATCH --mail-type=END,FAIL
 ##SBATCH --mail-user=sergej.ruff@tiho-hannover.de
 
@@ -27,9 +25,11 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 
 # ---------------------------------------------------------------------------
-# GPU container environment
+# CPU container environment
 # ---------------------------------------------------------------------------
-module load cuda/12.6.2 apptainer
+module load apptainer
+
+export CUDA_VISIBLE_DEVICES=""
 
 # Restrict numerical libraries to the allocated CPU count
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
@@ -45,17 +45,22 @@ echo "CPUs:        ${SLURM_CPUS_PER_TASK}"
 echo "Started:     $(date)"
 echo "Code:        ${CODE}"
 echo "Container:   ${SIF}"
-echo "GPU(s):      ${CUDA_VISIBLE_DEVICES:-none}"
+echo "Device:      cpu"
 echo "-----------------------------------------------------------------------"
 
 # ---------------------------------------------------------------------------
-# Run DISSECT with the GPU exposed inside the container
+# Run DISSECT on CPU using the existing container environment
 # ---------------------------------------------------------------------------
 cd "${CODE}" || exit 1
 
-apptainer exec --nv \
+apptainer exec \
     --bind "${PROJ}:${PROJ}" \
     --env OVERWRITE="${OVERWRITE}" \
+    --env CUDA_VISIBLE_DEVICES="" \
+    --env OMP_NUM_THREADS="${OMP_NUM_THREADS}" \
+    --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \
+    --env OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS}" \
+    --env NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS}" \
     --pwd "${CODE}" \
     "${SIF}" \
     /opt/conda/envs/deconv/bin/python -u run_dissect.py "${SLURM_ARRAY_TASK_ID}"

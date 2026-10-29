@@ -86,7 +86,15 @@ for d in (OUTPUT_ROOT, OUT_INTERMEDIATE, OUT_MODEL, OUT_PRED, OUT_LOG):
 # =============================================================================
 
 # Set True to rerun datasets whose predictions already exist.
-OVERWRITE = False
+# Default: preserve existing output files. Override with OVERWRITE=TRUE.
+OVERWRITE = os.environ.get("OVERWRITE", "FALSE").strip().upper() == "TRUE"
+
+
+def write_table(frame, path, **kwargs):
+    """Preserve existing tables, including those from partially completed runs."""
+    if Path(path).exists() and not OVERWRITE:
+        return
+    frame.to_csv(path, **kwargs)
 
 VAR_CUTOFF = 0.1
 BATCH_SIZE = 128
@@ -147,7 +155,8 @@ def prepare_training_h5ad(train_path, out_path):
     if "ds" not in adata.obs.columns:
         adata.obs["ds"] = "train_healthy_pb"
 
-    adata.write_h5ad(out_path)
+    if OVERWRITE or not Path(out_path).exists():
+        adata.write_h5ad(out_path)
     return list(celltypes)
 
 
@@ -167,7 +176,7 @@ def h5ad_to_bulk_txt(test_path, out_txt):
     )
     df = df.T
     df.index.name = "gene"
-    df.to_csv(out_txt, sep="\t")
+    write_table(df, out_txt, sep="\t")
     return list(adata.obs_names.astype(str))
 
 
@@ -214,23 +223,25 @@ def run_one_test_file(train_h5ad, test_path):
     out_name = prediction_path(test_path)
 
     print("Scaden process", flush=True)
-    processing(
-        data_path=str(bulk_txt),
-        training_data=str(train_h5ad),
-        processed_path=str(processed_path),
-        var_cutoff=VAR_CUTOFF,
-    )
+    if OVERWRITE or not processed_path.exists():
+        processing(
+            data_path=str(bulk_txt),
+            training_data=str(train_h5ad),
+            processed_path=str(processed_path),
+            var_cutoff=VAR_CUTOFF,
+        )
 
     print("Scaden train", flush=True)
-    training(
-        data_path=str(processed_path),
-        train_datasets=TRAIN_DATASETS,
-        model_dir=str(model_dir),
-        batch_size=BATCH_SIZE,
-        learning_rate=LEARNING_RATE,
-        num_steps=NUM_STEPS,
-        seed=SEED,
-    )
+    if OVERWRITE or not any(model_dir.iterdir()):
+        training(
+            data_path=str(processed_path),
+            train_datasets=TRAIN_DATASETS,
+            model_dir=str(model_dir),
+            batch_size=BATCH_SIZE,
+            learning_rate=LEARNING_RATE,
+            num_steps=NUM_STEPS,
+            seed=SEED,
+        )
 
     print("Scaden predict", flush=True)
     prediction(
@@ -262,12 +273,15 @@ def run_one_test_file(train_h5ad, test_path):
 
 def list_test_files():
     test_files = sorted(TEST_DIR.glob("*.h5ad"))
+    if len(test_files) != 10:
+        raise ValueError(f"Expected 10 pseudobulk .h5ad files in {TEST_DIR}, found {len(test_files)}")
     if len(test_files) == 0:
         raise FileNotFoundError(f"No test .h5ad files found in: {TEST_DIR}")
     return test_files
 
 
 def main():
+    print("Overwrite existing:", OVERWRITE, flush=True)
     if not TRAIN_PATH.exists():
         raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
     if not TEST_DIR.exists():
@@ -322,7 +336,7 @@ def main():
 
     summary_df = pd.DataFrame(summaries)
     summary_file = OUT_LOG / f"run_summary_{tag}.tsv"
-    summary_df.to_csv(summary_file, sep="\t", index=False)
+    write_table(summary_df, summary_file, sep="\t", index=False)
 
     print("\nFinished.", flush=True)
     print("Summary saved in:", summary_file, flush=True)

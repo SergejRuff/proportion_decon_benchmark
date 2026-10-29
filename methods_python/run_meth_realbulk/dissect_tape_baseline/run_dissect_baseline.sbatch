@@ -1,11 +1,11 @@
 #!/bin/bash
 
 #SBATCH --job-name=dissect_baseline
-#SBATCH --partition=standard96:shared
+#SBATCH --partition=large96s
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=48:00:00
+#SBATCH --time=03:00:00
 #SBATCH --array=0-7
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null

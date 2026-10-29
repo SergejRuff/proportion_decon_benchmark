@@ -26,13 +26,25 @@ ensure_dir <- function(path) {
 
 
 
+# Optional zero-based array selection; callers without a task keep all files.
+bulk_task_indices <- function(bulk_files, task_id = NULL) {
+  if (is.null(task_id)) return(seq_along(bulk_files))
+  if (length(task_id) != 1L || !is.numeric(task_id) || is.na(task_id) ||
+      !is.finite(task_id) || task_id != floor(task_id) ||
+      task_id < 0L || task_id >= length(bulk_files)) {
+    stop("Array index must be between 0 and ", length(bulk_files) - 1L)
+  }
+  task_id + 1L
+}
+
 run_music_bulk <- function(single_cell_path,
                            bulk_dir,
                            output_dir,
                            celltype_column,
                            patient_column,
                            base_name = "bulk_result",
-                           overwrite = FALSE) {
+                           overwrite = FALSE,
+                           task_id = NULL) {
 
 
   if (!dir.exists(output_dir)) {
@@ -40,7 +52,8 @@ run_music_bulk <- function(single_cell_path,
   }
 
 
-  log_file <- file.path(output_dir, "pseudobulk_results_log.txt")
+  task_tag <- if (is.null(task_id)) "" else paste0("_task", task_id)
+  log_file <- file.path(output_dir, paste0("pseudobulk_results_log", task_tag, ".txt"))
   log_lines <- character()
 
 
@@ -62,7 +75,7 @@ run_music_bulk <- function(single_cell_path,
   bulk_files <- bulk_files[order(bulk_numbers)]                       # Sort numerically
 
 
-  for (i in seq_along(bulk_files)) {
+  for (i in bulk_task_indices(bulk_files, task_id)) {
     bulk_file <- bulk_files[i]
     result_name <- paste0(base_name, "_", i, "_music_result.rds")
     output_file <- file.path(output_dir, result_name)
@@ -89,7 +102,7 @@ run_music_bulk <- function(single_cell_path,
   }
 
 
-  writeLines(log_lines, log_file)
+  if (isTRUE(overwrite) || !file.exists(log_file)) writeLines(log_lines, log_file)
   message("[INFO] Log of saved pseudobulk results written to: ", log_file)
   message("All files processed and saved to: ", output_dir)
 }
@@ -256,11 +269,13 @@ run_bayesprism_bulk <- function(single_cell_path,
                                                      "chrX", "chrY"),
                                 exp.cells        = 5,
                                 save_fractions   = TRUE,
-                                overwrite        = FALSE) {
+                                overwrite        = FALSE,
+                                task_id          = NULL) {
  
   if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
  
-  log_file  <- file.path(output_dir, "bayesprism_results_log.txt")
+  task_tag <- if (is.null(task_id)) "" else paste0("_task", task_id)
+  log_file <- file.path(output_dir, paste0("bayesprism_results_log", task_tag, ".txt"))
   log_lines <- character()
  
   # Load reference like in Quasar
@@ -298,7 +313,7 @@ run_bayesprism_bulk <- function(single_cell_path,
                         nrow(prepared$reference), " cells x ",
                         ncol(prepared$reference), " genes"))
  
-  genes_file <- file.path(output_dir, "bayesprism_reference_genes_used.csv")
+  genes_file <- file.path(output_dir, paste0("bayesprism_reference_genes_used", task_tag, ".csv"))
   if (isTRUE(overwrite) || !file.exists(genes_file)) {
     write.csv(data.frame(gene = colnames(prepared$reference)),
               file = genes_file, row.names = FALSE)
@@ -312,7 +327,7 @@ run_bayesprism_bulk <- function(single_cell_path,
   bulk_files   <- bulk_files[order(bulk_numbers)]
   bulk_numbers <- bulk_numbers[order(bulk_numbers)]
  
-  for (i in seq_along(bulk_files)) {
+  for (i in bulk_task_indices(bulk_files, task_id)) {
     bulk_file <- bulk_files[i]
     run_num   <- bulk_numbers[i]
     result_name <- paste0(base_name, "_", run_num, "_bayesprism_result.rds")
@@ -357,10 +372,13 @@ run_bayesprism_bulk <- function(single_cell_path,
                             state.or.type = "type")
  
       pred_name <- paste0(base_name, "_", run_num, "_bayesprism_fractions.rds")
-      saveRDS(preds, file.path(output_dir, pred_name))
-      write.csv(as.data.frame(preds),
-                file.path(output_dir,
-                          paste0(base_name, "_", run_num, "_bayesprism_fractions.csv")))
+      pred_file <- file.path(output_dir, pred_name)
+      if (isTRUE(overwrite) || !file.exists(pred_file)) saveRDS(preds, pred_file)
+      csv_file <- file.path(output_dir,
+                            paste0(base_name, "_", run_num, "_bayesprism_fractions.csv"))
+      if (isTRUE(overwrite) || !file.exists(csv_file)) {
+        write.csv(as.data.frame(preds), csv_file)
+      }
  
       log_lines <- c(log_lines,
                      paste0("Saving ", basename(bulk_file), " ----> ", pred_name))
@@ -369,7 +387,7 @@ run_bayesprism_bulk <- function(single_cell_path,
     rm(bp_res, test_mat, bulk_e); invisible(gc())
   }
  
-  writeLines(log_lines, log_file)
+  if (isTRUE(overwrite) || !file.exists(log_file)) writeLines(log_lines, log_file)
   message("[INFO] Log written to: ", log_file)
   message("[DONE] BayesPrism run complete: ", output_dir)
 }
