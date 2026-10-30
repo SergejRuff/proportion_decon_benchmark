@@ -60,6 +60,33 @@ EXCLUDE_CELLTYPES <- c("unknown")
 FIG_DPI <- 300
 
 DIFF_NCOL <- 2L
+JSD_NCOL <- 4L
+
+# Display names are kept separate from the dataset IDs used to match files
+# and identify rows in the exported metric tables.
+DATASET_LABELS <- c(
+  gse107011 = "GSE107011 (Monaco I)",
+  gse107572 = "GSE107572",
+  gse107990 = "GSE107990 (Monaco II)",
+  gse120502 = "GSE120502",
+  gse193141 = "GSE193141",
+  gse65133 = "GSE65133",
+  sdy67_scaden = "SDY67 (PBMC1)",
+  sdy67 = "SDY67 (expanded)"
+)
+MICROARRAY_DATASETS <- c("gse107990", "gse65133")
+MICROARRAY_LABEL_COLOUR <- "#8064A2"
+DATASET_CAPTION <- paste(
+  "Dataset label colour: black = RNA-seq;",
+  "muted purple = microarray."
+)
+
+dataset_label <- function(x) {
+  labels <- unname(DATASET_LABELS[tolower(as.character(x))])
+  missing <- is.na(labels)
+  labels[missing] <- as.character(x)[missing]
+  labels
+}
 
 METHOD_SPEC <- list(
   Quasar         = list(dir = "quasar/mean",          pattern = "_quasar_mean\\.tsv$"),
@@ -117,11 +144,48 @@ method_palette <- function(methods) {
 # Export
 # ---------------------------------------------------------------------------
 
+# Colour the rendered text so both facet strips and individual axis labels
+# work with ggplot2/patchwork, without requiring a rich-text package.
+colour_dataset_labels <- function(grob) {
+  if (inherits(grob, "text")) {
+    labels <- as.character(grob$label)
+    dataset <- labels %in% unname(DATASET_LABELS)
+    if (any(dataset)) {
+      colours <- if (is.null(grob$gp$col)) "black" else grob$gp$col
+      colours <- rep(colours, length.out = length(labels))
+      colours[dataset] <- "black"
+      colours[labels %in% dataset_label(MICROARRAY_DATASETS)] <-
+        MICROARRAY_LABEL_COLOUR
+      grob$gp$col <- colours
+    }
+  }
+  if (!is.null(grob$grobs)) {
+    grob$grobs <- lapply(grob$grobs, colour_dataset_labels)
+  }
+  if (!is.null(grob$children)) {
+    grob$children <- do.call(
+      grid::gList, lapply(grob$children, colour_dataset_labels)
+    )
+  }
+  grob
+}
+
 save_plot <- function(plot, path_no_ext, width, height) {
   pdf_path <- paste0(path_no_ext, ".pdf")
   tif_path <- paste0(path_no_ext, ".tif")
 
-  ggplot2::ggsave(pdf_path, plot, width = width, height = height,
+  # Measure the layout without opening the default Rplots.pdf device.
+  grDevices::pdf(file = NULL, width = width, height = height)
+  grob <- tryCatch({
+    if (inherits(plot, "patchwork")) {
+      patchwork::patchworkGrob(plot)
+    } else {
+      ggplot2::ggplotGrob(plot)
+    }
+  }, finally = grDevices::dev.off())
+  grob <- colour_dataset_labels(grob)
+
+  ggplot2::ggsave(pdf_path, grob, width = width, height = height,
                   limitsize = FALSE)
 
   ok <- FALSE
@@ -129,7 +193,8 @@ save_plot <- function(plot, path_no_ext, width, height) {
   if (requireNamespace("ragg", quietly = TRUE)) {
     ragg::agg_tiff(tif_path, width = width, height = height, units = "in",
                    res = FIG_DPI, compression = "lzw", background = "white")
-    print(plot)
+    grid::grid.newpage()
+    grid::grid.draw(grob)
     grDevices::dev.off()
     ok <- file.exists(tif_path) && file.size(tif_path) > 0
   }
@@ -139,7 +204,8 @@ save_plot <- function(plot, path_no_ext, width, height) {
                  units = "in", res = FIG_DPI, compression = "lzw")
     if (isTRUE(capabilities("cairo"))) args$type <- "cairo"
     do.call(grDevices::tiff, args)
-    print(plot)
+    grid::grid.newpage()
+    grid::grid.draw(grob)
     grDevices::dev.off()
     ok <- file.exists(tif_path) && file.size(tif_path) > 0
   }
@@ -306,7 +372,8 @@ evaluate_one <- function(method, dataset, est_path, gt_mat) {
 # Collect
 # ---------------------------------------------------------------------------
 
-gt_files <- list.files(GT_DIR, pattern = "\\.rds$", full.names = TRUE)
+gt_files <- list.files(GT_DIR, pattern = "\\.rds$", full.names = TRUE,
+                       ignore.case = TRUE)
 
 if (!length(gt_files)) stop("No ground-truth .rds files in: ", GT_DIR)
 
@@ -424,18 +491,22 @@ print(overall[order(overall$dataset, overall$method),
 # ---------------------------------------------------------------------------
 # Main figures
 #
-# Each metric is also written on its own, and the three are then stacked into a
-# single column so the datasets line up vertically across JSD, RMSE and r.
+# Each metric is also written on its own. In the combined figure, JSD wraps
+# into four dataset columns, followed by one row each for RMSE and Pearson r.
+# Eight datasets therefore occupy four rows in total.
 # ---------------------------------------------------------------------------
 
-base_theme <- ggplot2::theme_bw(base_size = 12) +
+base_theme <- ggplot2::theme_bw(base_size = 14) +
   ggplot2::theme(
     panel.grid.minor = ggplot2::element_blank(),
     panel.grid.major.x = ggplot2::element_blank(),
-    axis.text.x = ggplot2::element_text(angle = 45, hjust = 1),
+    axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, size = 12),
+    axis.text.y = ggplot2::element_text(size = 12),
     legend.title = ggplot2::element_blank(),
+    legend.text = ggplot2::element_text(size = 12),
+    plot.caption = ggplot2::element_text(size = 11, hjust = 0),
     strip.background = ggplot2::element_rect(fill = "grey92", colour = NA),
-    strip.text = ggplot2::element_text(face = "bold")
+    strip.text = ggplot2::element_text(face = "plain", size = 13)
   )
 
 bar_plot <- function(df, value, ylab, show_x = TRUE) {
@@ -443,6 +514,7 @@ bar_plot <- function(df, value, ylab, show_x = TRUE) {
                                         fill = method)) +
     ggplot2::geom_col(position = ggplot2::position_dodge(width = 0.8),
                       width = 0.75) +
+    ggplot2::scale_x_discrete(labels = dataset_label) +
     ggplot2::scale_fill_manual(values = pal, drop = FALSE, name = NULL) +
     ggplot2::labs(x = NULL, y = ylab) +
     base_theme
@@ -466,7 +538,10 @@ jsd_box_plot <- function(df, show_x = TRUE) {
     ggplot2::geom_jitter(width = 0.15, size = 0.5, alpha = 0.35,
                          colour = "grey20") +
     ggplot2::scale_fill_manual(values = pal, drop = FALSE, guide = "none") +
-    ggplot2::facet_wrap(~ dataset, scales = "free_y", nrow = 1) +
+    ggplot2::facet_wrap(
+      ~ dataset, scales = "free_y", ncol = JSD_NCOL,
+      labeller = ggplot2::as_labeller(dataset_label)
+    ) +
     ggplot2::labs(x = NULL, y = "JSD") +
     base_theme
 
@@ -481,18 +556,23 @@ jsd_box_plot <- function(df, show_x = TRUE) {
 }
 
 n_ds <- length(ds_levels)
+jsd_rows <- if (is.null(jsd_df)) 0L else {
+  ceiling(length(unique(jsd_df$dataset)) / JSD_NCOL)
+}
 bar_w <- max(8, 1.6 * n_ds + 3)
 
-save_plot(bar_plot(overall, "rmse", "RMSE"),
-          file.path(FIG_DIR, "realbulk_rmse_bar"), bar_w, 5)
+save_plot(bar_plot(overall, "rmse", "RMSE") +
+            ggplot2::labs(caption = DATASET_CAPTION),
+          file.path(FIG_DIR, "realbulk_rmse_bar"), bar_w, 5.5)
 
-save_plot(bar_plot(overall, "pearson", "r"),
-          file.path(FIG_DIR, "realbulk_pearson_bar"), bar_w, 5)
+save_plot(bar_plot(overall, "pearson", "r") +
+            ggplot2::labs(caption = DATASET_CAPTION),
+          file.path(FIG_DIR, "realbulk_pearson_bar"), bar_w, 5.5)
 
 if (!is.null(jsd_df)) {
-  save_plot(jsd_box_plot(jsd_df),
+  save_plot(jsd_box_plot(jsd_df) + ggplot2::labs(caption = DATASET_CAPTION),
             file.path(FIG_DIR, "realbulk_jsd_box"),
-            max(10, 2.2 * n_ds + 2), 5.5)
+            max(12, 4 * min(JSD_NCOL, n_ds) + 2), 5 * jsd_rows)
 }
 
 # --- combined single-column summary ----------------------------------------
@@ -510,22 +590,24 @@ if (!is.null(jsd_df)) {
 summary_parts[["RMSE"]] <- bar_plot(overall, "rmse", "RMSE", show_x = FALSE)
 summary_parts[["r"]]    <- bar_plot(overall, "pearson", "r", show_x = TRUE)
 
+summary_heights <- c(if (jsd_rows > 0L) jsd_rows, 1, 1)
 summary_fig <- patchwork::wrap_plots(summary_parts, ncol = 1) +
-  patchwork::plot_layout(guides = "collect") +
-  patchwork::plot_annotation(tag_levels = "A") &
+  patchwork::plot_layout(guides = "collect", heights = summary_heights) +
+  patchwork::plot_annotation(tag_levels = "A", caption = DATASET_CAPTION) &
   ggplot2::theme(
     legend.position = "right",
-    plot.tag = ggplot2::element_text(face = "bold", size = 16)
+    plot.tag = ggplot2::element_text(face = "bold", size = 18),
+    plot.caption = ggplot2::element_text(size = 11, hjust = 0)
   )
 
 sum_w <- max(10, 2.0 * n_ds + 4)
-sum_h <- if (is.null(jsd_df)) 9 else 14
+sum_h <- 5 * (jsd_rows + 2L)
 
 save_plot(summary_fig, file.path(FIG_DIR, "realbulk_summary_metrics"),
           sum_w, sum_h)
 
-message(sprintf("[INFO] Combined summary figure: %d panel(s) (%.0f x %.0f in)",
-                length(summary_parts), sum_w, sum_h))
+message(sprintf("[INFO] Combined summary figure: %d metric panels across %d rows (%.0f x %.0f in)",
+                length(summary_parts), jsd_rows + 2L, sum_w, sum_h))
 
 message("[INFO] Main figures written to ", FIG_DIR)
 
@@ -542,7 +624,7 @@ message("[INFO] Main figures written to ", FIG_DIR)
 # every panel shares the same rows.
 # ---------------------------------------------------------------------------
 
-difference_panel <- function(d, s, dataset_label, x_limits,
+difference_panel <- function(d, s, dataset_id, x_limits,
                              show_row_labels = TRUE,
                              show_x_axis = TRUE) {
 
@@ -590,21 +672,21 @@ difference_panel <- function(d, s, dataset_label, x_limits,
     )+
     ggplot2::facet_grid(celltype ~ ., switch = "y") +
     ggplot2::labs(x = "Difference from true proportion", y = NULL,
-                  title = dataset_label) +
-    ggplot2::theme_bw(base_size = 10) +
+                  title = dataset_label(dataset_id)) +
+    ggplot2::theme_bw(base_size = 12) +
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       panel.grid.major.y = ggplot2::element_blank(),
       strip.background = ggplot2::element_rect(fill = "grey92", colour = NA),
       strip.placement = "outside",
-      plot.title = ggplot2::element_text(face = "bold", hjust = 0.5, size = 11)
+      plot.title = ggplot2::element_text(face = "plain", hjust = 0.5, size = 13)
     )
 
   if (show_row_labels) {
     p_dots <- p_dots + ggplot2::theme(
       strip.text.y.left = ggplot2::element_text(angle = 0, face = "bold",
-                                                size = 8, hjust = 1),
-      axis.text.y = ggplot2::element_text(size = 7.5)
+                                                size = 9, hjust = 1),
+      axis.text.y = ggplot2::element_text(size = 9)
     )
   } else {
     p_dots <- p_dots + ggplot2::theme(
@@ -673,14 +755,14 @@ difference_panel <- function(d, s, dataset_label, x_limits,
   }))
 
   # Half-width of the rule beneath a runner-up, in x units where one metric
-  # column spans one unit. Tuned for a five-character label at size 4.
-  ul_half <- 0.21
+  # column spans one unit. Tuned for a five-character label at size 4.3.
+  ul_half <- 0.23
 
   underlined <- txt[txt$underline & nzchar(txt$label), , drop = FALSE]
 
   p_txt <- ggplot2::ggplot(txt, ggplot2::aes(x = x, y = method,
                                              label = label)) +
-    ggplot2::geom_text(size = 4, fontface = txt$fontface) +
+    ggplot2::geom_text(size = 4.3, fontface = txt$fontface) +
     ggplot2::geom_segment(
       data = underlined,
       ggplot2::aes(x = x - ul_half, xend = x + ul_half,
@@ -694,7 +776,7 @@ difference_panel <- function(d, s, dataset_label, x_limits,
       limits = c(0.5, length(cols) + 0.5), position = "top"
     ) +
     ggplot2::labs(x = NULL, y = NULL) +
-    ggplot2::theme_bw(base_size = 10) +
+    ggplot2::theme_bw(base_size = 12) +
     ggplot2::theme(
       panel.grid = ggplot2::element_blank(),
       panel.border = ggplot2::element_rect(colour = "grey70", fill = NA),
@@ -702,7 +784,7 @@ difference_panel <- function(d, s, dataset_label, x_limits,
       strip.text = ggplot2::element_blank(),
       axis.text.y = ggplot2::element_blank(),
       axis.ticks = ggplot2::element_blank(),
-      axis.text.x.top = ggplot2::element_text(face = "bold", size = 10),
+      axis.text.x.top = ggplot2::element_text(face = "bold", size = 11),
       plot.title = ggplot2::element_blank()
     )
 
@@ -756,6 +838,10 @@ if (length(panels)) {
   diff_fig <- patchwork::wrap_plots(panels, ncol = DIFF_NCOL) +
     patchwork::plot_layout(guides = "collect") &
     ggplot2::theme(legend.position = "bottom")
+  diff_fig <- diff_fig + patchwork::plot_annotation(
+    caption = DATASET_CAPTION,
+    theme = ggplot2::theme(plot.caption = ggplot2::element_text(size = 11, hjust = 0))
+  )
 
   w <- 11 * min(DIFF_NCOL, length(panels))
   h <- n_rows_grid * panel_h + 1
@@ -784,6 +870,10 @@ for (ds in diff_datasets) {
   ) +
     patchwork::plot_layout(guides = "collect") &
     ggplot2::theme(legend.position = "bottom")
+  single <- single + patchwork::plot_annotation(
+    caption = DATASET_CAPTION,
+    theme = ggplot2::theme(plot.caption = ggplot2::element_text(size = 11, hjust = 0))
+  )
 
   save_plot(single, file.path(DIF_DIR, paste0("difference_", ds)),
             11, panel_h + 1)
@@ -829,24 +919,26 @@ for (ds in ds_levels) {
       data = s,
       ggplot2::aes(x = lim[1], y = lim[2], label = label),
       inherit.aes = FALSE, hjust = 0, vjust = 1,
-      size = 2.3, lineheight = 0.95
+      size = 2.7, lineheight = 0.95
     ) +
     ggplot2::scale_colour_manual(values = pal, drop = FALSE, guide = "none") +
     ggplot2::facet_grid(method ~ celltype) +
     ggplot2::coord_fixed(xlim = lim, ylim = lim) +
     ggplot2::labs(
-      title = ds,
+      title = dataset_label(ds),
       x = "Ground-truth proportion",
-      y = "Estimated proportion"
+      y = "Estimated proportion",
+      caption = DATASET_CAPTION
     ) +
-    ggplot2::theme_bw(base_size = 9) +
+    ggplot2::theme_bw(base_size = 11) +
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       strip.background = ggplot2::element_rect(fill = "grey92", colour = NA),
-      strip.text.y = ggplot2::element_text(angle = 0, face = "bold", size = 7),
-      strip.text.x = ggplot2::element_text(face = "bold", size = 7),
-      axis.text = ggplot2::element_text(size = 6),
-      plot.title = ggplot2::element_text(face = "bold", hjust = 0.5)
+      strip.text.y = ggplot2::element_text(angle = 0, face = "bold", size = 8),
+      strip.text.x = ggplot2::element_text(face = "bold", size = 8),
+      axis.text = ggplot2::element_text(size = 8),
+      plot.title = ggplot2::element_text(face = "plain", hjust = 0.5),
+      plot.caption = ggplot2::element_text(size = 10, hjust = 0)
     )
 
   n_m_here <- nlevels(d$method)
