@@ -78,7 +78,7 @@ DATA_ROOT = Path(
     "bulk_deconvolution/data/data_derived/covid_immune_atlas/train_test_data"
 )
 
-TRAIN_PATH = DATA_ROOT / "train_healthy_pb.h5ad"
+TRAIN_PATH = DATA_ROOT.parent / "sc_ref" / "h5ad" / "train_healthy_ref.h5ad"
 TEST_DIR = DATA_ROOT / "test"
 
 RUN_LABEL = "covid_mismatch"
@@ -103,7 +103,7 @@ for d in (OUTPUT_ROOT, OUT_PRED, OUT_CI, OUT_SD, OUT_INTERMEDIATE,
 # 2) Settings
 # =============================================================================
 
-CELLTYPE_UNS_KEY = "cell_types"
+CELLTYPE_COLUMN = "cell_type"
 # Significance levels passed to RNA-Sieve, which halves them internally:
 #     c = norm.isf(sig / 2)
 # so sig = 0.05 gives a 95% interval. Earlier runs passed 0.95, 0.90 and 0.80
@@ -114,7 +114,7 @@ CI_SIG_LEVELS = [0.05, 0.10, 0.20]
 def coverage_label(sig):
     """Filename label from the coverage a significance level implies."""
     return str(int(round((1.0 - sig) * 100)))
-MIN_COMPONENT_SUM = 0.0
+
 
 # Existing output is left alone unless this is set. The corrected significance
 # levels write to the same coverage-labelled filenames as the earlier run, so
@@ -151,21 +151,25 @@ def adata_to_df(adata):
     )
 
 
-def get_celltypes(train_adata):
-    uns_ct = train_adata.uns.get(CELLTYPE_UNS_KEY, None)
-
-    if uns_ct is not None and len(list(uns_ct)) > 0:
-        return list(uns_ct)
-
-    numeric = train_adata.obs.select_dtypes(include=[np.number])
-
-    if numeric.shape[1] == 0:
+def get_celltype_labels(train_adata):
+    """Read single-cell annotations; numeric QC columns are not proportions."""
+    if CELLTYPE_COLUMN not in train_adata.obs.columns:
         raise ValueError(
-            "No numeric cell-type proportion columns found in the training .obs "
-            "and no uns['cell_types'] key found."
+            f"Single-cell reference must contain obs['{CELLTYPE_COLUMN}']; "
+            f"found columns: {list(train_adata.obs.columns)}"
         )
 
-    return list(numeric.columns)
+    labels = train_adata.obs[CELLTYPE_COLUMN]
+    if labels.isna().any() or labels.astype(str).str.strip().eq("").any():
+        raise ValueError("Single-cell reference contains missing cell-type labels.")
+    if train_adata.n_obs == 0:
+        raise ValueError("Single-cell reference contains no cells.")
+
+    return labels.astype(str).to_numpy()
+
+
+def get_celltypes(train_adata):
+    return list(pd.unique(get_celltype_labels(train_adata)))
 
 
 def intersect_genes(train_adata, test_adata):
@@ -185,33 +189,33 @@ def intersect_genes(train_adata, test_adata):
     return train_sub, test_sub, common_genes
 
 
-def build_counts_by_celltype_from_training_pseudobulk(train_sub, celltypes):
-    train_x = adata_to_df(train_sub)
+def build_counts_by_celltype_from_single_cells(train_sub, celltypes):
+    """Return raw genes-by-cells matrices after intersecting reference/bulk genes."""
+    labels = get_celltype_labels(train_sub)
+    counts = train_sub.X
+    values = counts.data if sp.issparse(counts) else np.asarray(counts)
+    if not np.isfinite(values).all() or (values < 0).any():
+        raise ValueError("Single-cell reference X must contain finite, nonnegative counts.")
 
-    props = train_sub.obs.loc[:, celltypes].copy()
-    props = props.apply(pd.to_numeric).astype(np.float32)
-    props.index = train_x.index
-
-    row_sums = props.sum(axis=1).replace(0, np.nan)
-    props = props.div(row_sums, axis=0).fillna(0.0)
-
+    # A cell may have no counts left after gene intersection. RNA-Sieve divides
+    # by each cell's library size, so exclude these cells before normalization.
+    library_sizes = np.asarray(counts.sum(axis=1, dtype=np.float64)).ravel()
     counts_by_celltype = {}
-
     for ct in celltypes:
-        weights = props[ct].values.astype(np.float32)
-
-        component = train_x.values * weights[:, None]
-
-        if MIN_COMPONENT_SUM > 0:
-            keep = component.sum(axis=1) > MIN_COMPONENT_SUM
-            component = component[keep, :]
-
-        if component.shape[0] == 0:
+        selected = labels == ct
+        keep = selected & (library_sizes > 0)
+        n_removed = int(selected.sum() - keep.sum())
+        if n_removed:
+            print(f"{ct}: excluding {n_removed} cells with no counts in shared genes",
+                  flush=True)
+        if keep.sum() < 2:
             raise ValueError(
-                f"No nonzero pseudo-reference samples remain for cell type: {ct}"
+                f"Fewer than two nonzero reference cells remain for cell type: {ct}"
             )
 
-        counts_by_celltype[ct] = component.T.astype(np.float32)
+        # Densify one cell type at a time rather than the entire reference.
+        counts_by_celltype[ct] = _densify(counts[keep, :]).astype(np.float32).T
+        print(f"{ct}: {int(keep.sum())} reference cells", flush=True)
 
     return counts_by_celltype
 
@@ -377,11 +381,8 @@ def run_one_test_file(train_adata, test_path):
     celltypes = get_celltypes(train_sub)
     print("Cell types:", celltypes, flush=True)
 
-    train_sub.obs = train_sub.obs.loc[:, celltypes].copy()
-    train_sub.obs = train_sub.obs.apply(pd.to_numeric).astype(np.float32)
-
-    print("Building RNA-Sieve pseudo-reference", flush=True)
-    counts_by_celltype = build_counts_by_celltype_from_training_pseudobulk(
+    print("Building RNA-Sieve reference from single-cell counts", flush=True)
+    counts_by_celltype = build_counts_by_celltype_from_single_cells(
         train_sub=train_sub,
         celltypes=celltypes,
     )
@@ -489,10 +490,12 @@ def run_one_test_file(train_adata, test_path):
         "ci_sig_levels": ",".join(map(str, CI_SIG_LEVELS)),
         "sd_file": str(sd_file),
         "n_train_samples": int(train_sub.n_obs),
+        "n_reference_cells_used": sum(x.shape[1] for x in counts_by_celltype.values()),
         "n_test_samples": int(test_sub.n_obs),
         "n_genes": len(common_genes),
         "n_celltypes": len(celltypes),
-        "used_pseudobulk_weighted_reference": True,
+        "used_pseudobulk_weighted_reference": False,
+        "used_single_cell_reference": True,
         "rnasieve_scipy_x0_patch": True,
     }
 
@@ -514,7 +517,7 @@ def list_test_files():
 
 def main():
     if not TRAIN_PATH.exists():
-        raise FileNotFoundError(f"Training file not found: {TRAIN_PATH}")
+        raise FileNotFoundError(f"Single-cell reference not found: {TRAIN_PATH}")
 
     if not TEST_DIR.exists():
         raise FileNotFoundError(f"Test directory not found: {TEST_DIR}")
@@ -541,7 +544,7 @@ def main():
 
     print("Run label:", RUN_LABEL, flush=True)
     print("Overwrite existing:", OVERWRITE, flush=True)
-    print("Training file:", TRAIN_PATH, flush=True)
+    print("Single-cell reference:", TRAIN_PATH, flush=True)
     print("Total test files:", len(test_files), flush=True)
     print("This task processes:", [str(p) for p in selected], flush=True)
     print("Output root:", OUTPUT_ROOT, flush=True)
