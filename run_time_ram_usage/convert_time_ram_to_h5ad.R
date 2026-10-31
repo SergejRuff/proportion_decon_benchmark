@@ -7,9 +7,10 @@
 #
 #   time_ram/h5ad/
 #     reference/train_hiv.h5ad                     single cell (cells x genes)
-#     train_time_ram/train_bulk_n<N>.h5ad          training pseudobulks, with the
-#                                                  ground-truth fractions in obs
+#     train_time_ram/train_bulk_n<N>.h5ad          training pseudobulks
 #     test_time_ram/test_bulk_n<N>.h5ad            test pseudobulks
+# Both bulk exports contain expression in X, numeric ground-truth columns in
+# obs, the same matrix in obsm['fractions'], and labels in uns['cell_types'].
 #
 #   Rscript convert_time_ram_to_h5ad.R          # everything, in order
 #   Rscript convert_time_ram_to_h5ad.R 7        # one task (array index)
@@ -69,14 +70,39 @@ jobs$type    <- vapply(seq_len(nrow(jobs)), function(i) job_paths(i)$type,    ch
 jobs$task_id <- seq_len(nrow(jobs)) - 1L      # 0-based, matches SLURM_ARRAY_TASK_ID
 
 # ---- conversion -------------------------------------------------------------
-train_fractions <- function(obj, samples) {
+bulk_fractions <- function(obj, samples, infile) {
   if (!is.list(obj) || is.null(obj$ground_truth_proportions))
-    stop("training pseudobulk holds no ground_truth_proportions - rerun create_bulks.R")
+    stop("No ground_truth_proportions in ", infile, " - rerun create_bulks.R")
   prop <- as.matrix(obj$ground_truth_proportions)
-  if (nrow(prop) != length(samples) && ncol(prop) == length(samples)) prop <- t(prop)
-  if (!is.null(rownames(prop)) && all(samples %in% rownames(prop)))
+  # Prefer sample names to dimensions, including square matrices where the
+  # number of cell types happens to equal the number of samples.
+  rows_match <- !is.null(rownames(prop)) && nrow(prop) == length(samples) &&
+    all(samples %in% rownames(prop))
+  cols_match <- !is.null(colnames(prop)) && ncol(prop) == length(samples) &&
+    all(samples %in% colnames(prop))
+  if ((!rows_match && cols_match) ||
+      (nrow(prop) != length(samples) && ncol(prop) == length(samples))) prop <- t(prop)
+  if (nrow(prop) != length(samples) || ncol(prop) == 0L)
+    stop("ground_truth_proportions dimensions do not match bulk samples in ", infile,
+         ": expected ", length(samples), " rows and at least one cell type; got ",
+         nrow(prop), " x ", ncol(prop))
+  if (!is.null(rownames(prop))) {
+    if (anyDuplicated(rownames(prop)) || !all(samples %in% rownames(prop)))
+      stop("ground_truth_proportions sample names do not match expression in ", infile)
     prop <- prop[samples, , drop = FALSE]
+  }
   rownames(prop) <- samples
+  if (is.null(colnames(prop))) colnames(prop) <- paste0("prop_", seq_len(ncol(prop)))
+  cell_types <- colnames(prop)
+  if (anyNA(cell_types) || any(!nzchar(cell_types)) || anyDuplicated(cell_types) ||
+      any(cell_types %in% c("sample", "_index")) || any(grepl("/", cell_types, fixed = TRUE)))
+    stop("Cell-type labels must be unique, nonempty HDF5 column names, distinct from ",
+         "'sample' and '_index': ", infile)
+  # Numeric strings would otherwise be written as strings and missed by the
+  # Python readers' obs.select_dtypes(include=[np.number]) fallback.
+  suppressWarnings(storage.mode(prop) <- "double")
+  if (any(!is.finite(prop)) || any(prop < 0 | prop > 1))
+    stop("ground_truth_proportions must contain finite numeric fractions in [0, 1]: ", infile)
   prop
 }
 
@@ -110,21 +136,39 @@ convert_one <- function(i) {
       verbose           = TRUE
     )
   } else {
-    expr <- bulk_expression(obj)
+    if (!is.list(obj) || is.null(obj$bulk_expression_profiles))
+      stop("No bulk_expression_profiles in ", infile)
+    expr <- obj$bulk_expression_profiles
     samples <- colnames(expr)
+    if (is.null(samples) || !length(samples) || anyNA(samples) ||
+        any(!nzchar(samples)) || anyDuplicated(samples))
+      stop("Bulk expression needs unique, nonempty sample names: ", infile)
     obs <- data.frame(sample = samples, row.names = samples, check.names = FALSE)
-    fractions <- if (jobs$type[i] == "train_bulk") train_fractions(obj, samples) else NULL
+    fractions <- bulk_fractions(obj, samples, infile)
+    cat(sprintf("  expression: %d genes x %d samples; ground truth: %d samples x %d cell types\n",
+                nrow(expr), ncol(expr), nrow(fractions), ncol(fractions)))
 
-    # the supervised methods read the training fractions from obs
+    # The supervised methods read numeric cell-type columns from obs. Keep
+    # ground truth for test bulks too, with the identical sample ordering.
     quasar_h5adexporter(
-      expr, outfile,
+      object           = expr,
+      filename         = outfile,
       obs              = obs,
       fractions        = fractions,
-      fractions_to     = "obs",
+      fractions_to     = "both",
       bulk_orientation = "genes_x_samples",
       overwrite        = TRUE,
       verbose          = TRUE
     )
+
+    # The exporter writes fractions but does not write their cell-type list.
+    # Scaden, DISSECT, OmicsTweezer and TAPE all recognise this uns key.
+    fid <- rhdf5::H5Fopen(outfile)
+    tryCatch({
+      if (!rhdf5::H5Lexists(fid, "uns")) rhdf5::h5createGroup(fid, "uns")
+      quasar_h5_attr(fid, "uns", list(`encoding-type` = "dict", `encoding-version` = "0.1.0"))
+      quasar_h5_write_string_array(fid, "uns/cell_types", colnames(fractions))
+    }, finally = rhdf5::H5Fclose(fid))
   }
 
   elapsed <- as.numeric(difftime(Sys.time(), started, units = "secs"))

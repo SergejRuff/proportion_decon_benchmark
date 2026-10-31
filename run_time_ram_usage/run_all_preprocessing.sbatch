@@ -11,7 +11,7 @@
 # Runs the whole HIV time/RAM data preparation in one job, in order:
 #
 #   1. split_hiv.R                  donor split -> train_hiv.RDS / test_hiv.RDS
-#   2. create_bulks.R  (all tasks)  training (100 ... 100,000) + test (10 ... 5,000) pseudobulks
+#   2. create_bulks.R  (all tasks)  training (100 ... 20,000) + test (10 ... 5,000) pseudobulks
 #   3. convert_time_ram_to_h5ad.R   every bulk + the single-cell reference -> .h5ad
 #
 # The individual steps can still be run on their own with split_hiv.sbatch,

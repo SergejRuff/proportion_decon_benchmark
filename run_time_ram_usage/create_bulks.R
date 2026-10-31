@@ -100,7 +100,7 @@ sim <- quasar_sim_bulk(
   select_ct               = celltype_order,
   dirich_alpha            = 1,
   seet                    = seed,
-  return_used_samples     = FALSE,
+  return_used_samples     = TRUE,
   return_patient_metadata = FALSE,
   return_signature_matrix = FALSE,
   verbose                 = TRUE

@@ -3,28 +3,28 @@
 #SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --mem=240G
+#SBATCH --mem=180G
 #SBATCH --time=48:00:00
 #SBATCH --array=0-49%10
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 # Reads the .h5ad written by convert_time_ram_to_h5ad.R, so run that first.
-# 10 HIV sizes (test 10 ... 5,000; train 100 ... 100,000) x 5 repeats with different seeds; tasks 0-9
-# are repeat 1 of every size, 10-19 repeat 2, and so on.
-# Vary the test series (default) or the train series:
-#     sbatch run_rna_sieve.sbatch
-#     RNASIEVE_SERIES=train sbatch run_rna_sieve.sbatch
+# Ten test sizes x five repeats. Training-size experiments are deep-learning only.
 
 set -uo pipefail
+
+# Each array task runs ONE size/series/repetition; its time limit is per run.
+# Keep completed repetitions; run missing/failed ones. TRUE replaces results.
+export OVERWRITE="${OVERWRITE:-FALSE}"
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
 SCRIPT=${CODE}/methods/rnasieve_time_ram.py
 VENV=${RNASIEVE_VENV:-/user/sergej.ruff01/u25889/envs/tape/bin/activate}
-SERIES=${RNASIEVE_SERIES:-test}
+SERIES=test
 
-OUTPUT_ROOT=${CODE}/output/hiv/rnasieve
+OUTPUT_ROOT="${TR_OUTPUT_ROOT:-${CODE}/output/hiv/size_scaling_v2}/rnasieve"
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
@@ -33,6 +33,7 @@ LOG_BASE=${SLURM_JOB_NAME}-${SERIES}-${SLURM_ARRAY_JOB_ID}-${SLURM_ARRAY_TASK_ID
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
     2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
+echo "Overwrite existing measurements: ${OVERWRITE}"
 echo "Job ID:      ${SLURM_ARRAY_JOB_ID} task ${SLURM_ARRAY_TASK_ID}"
 echo "Node:        $(hostname)"
 echo "Started:     $(date)"

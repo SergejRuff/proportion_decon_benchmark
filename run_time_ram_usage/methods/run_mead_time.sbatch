@@ -3,7 +3,7 @@
 #SBATCH --partition=large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --mem=240G
+#SBATCH --mem=180G
 #SBATCH --time=24:00:00
 #SBATCH --array=0-49%10
 #SBATCH --output=/dev/null
@@ -15,10 +15,14 @@
 
 set -uo pipefail
 
+# Each array task runs ONE size/series/repetition; its time limit is per run.
+# Keep completed repetitions; run missing/failed ones. TRUE replaces results.
+export OVERWRITE="${OVERWRITE:-FALSE}"
+
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
 
-OUTPUT_ROOT=${CODE}/output/hiv/mead
+OUTPUT_ROOT="${TR_OUTPUT_ROOT:-${CODE}/output/hiv/size_scaling_v2}/mead"
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 
 mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
@@ -27,6 +31,7 @@ LOG_BASE=${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}-${SLURM_ARRAY_TASK_ID}
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
     2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
+echo "Overwrite existing measurements: ${OVERWRITE}"
 echo "Job ID:      ${SLURM_ARRAY_JOB_ID} task ${SLURM_ARRAY_TASK_ID}"
 echo "Node:        $(hostname)"
 echo "Started:     $(date)"

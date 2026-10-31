@@ -13,9 +13,9 @@ deconvolution.predict() directly.
   --phase train    train and save the ensemble, record T_train
   --phase predict  load a saved ensemble and score, record T_inference
 
-Two scaling experiments on the HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000):
+Two scaling experiments on the HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000):
   TRAINING-SIZE : train size varies, test fixed at 1,000
-  TEST-SIZE     : test size varies, train fixed at 10,000
+  TEST-SIZE     : test size varies, train fixed at 5,000
 
 Each of the 20 conditions is run 5 times with a different seed per repeat
 (time_ram_config.py): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
@@ -224,13 +224,16 @@ def main():
     if cfg.result_done(out_file):
         return
 
+    # Whole-run measurement includes loading and preprocessing.
+    monitor = cfg.MemoryMonitor(out_file)
+
     print(f"phase:  {opts.phase}\nseries: {series}\nrepeat: {rep}\nseed:   {seed}\n"
           f"train:  {train_path}\ntest:   {test_path}\nmodels: {model_dir}\n"
           f"out:    {out_file}", flush=True)
 
     deconvolution.set_seed(seed)
 
-    # ---- preparation (never timed) -----------------------------------------
+    # ---- preparation (included in whole_run) -----------------------------------------
     prep_start = time.perf_counter()
 
     if opts.phase == "predict" and target_cache.exists():
@@ -259,7 +262,6 @@ def main():
     peak_after_prep = peak_rss_mb()
     reset_ok = reset_peak_rss()
     gpu_reset()
-    monitor = cfg.MemoryMonitor()
 
     status = "ok"
     t_train = float("nan")
@@ -396,7 +398,7 @@ def main():
 
     lines += cfg.metric_lines("omicstweezer_python", series, train_n, test_n, phases)
 
-    out_file.write_text("\n".join(lines) + "\n")
+    cfg.write_measurements(out_file, lines, phases, ram_samples)
     print("\n" + "\n".join(lines), flush=True)
     print(f"\nwrote {out_file}", flush=True)
 

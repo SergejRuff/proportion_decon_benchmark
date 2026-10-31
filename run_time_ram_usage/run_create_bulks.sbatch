@@ -9,7 +9,7 @@
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# task 0-9    training pseudobulks, n = 100 ... 100,000  (from train_hiv.RDS)
+# task 0-9    training pseudobulks, n = 100 ... 20,000  (from train_hiv.RDS)
 # task 10-19  test pseudobulks,     n = 10 ... 5,000  (from test_hiv.RDS)
 # Needs split_hiv.sbatch to have finished.
 

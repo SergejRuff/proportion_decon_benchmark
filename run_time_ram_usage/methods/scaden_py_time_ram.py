@@ -6,22 +6,22 @@ Runtime / memory benchmark for the official Python Scaden, using the .h5ad
 files written by convert_time_ram_to_h5ad.R. Predictions are discarded;
 only timings and memory are written.
 
-Two scaling experiments on the HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000):
+Two scaling experiments on the HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000):
 
   TRAINING-SIZE : train size varies, test fixed at 1,000
-  TEST-SIZE     : test size varies, train fixed at 10,000
+  TEST-SIZE     : test size varies, train fixed at 5,000
 
 Each of the 20 conditions is run 5 times with a different seed per repeat
 (time_ram_config.py): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
-repeat 5. The 10,000 / 1,000 reference condition is part of both series.
+repeat 5. The 5,000 / 1,000 reference condition is part of both series.
 
-Three times are recorded per run:
+Model-phase times are recorded alongside whole_run:
   T_train      scaden.train.training()
   T_inference  scaden.predict.prediction()
   T_total      T_train + T_inference
 
-scaden.process.processing(), the h5ad -> txt conversion and all file I/O are
-run but NEVER counted: preprocessing time is excluded from all three figures.
+scaden.process.processing() and h5ad -> txt conversion are included in
+whole_run and excluded from the three model-phase timings.
 
 Units: time in milliseconds, memory in MiB.
 
@@ -133,7 +133,7 @@ def gpu_reset():
 
 
 # =============================================================================
-# Preparation (never timed)
+# Preparation (included in whole_run)
 # =============================================================================
 
 
@@ -216,6 +216,9 @@ def main():
     out_file = OUT_DIR / f"scaden_python_{condition}.txt"
     if cfg.result_done(out_file):
         return
+
+    # Whole-run measurement includes loading and preprocessing.
+    monitor = cfg.MemoryMonitor(out_file)
     work = WORK_ROOT / f"task{task}"
     if work.exists():
         shutil.rmtree(work, ignore_errors=True)
@@ -228,7 +231,7 @@ def main():
         if not p.exists():
             raise SystemExit(f"{p} not found - run convert_time_ram_to_h5ad.R first")
 
-    # ---- preparation (NOT timed) -------------------------------------------
+    # ---- preparation (included in whole_run) -------------------------------------------
     prep_start = time.perf_counter()
 
     scaden_train = work / "scaden_train.h5ad"
@@ -246,7 +249,7 @@ def main():
     model_dir = work / "model"
     model_dir.mkdir(parents=True, exist_ok=True)
 
-    print("scaden process (not timed)", flush=True)
+    print("scaden process (included in whole_run)", flush=True)
     processing(
         data_path=str(bulk_txt),
         training_data=str(scaden_train),
@@ -265,7 +268,6 @@ def main():
     peak_after_prep = peak_rss_mb()
     reset_ok = reset_peak_rss()
     gpu_reset()
-    monitor = cfg.MemoryMonitor()
 
     # ---- T_train ------------------------------------------------------------
     print("\n=== training ===", flush=True)
@@ -342,7 +344,7 @@ def main():
         "method: Scaden (Python)",
         f"status: {status}",
         "units: time in milliseconds, memory in MiB (1 MiB = 1024 KiB, as sacct reports)",
-        "note: preprocessing (h5ad->txt, scaden process) is excluded from all reported times",
+        "note: preprocessing (h5ad->txt, scaden process) is included in whole_run, excluded from model-phase times",
         f"series: {series}",
         f"train_file: {train_path.name}",
         f"test_file: {test_path.name}",
@@ -386,7 +388,7 @@ def main():
 
     lines += cfg.metric_lines("scaden_python", series, train_n, test_n, phases)
 
-    out_file.write_text("\n".join(lines) + "\n")
+    cfg.write_measurements(out_file, lines, phases, ram_samples)
     print("\n" + "\n".join(lines), flush=True)
     print(f"\nwrote {out_file}", flush=True)
 

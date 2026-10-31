@@ -10,9 +10,9 @@ Training and inference are timed apart by calling TAPE's train_model() and
 predict() directly. No change to TAPE was needed: they are already separate
 functions.
 
-Two scaling experiments on the HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000):
+Two scaling experiments on the HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000):
   TRAINING-SIZE : train size varies, test fixed at 1,000
-  TEST-SIZE     : test size varies, train fixed at 10,000
+  TEST-SIZE     : test size varies, train fixed at 5,000
 
 Each of the 20 conditions is run 5 times with a different seed per repeat
 (time_ram_config.py): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
@@ -247,6 +247,9 @@ def main():
     if cfg.result_done(out_file):
         return
 
+    # Whole-run measurement includes loading and preprocessing.
+    monitor = cfg.MemoryMonitor(out_file)
+
     work = WORK_ROOT / f"task{task}_{condition}"
     work.mkdir(parents=True, exist_ok=True)
 
@@ -261,7 +264,7 @@ def main():
     # TAPE's predict() writes model.pth into the working directory
     os.chdir(work)
 
-    # ---- preparation (never timed) -----------------------------------------
+    # ---- preparation (included in whole_run) -----------------------------------------
     prep_start = time.perf_counter()
     data = prepare(train_path, test_path)
     plt.close("all")
@@ -274,7 +277,6 @@ def main():
     peak_after_prep = peak_rss_mb()
     reset_ok = reset_peak_rss()
     gpu_reset()
-    monitor = cfg.MemoryMonitor()
 
     status = "ok"
     t_train = float("nan")
@@ -401,7 +403,7 @@ def main():
 
     lines += cfg.metric_lines("tape_overall_python", series, train_n, test_n, phases)
 
-    out_file.write_text("\n".join(lines) + "\n")
+    cfg.write_measurements(out_file, lines, phases, ram_samples)
     print("\n" + "\n".join(lines), flush=True)
     print(f"\nwrote {out_file}", flush=True)
 

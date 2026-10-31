@@ -8,14 +8,13 @@
 # Reference: the single-cell h5ad written by quasar_h5adexporter().
 # 95% interval only (sig=0.05: RNA-Sieve halves it as norm.isf(sig/2)).
 #
-# Two series, selected with --series:
-#   test   vary the TEST bulk size   (h5ad/test_time_ram/test_bulk_n<N>.h5ad)
-#   train  vary the TRAIN bulk size  (h5ad/train_time_ram/train_bulk_n<N>.h5ad)
+# Test-size experiment only, using the fixed single-cell reference.
+# Training-size experiments are reserved for the deep-learning methods.
 #
 # Every size is run N_REPEATS times, each repeat with its own seed (see
 # time_ram_config.py). Tasks 0-9 are repeat 1 of every size, 10-19 repeat 2 ...
 #
-#   python rnasieve_time_ram.py <task_id> [--series test|train]
+#   python rnasieve_time_ram.py <task_id> [--series test]
 #   python rnasieve_time_ram.py --list
 #
 # Units: time in milliseconds, memory in MiB.
@@ -153,12 +152,12 @@ def load_bulk(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("task", nargs="?", type=int, default=None)
-    ap.add_argument("--series", choices=["test", "train"], default="test",
+    ap.add_argument("--series", choices=["test"], default="test",
                     help="which pseudobulk series to vary (default: test)")
     ap.add_argument("--list", action="store_true")
     opts = ap.parse_args()
 
-    sizes = cfg.TEST_SIZES if opts.series == "test" else cfg.TRAIN_SIZES
+    sizes = cfg.TEST_SIZES
     jobs = [(n, rep, cfg.repeat_seed(rep))
             for rep in range(1, cfg.N_REPEATS + 1) for n in sizes]
 
@@ -177,20 +176,20 @@ def main():
     random.seed(seed)
     np.random.seed(seed)
 
-    if opts.series == "test":
-        bulk_path = cfg.test_h5ad(n_bulks)
-    else:
-        bulk_path = cfg.train_h5ad(n_bulks)
+    bulk_path = cfg.test_h5ad(n_bulks)
 
     out_file = OUT_DIR / f"rnasieve_{opts.series}_n{n_bulks:09d}_rep{rep}.txt"
     if cfg.result_done(out_file):
         return
 
+    # Whole-run measurement includes loading and preprocessing.
+    monitor = cfg.MemoryMonitor(out_file)
+
     print(f"series:    {opts.series}\nbulk size: {n_bulks}\nrepeat:    {rep}\n"
           f"seed:      {seed}\nbulk:      {bulk_path}\nref:       {REF_FILE}\n"
           f"out:       {out_file}", flush=True)
 
-    # ---- load and prepare (outside the measured method time) ----------------
+    # ---- load and prepare (included in whole_run, outside model phases) ----------------
     load_start = time.perf_counter()
 
     ref, ref_genes, labels = load_reference()
@@ -224,7 +223,6 @@ def main():
     rss_after_load = current_rss_mb()
     peak_after_load = peak_rss_mb()
     reset_ok = reset_peak_rss()
-    monitor = cfg.MemoryMonitor()
 
     # ---- run RNA-Sieve ------------------------------------------------------
     print("running RNA-Sieve", flush=True)
@@ -311,11 +309,11 @@ def main():
 
     lines += cfg.metric_lines(
         "rnasieve",
-        "test_size" if opts.series == "test" else "train_bulks_as_input",
+        "test_size",
         None, n_bulks, phases,
     )
 
-    out_file.write_text("\n".join(lines) + "\n")
+    cfg.write_measurements(out_file, lines, phases, ram_samples)
     print("\n" + "\n".join(lines), flush=True)
     print(f"\nwrote {out_file}", flush=True)
 

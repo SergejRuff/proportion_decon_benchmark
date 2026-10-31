@@ -5,22 +5,22 @@
 # Runtime / memory benchmark for the OmicsTweezer R implementation in quasar.
 # Predictions are discarded; only timings and memory are written.
 #
-# Two scaling experiments on the HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000):
+# Two scaling experiments on the HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000):
 #
 #   TRAINING-SIZE : train size varies, test fixed at 1,000
-#   TEST-SIZE     : test size varies, train fixed at 10,000
+#   TEST-SIZE     : test size varies, train fixed at 5,000
 #
 # Each of the 20 conditions is run 5 times with a different seed per repeat
 # (time_ram_config.R): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
 # repeat 5.
 #
-# Three times are recorded per run:
+# Model-phase times are recorded alongside whole_run:
 #   T_train      omics_train()    over the m256/m512/m1024 ensemble
 #   T_inference  omics_predict()  over the same three models + averaging
 #   T_total      T_train + T_inference
 #
-# omics_process() is run but NEVER counted: preprocessing is excluded from all
-# three figures.
+# omics_process() preprocessing is included in whole_run and excluded from the
+# three model-phase timings.
 #
 # NOTE ON THE TEST-SIZE SERIES
 # OmicsTweezer is a domain-adaptation method: omics_train() consumes the target
@@ -173,13 +173,16 @@ out_file <- file.path(OUT_DIR,
 
 if (result_done(out_file)) quit(save = "no", status = 0)
 
+# Whole-run measurement includes loading and preprocessing.
+mon <- mem_monitor_start(out_file)
+
 cat(sprintf("series: %s\nrepeat: %d | seed: %d\ntrain:  %s (n=%d)\ntest:   %s (n=%d)\nout:    %s\n",
             series, rep_id, SEED, basename(train_file), train_n,
             basename(test_file), test_n, out_file))
 
 set.seed(SEED)
 
-# ---- load + process (NOT timed) ---------------------------------------------
+# ---- load + process (included in whole_run) ---------------------------------------------
 simudata  <- load_train(train_file)
 real_bulk <- load_test(test_file)
 
@@ -203,7 +206,6 @@ peak_after_prep <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 gpu_reset()
 invisible(gc(reset = TRUE, full = TRUE))
-mon <- mem_monitor_start()
 
 # ---- train / infer, one architecture at a time ------------------------------
 # training and inference alternate per architecture, so each phase is made of
@@ -302,7 +304,7 @@ lines <- c(
   "method: OmicsTweezer (R, quasar)",
   paste0("status: ", status),
   "units: time in milliseconds, memory in MiB (1 MiB = 1024 KiB, as sacct reports)",
-  "note: preprocessing (omics_process) is excluded from all reported times",
+  "note: preprocessing (omics_process) is included in whole_run, excluded from model-phase times",
   "note: omics_train consumes the target matrix for domain adaptation, so the",
   "      adaptation is re-run per test size and t_train varies with test size too",
   paste0("series: ", series),
@@ -357,6 +359,6 @@ lines <- c(
 
 lines <- c(lines, metric_lines("omicstweezer_r", series, train_n, test_n, phases))
 
-writeLines(lines, out_file)
+write_measurements(out_file, lines, phases, ram_samples)
 cat("\n"); cat(lines, sep = "\n"); cat("\n")
 cat("wrote ", out_file, "\n", sep = "")

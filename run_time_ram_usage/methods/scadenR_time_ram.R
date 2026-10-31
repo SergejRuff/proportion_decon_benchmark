@@ -5,22 +5,22 @@
 # Runtime / memory benchmark for the Scaden R implementation that lives in
 # quasar. Predictions are discarded; only timings and memory are written.
 #
-# Two scaling experiments on the HIV pseudobulks (train 100 ... 100,000, test 10 ... 5,000):
+# Two scaling experiments on the HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000):
 #
 #   TRAINING-SIZE : train size varies, test fixed at 1,000
-#   TEST-SIZE     : test size varies, train fixed at 10,000
+#   TEST-SIZE     : test size varies, train fixed at 5,000
 #
 # Each of the 20 conditions is run 5 times with a different seed per repeat
 # (time_ram_config.R): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
 # repeat 5.
 #
-# Three times are recorded per run:
+# Model-phase times are recorded alongside whole_run:
 #   T_train      scaden()           training the m256/m512/m1024 ensemble
 #   T_inference  scaden_predict()   predicting the test samples
 #   T_total      T_train + T_inference
 #
-# scaden_process() is run but NEVER counted: preprocessing time is excluded
-# from all three figures by design.
+# scaden_process() preprocessing is included in whole_run and excluded from the
+# three model-phase timings.
 #
 # Units: time in milliseconds, memory in MiB.
 #
@@ -161,11 +161,14 @@ out_file <- file.path(OUT_DIR,
 
 if (result_done(out_file)) quit(save = "no", status = 0)
 
+# Whole-run measurement includes loading and preprocessing.
+mon <- mem_monitor_start(out_file)
+
 cat(sprintf("series:  %s\nrepeat:  %d | seed: %d\ntrain:   %s (n=%d)\ntest:    %s (n=%d)\nout:     %s\ndevice:  %s\n",
             series, rep_id, SEED, basename(train_file), train_n,
             basename(test_file), test_n, out_file, as.character(DEVICE)))
 
-# ---- load + preprocess (NOT timed) ------------------------------------------
+# ---- load + preprocess (included in whole_run) ------------------------------------------
 training <- load_train(train_file)
 test_expr <- load_test(test_file)
 
@@ -194,7 +197,6 @@ peak_after_prep <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 gpu_reset()
 invisible(gc(reset = TRUE, full = TRUE))
-mon <- mem_monitor_start()
 
 # ---- T_train ----------------------------------------------------------------
 cat("\n=== training ===\n"); flush(stdout())
@@ -253,7 +255,7 @@ lines <- c(
   "method: Scaden (R, quasar)",
   paste0("status: ", status),
   "units: time in milliseconds, memory in MiB (1 MiB = 1024 KiB, as sacct reports)",
-  "note: preprocessing (scaden_process) is excluded from all reported times",
+  "note: preprocessing (scaden_process) is included in whole_run, excluded from model-phase times",
   paste0("series: ", series),
   paste0("train_file: ", basename(train_file)),
   paste0("test_file: ", basename(test_file)),
@@ -297,6 +299,6 @@ lines <- c(
 
 lines <- c(lines, metric_lines("scaden_r", series, train_n, test_n, phases))
 
-writeLines(lines, out_file)
+write_measurements(out_file, lines, phases, ram_samples)
 cat("\n"); cat(lines, sep = "\n"); cat("\n")
 cat("wrote ", out_file, "\n", sep = "")

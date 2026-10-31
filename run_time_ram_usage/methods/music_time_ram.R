@@ -67,6 +67,9 @@ out_file  <- file.path(OUT_DIR, sprintf("music_test_n%09d_rep%d.txt", n_bulks, r
 
 if (result_done(out_file)) quit(save = "no", status = 0)
 
+# Whole-run measurement includes loading and preprocessing.
+mon <- mem_monitor_start(out_file)
+
 cat(sprintf("bulk: %s\nsc:   %s\nout:  %s\nrepeat: %d | seed: %d\n",
             bulk_file, SC_FILE, out_file, rep_id, SEED))
 if (!file.exists(bulk_file)) stop("Bulk file not found: ", bulk_file)
@@ -98,7 +101,6 @@ rss_after_load  <- current_rss_mb()
 peak_after_load <- peak_rss_mb()
 reset_ok <- reset_peak_rss()
 invisible(gc(reset = TRUE, full = TRUE))
-mon <- mem_monitor_start()
 
 # ---- run MuSiC --------------------------------------------------------------
 cat("running MuSiC\n"); flush(stdout())
@@ -177,6 +179,6 @@ lines <- c(
 
 lines <- c(lines, metric_lines("music", "test_size", NA, n_bulks, phases))
 
-writeLines(lines, out_file)
+write_measurements(out_file, lines, phases, ram_samples)
 cat("\n"); cat(lines, sep = "\n"); cat("\n")
 cat("wrote ", out_file, "\n", sep = "")
