@@ -11,9 +11,9 @@
 #   TRAINING-SIZE : train size varies, test fixed at 1,000
 #   TEST-SIZE     : test size varies, train fixed at 5,000
 #
-# Each of the 20 conditions is run 5 times with a different seed per repeat
-# (time_ram_config.R): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
-# repeat 5.
+# Each of the 20 conditions is run 3 times with a different seed per repeat
+# (time_ram_config.R): tasks 0-19 are repeat 1, 20-39 repeat 2, 40-59
+# repeat 3.
 #
 # Model-phase times are recorded alongside whole_run:
 #   T_train      tape_train()    autoencoder training on the pseudobulks

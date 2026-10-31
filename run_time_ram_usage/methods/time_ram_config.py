@@ -34,7 +34,7 @@ TEST_SIZES = [10, 25, 50, 100, 250, 500, 1000, 2000, 3500, 5000]
 STD_TRAIN_N = 5000
 STD_TEST_N = 1000
 
-N_REPEATS = 5
+N_REPEATS = 3
 SEED_STRIDE = 1000
 
 # existing results are kept and their runs skipped; OVERWRITE=1 in the
@@ -133,7 +133,7 @@ def condition_tag(series, train_n, test_n, rep):
 # child processes every MEM_INTERVAL seconds. Per phase (train, inference,
 # total) the scripts report runtime_s, peak_ram_mb = max(sampled peak, kernel
 # VmHWM of the phase when available) and mean_ram_mb (arithmetic mean of sampled
-# RAM); collect_results.R turns the 5 repeats into mean +- sd.
+# RAM); collect_results.R turns the 3 repeats into mean +- sd.
 # =============================================================================
 
 MEM_SAMPLER = Path(__file__).resolve().parent.parent / "mem_sampler.sh"

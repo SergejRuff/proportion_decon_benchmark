@@ -36,7 +36,7 @@ N_GENES        <- 10000L
 CELLS_PER_BULK <- 100L
 
 # every condition is run N_REPEATS times, repeat r with seed SEED_STRIDE * r
-N_REPEATS   <- 5L
+N_REPEATS   <- 3L
 SEED_STRIDE <- 1000L
 
 # existing results are kept and their runs skipped; OVERWRITE=1 in the
@@ -143,7 +143,7 @@ bulk_expression <- function(obj) {
 #   runtime_s    wall time of the phase
 #   peak_ram_mb  max(sampled peak, kernel VmHWM of the phase when available)
 #   mean_ram_mb  arithmetic mean of sampled RAM during the phase
-# and collect_results.R turns the 5 repeats into mean +- sd.
+# and collect_results.R turns the 3 repeats into mean +- sd.
 # =============================================================================
 
 MEM_SAMPLER  <- normalizePath("mem_sampler.sh", mustWork = FALSE)

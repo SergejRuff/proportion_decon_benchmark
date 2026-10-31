@@ -32,7 +32,7 @@ condition_summary <- function(runs) {
 # One curve per repetition: RAM samples within a run are NOT replicates.
 # Fit only complete size grids, so failed large jobs cannot silently change
 # the fitted size range.
-fit_scaling <- function(runs, train_sizes, test_sizes, n_repeats = 5L,
+fit_scaling <- function(runs, train_sizes, test_sizes, n_repeats = 3L,
                         relative_precision_target = 0.10) {
   if (length(relative_precision_target) != 1L ||
       !is.finite(relative_precision_target) || relative_precision_target <= 0)

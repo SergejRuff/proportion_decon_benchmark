@@ -29,8 +29,9 @@ usage() {
 Usage: RUN_ALL_TIMERAM.sh [--dry-run] [exclude TAG ...]
 
 Submit all 14 time/RAM method arrays. Each task is one size and repetition.
-Deep-learning arrays: 20 conditions x 5 repetitions = 100 tasks each.
-Reference-method arrays: 10 test sizes x 5 repetitions = 50 tasks each.
+Deep-learning arrays: 20 conditions x 3 repetitions = 60 tasks each.
+Reference-method arrays: 10 test sizes x 3 repetitions = 30 tasks each.
+All 14 arrays together: 720 tasks before exclusions or completed-run skips.
 
 Exclude a whole method:
   bayesprism music mead rna_sieve dissect omics scaden tape

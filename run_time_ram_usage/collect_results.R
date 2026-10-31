@@ -55,6 +55,8 @@ for (mid in METHODS$method_id) {
     d$files_complete <- file.exists(file.path(TR_OUT, mid, d$details_file)) &
       file.exists(file.path(TR_OUT, mid, d$ram_trace_file)) &
       file.exists(file.path(TR_OUT, mid, d$timing_file))
+    # Repetitions beyond N_REPEATS remain in raw exports, but not in summaries
+    # or slopes, so older five-repeat runs can share this output directory.
     d$in_design <- run_key(d) %in% run_key(expected) &
       d$seed == repeat_seed(d$rep) &
       d$varying_n == ifelse(d$series == "training_size", d$train_n, d$test_n)

@@ -6,16 +6,16 @@
 #SBATCH --gpus=1
 #SBATCH --exclude=ggpu[135-136]
 #SBATCH --time=24:00:00
-#SBATCH --array=0-99%4
+#SBATCH --array=0-59%4
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 # TAPE (Python), adaptive mode = "high-resolution"
 #
-# HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000), 5 repeats with different seeds:
+# HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000), 3 repeats with different seeds:
 #   TRAINING-SIZE : train size varies, test fixed at 1,000
 #   TEST-SIZE     : test size varies, train fixed at 5,000
-# tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, ... 80-99 repeat 5
+# tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, 40-59 repeat 3
 
 set -uo pipefail
 

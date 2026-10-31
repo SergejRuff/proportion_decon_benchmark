@@ -5,11 +5,11 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=180G
 #SBATCH --time=24:00:00
-#SBATCH --array=0-49%10
+#SBATCH --array=0-29%10
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# 10 HIV test sizes (10 ... 5,000) x 5 repeats with different seeds.
+# 10 HIV test sizes (10 ... 5,000) x 3 repeats with different seeds.
 # Tasks 0-9 are repeat 1 of every size, 10-19 repeat 2, and so on;
 # "Rscript methods/mead_time_ram.R list" prints the full table.
 

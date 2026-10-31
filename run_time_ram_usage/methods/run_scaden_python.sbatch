@@ -7,14 +7,14 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --time=01:00:00
-#SBATCH --array=0-99%8
+#SBATCH --array=0-59%8
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000), 5 repeats with different seeds:
+# HIV pseudobulks (train 100 ... 20,000, test 10 ... 5,000), 3 repeats with different seeds:
 #   TRAINING-SIZE : train size varies, test fixed at 1,000
 #   TEST-SIZE     : test size varies, train fixed at 5,000
-# tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, ... 80-99 repeat 5
+# tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, 40-59 repeat 3
 # ("python methods/scaden_py_time_ram.py list" prints the table)
 
 set -uo pipefail

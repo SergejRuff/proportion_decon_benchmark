@@ -11,9 +11,9 @@ Two scaling experiments on the HIV pseudobulks (train 100 ... 20,000, test 10 ..
   TRAINING-SIZE : train size varies, test fixed at 1,000
   TEST-SIZE     : test size varies, train fixed at 5,000
 
-Each of the 20 conditions is run 5 times with a different seed per repeat
-(time_ram_config.py): tasks 0-19 are repeat 1, 20-39 repeat 2, ... 80-99
-repeat 5. The 5,000 / 1,000 reference condition is part of both series.
+Each of the 20 conditions is run 3 times with a different seed per repeat
+(time_ram_config.py): tasks 0-19 are repeat 1, 20-39 repeat 2, 40-59
+repeat 3. The 5,000 / 1,000 reference condition is part of both series.
 
 Model-phase times are recorded alongside whole_run:
   T_train      scaden.train.training()

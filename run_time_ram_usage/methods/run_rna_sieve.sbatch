@@ -5,12 +5,12 @@
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=180G
 #SBATCH --time=48:00:00
-#SBATCH --array=0-49%10
+#SBATCH --array=0-29%10
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
 # Reads the .h5ad written by convert_time_ram_to_h5ad.R, so run that first.
-# Ten test sizes x five repeats. Training-size experiments are deep-learning only.
+# Ten test sizes x three repeats. Training-size experiments are deep-learning only.
 
 set -uo pipefail
 
