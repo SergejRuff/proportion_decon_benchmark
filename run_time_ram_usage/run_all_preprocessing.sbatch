@@ -2,9 +2,7 @@
 #SBATCH --job-name=hiv_time_ram_prep
 #SBATCH --partition=large96s
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=240G
-#SBATCH --time=48:00:00
+#SBATCH --time=8:00:00
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
