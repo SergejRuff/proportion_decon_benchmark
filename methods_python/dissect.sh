@@ -24,7 +24,8 @@ srun -p large96s -c 16 -t 8:00:00 \
       --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \
       --env OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS}" \
       --env NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS}" \
+      --env PYTHONPATH="$5" \
       --pwd "$2" \
       "$3" \
       /opt/conda/envs/deconv/bin/python -u "$4"
-  ' bash "${PROJ}" "${CODE}" "${SIF}" run_dissect.py
+  ' bash "${PROJ}" "${CODE}" "${SIF}" run_dissect.py "${PROJ}/bulk_deconvolution/DISSECT"

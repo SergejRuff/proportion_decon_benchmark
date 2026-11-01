@@ -15,6 +15,10 @@ set -uo pipefail
 CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
+# Patched DISSECT fork. Must be on PYTHONPATH: the upstream DISSECT baked into
+# the container still has `from keras.layers.merge import ...` in
+# dissect_expr.py, which fails under the container's Keras 3.
+DISSECT_SRC=${PROJ}/bulk_deconvolution/DISSECT
 
 # ---------------------------------------------------------------------------
 # Automatically create Slurm log directory and redirect output
@@ -49,8 +53,14 @@ echo "CPUs:        ${SLURM_CPUS_PER_TASK}"
 echo "Started:     $(date)"
 echo "Code:        ${CODE}"
 echo "Container:   ${SIF}"
+echo "DISSECT src: ${DISSECT_SRC}"
 echo "Device:      cpu"
 echo "-----------------------------------------------------------------------"
+
+if [ ! -f "${DISSECT_SRC}/dissect/__init__.py" ]; then
+    echo "ERROR: ${DISSECT_SRC}/dissect/__init__.py not found." >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # Run DISSECT 
@@ -65,6 +75,7 @@ apptainer exec \
     --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \
     --env OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS}" \
     --env NUMEXPR_NUM_THREADS="${NUMEXPR_NUM_THREADS}" \
+    --env PYTHONPATH="${DISSECT_SRC}" \
     --pwd "${CODE}" \
     "${SIF}" \
     /opt/conda/envs/deconv/bin/python -u run_dissect.py "${SLURM_ARRAY_TASK_ID}"
