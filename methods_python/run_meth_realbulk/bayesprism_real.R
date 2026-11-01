@@ -195,6 +195,29 @@ print(table(ref$celltype, ref$donor_id))
 cat("\nchecking assay format\n")
 ref <- as_v3_assay(ref)
 
+# Remove case-insensitive duplicate gene names
+genes <- rownames(ref)
+genes_upper <- toupper(genes)
+
+dup <- duplicated(genes_upper)
+
+if (any(dup)) {
+  cat("\nFound", sum(dup), "case-insensitive duplicate genes:\n")
+
+  affected <- duplicated(genes_upper) |
+              duplicated(genes_upper, fromLast = TRUE)
+
+  print(genes[affected])
+
+  # Retain the first occurrence of each gene
+  ref <- subset(ref, features = genes[!dup])
+}
+
+stopifnot(!anyDuplicated(toupper(rownames(ref))))
+
+cat("Reference after removing duplicates:",
+    nrow(ref), "genes x", ncol(ref), "cells\n")
+
 if (length(DROP_CELLTYPES)) {
   present <- intersect(DROP_CELLTYPES, unique(as.character(ref$celltype)))
 
