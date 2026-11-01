@@ -4,34 +4,38 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --time=03:00:00
+#SBATCH --time=08:00:00
 #SBATCH --array=0-9
-#SBATCH --output=slurm_logs/%x-%A_%a.out
-#SBATCH --error=slurm_logs/%x-%A_%a.err
-# Optional:
-##SBATCH --mail-type=END,FAIL
-##SBATCH --mail-user=sergej.ruff@tiho-hannover.de
+#SBATCH --output=/dev/null
+#SBATCH --error=/dev/null
 
 set -uo pipefail
 
-# Set TRUE to replace existing results; also accepts OVERWRITE=TRUE sbatch ...
-export OVERWRITE="${OVERWRITE:-FALSE}"
-
-# ---------------------------------------------------------------------------
 # Paths
-# ---------------------------------------------------------------------------
 CODE=/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/proportion_decon_benchmark/methods_python
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 
 # ---------------------------------------------------------------------------
-# CPU container environment
+# Automatically create Slurm log directory and redirect output
 # ---------------------------------------------------------------------------
+LOGDIR=${PROJ}/bulk_deconvolution/output/dissect_covid/slurm_logs
+
+mkdir -p "${LOGDIR}" || exit 1
+
+LOG_PREFIX="${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
+
+exec 1>"${LOG_PREFIX}.out" 2>"${LOG_PREFIX}.err"
+
+# ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+export OVERWRITE="${OVERWRITE:-FALSE}"
+
 module load apptainer
 
 export CUDA_VISIBLE_DEVICES=""
 
-# Restrict numerical libraries to the allocated CPU count
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
 export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK}"
@@ -49,7 +53,7 @@ echo "Device:      cpu"
 echo "-----------------------------------------------------------------------"
 
 # ---------------------------------------------------------------------------
-# Run DISSECT on CPU using the existing container environment
+# Run DISSECT 
 # ---------------------------------------------------------------------------
 cd "${CODE}" || exit 1
 
@@ -64,6 +68,7 @@ apptainer exec \
     --pwd "${CODE}" \
     "${SIF}" \
     /opt/conda/envs/deconv/bin/python -u run_dissect.py "${SLURM_ARRAY_TASK_ID}"
+
 status=$?
 
 echo "-----------------------------------------------------------------------"
