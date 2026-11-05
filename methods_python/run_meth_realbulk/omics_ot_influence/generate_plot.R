@@ -4,30 +4,38 @@ suppressPackageStartupMessages({
   library(data.table)
 })
 
-if (.Platform$OS.type == "unix") {
-  os_prefix <- "/home/ag_bioinf/"
-} else {
-  os_prefix <- "G:/tiergenomik/AG_bioinf/"
-}
+# if (.Platform$OS.type == "unix") {
+#   os_prefix <- "/home/ag_bioinf/"
+# } else {
+#   os_prefix <- "G:/tiergenomik/AG_bioinf/"
+# }
 
-quasar <- list.files(
-  paste0(os_prefix, "research/Ruff_Sergej/13_QUASAR/analysis/code/quasar/quasar_workflow/R"),
-  full.names = TRUE)
-invisible(lapply(quasar, source))
+# quasar <- list.files(
+#   paste0(os_prefix, "research/Ruff_Sergej/13_QUASAR/analysis/code/quasar/quasar_workflow/R"),
+#   full.names = TRUE)
+# invisible(lapply(quasar, source))
+
+quasar <- list.files("/home/sergej/Schreibtisch/program/quasar/R/", full.names = TRUE)
+lapply(quasar, source)
 
 set.seed(1)
 
-SWEEP_DIR <- paste0(
-  os_prefix,
-  "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/",
-  "methods_python/run_meth_realbulk/omics_ot_influence/output"
-)
+# SWEEP_DIR <- paste0(
+#   os_prefix,
+#   "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/code/",
+#   "methods_python/run_meth_realbulk/omics_ot_influence/output"
+# )
 
-GT_DIR <- paste0(
-  os_prefix,
-  "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/",
-  "data_derived/real_bulk_pbmc_8k/bulk/rds_files"
-)
+SWEEP_DIR <- "methods_python/run_meth_realbulk/omics_ot_influence/output"
+
+GT_DIR <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/real_bulk_pbmc_8k/bulk/rds_files/"
+
+
+# GT_DIR <- paste0(
+#   os_prefix,
+#   "research/Ruff_Sergej/10_compare_deconvolution_methods/analysis/",
+#   "data_derived/real_bulk_pbmc_8k/bulk/rds_files"
+# )
 
 FIG_DIR <- file.path(SWEEP_DIR, "figure")
 TAB_DIR <- file.path(SWEEP_DIR, "metrics")
