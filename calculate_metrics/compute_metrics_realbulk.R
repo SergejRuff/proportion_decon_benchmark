@@ -53,10 +53,6 @@ for (d in c(OUT_ROOT, FIG_DIR, TAB_DIR, SUP_DIR, DIF_DIR)) {
 
 EPSILON <- 1e-12
 
-# Cell types without a clear definition are left out of every metric and plot,
-# so only the five defined populations are evaluated.
-EXCLUDE_CELLTYPES <- c("unknown")
-
 FIG_DPI <- 300
 
 DIFF_NCOL <- 2L
@@ -75,11 +71,8 @@ DATASET_LABELS <- c(
   sdy67 = "SDY67 (expanded)"
 )
 MICROARRAY_DATASETS <- c("gse107990", "gse65133")
-MICROARRAY_LABEL_COLOUR <- "#8064A2"
-DATASET_CAPTION <- paste(
-  "Dataset label colour: black = RNA-seq;",
-  "muted purple = microarray."
-)
+MICROARRAY_LABEL_COLOUR <- "#5B2182"
+DATASET_CAPTION <- NULL
 
 dataset_label <- function(x) {
   labels <- unname(DATASET_LABELS[tolower(as.character(x))])
@@ -95,8 +88,8 @@ METHOD_SPEC <- list(
   Mead           = list(dir = "mead_hpc/mean",       pattern = "_mead_mean\\.tsv$"),
   Music          = list(dir = "music",           pattern = "_music\\.tsv$"),
   Omicstweezer   = list(dir = "omicstweezer",    pattern = "_omicstweezer.*proportions\\.tsv$"),
-  Rnasieve       = list(dir = "rna_sieve/mean",       pattern = "_rnasieve.*proportions\\.tsv$"),
-  Scaden         = list(dir = "scaden",          pattern = "_scaden.*\\.(tsv|txt)$"),
+  Rnasieve       = list(dir = "rna_sieve/predictions",       pattern = "_rnasieve.*proportions\\.tsv$"),
+  Scaden         = list(dir = "scaden",          pattern = "_scaden_realdata_predictions\\.(tsv|txt)$"),
   Tape_overall   = list(dir = "tape_overall",    pattern = "_overall_adapted_proportions\\.tsv$"),
   Tape_persample = list(dir = "tape_persample", pattern = "_per_sample_adapted_proportions\\.tsv$")
 )
@@ -157,6 +150,10 @@ colour_dataset_labels <- function(grob) {
       colours[labels %in% dataset_label(MICROARRAY_DATASETS)] <-
         MICROARRAY_LABEL_COLOUR
       grob$gp$col <- colours
+      fonts <- if (is.null(grob$gp$font)) 1L else grob$gp$font
+      fonts <- rep(fonts, length.out = length(labels))
+      fonts[labels %in% dataset_label(MICROARRAY_DATASETS)] <- 2L
+      grob$gp$font <- fonts
     }
   }
   if (!is.null(grob$grobs)) {
@@ -268,8 +265,6 @@ evaluate_one <- function(method, dataset, est_path, gt_mat) {
   colnames(gt_mat) <- normalize_celltype_names(colnames(gt_mat))
   colnames(est)    <- normalize_celltype_names(colnames(est))
 
-  gt_mat <- gt_mat[, !colnames(gt_mat) %in% EXCLUDE_CELLTYPES, drop = FALSE]
-
   ct <- intersect(colnames(gt_mat), colnames(est))
 
   if (!length(ct)) {
@@ -292,10 +287,8 @@ evaluate_one <- function(method, dataset, est_path, gt_mat) {
   G <- gt_mat[sm, ct, drop = FALSE]
   P <- est[sm, ct, drop = FALSE]
 
-  # With the excluded cell types gone, truth and estimate are rescaled so each
-  # sample sums to one over the remaining cell types.
-  G <- G / pmax(rowSums(G), EPSILON)
-  P <- P / pmax(rowSums(P), EPSILON)
+  # Evaluate supplied proportions without rescaling, including unknown when
+  # it is present in both truth and predictions.
 
   if (length(ct) < ncol(gt_mat)) {
     message(sprintf("  [note] %s / %s: %d/%d cell types matched",
@@ -405,17 +398,27 @@ for (method in names(METHOD_SPEC)) {
     next
   }
 
+  # Remove the method suffix before matching dataset IDs. Substring matching
+  # confuses SDY67's Scaden suffix with the distinct SDY67_scaden dataset.
+  file_datasets <- sub(spec$pattern, "", basename(files), ignore.case = TRUE)
+  file_datasets <- sub("_realdata$", "", file_datasets, ignore.case = TRUE)
+
   matched <- 0L
 
   for (ds in dataset_names) {
-    hit <- files[grepl(ds, basename(files), fixed = TRUE)]
+    hit <- files[tolower(file_datasets) == tolower(ds)]
 
     if (!length(hit)) {
       message(sprintf("  [miss] %s: no file for %s", method, ds))
       next
     }
 
-    res <- evaluate_one(method, ds, hit[1], gt_list[[ds]])
+    if (length(hit) > 1L) {
+      stop("Multiple prediction files for ", method, " / ", ds, ":\n",
+           paste(hit, collapse = "\n"))
+    }
+
+    res <- evaluate_one(method, ds, hit, gt_list[[ds]])
 
     if (is.null(res)) next
 
@@ -496,24 +499,35 @@ print(overall[order(overall$dataset, overall$method),
 # Eight datasets therefore occupy four rows in total.
 # ---------------------------------------------------------------------------
 
-base_theme <- ggplot2::theme_bw(base_size = 14) +
+base_theme <- ggplot2::theme_bw(base_size = 16) +
   ggplot2::theme(
     panel.grid.minor = ggplot2::element_blank(),
     panel.grid.major.x = ggplot2::element_blank(),
-    axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, size = 12),
-    axis.text.y = ggplot2::element_text(size = 12),
+    axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, size = 14),
+    axis.text.y = ggplot2::element_text(size = 14),
     legend.title = ggplot2::element_blank(),
-    legend.text = ggplot2::element_text(size = 12),
-    plot.caption = ggplot2::element_text(size = 11, hjust = 0),
+    legend.text = ggplot2::element_text(size = 14),
+    plot.caption = ggplot2::element_text(size = 13, hjust = 0),
     strip.background = ggplot2::element_rect(fill = "grey92", colour = NA),
-    strip.text = ggplot2::element_text(face = "plain", size = 13)
+    strip.text = ggplot2::element_text(face = "plain", size = 15)
   )
+
+# Breaks follow exact metric-specific intervals, including negative correlations.
+metric_breaks <- function(step) {
+  function(limits) {
+    seq(floor(limits[1] / step) * step,
+        ceiling(limits[2] / step) * step, by = step)
+  }
+}
 
 bar_plot <- function(df, value, ylab, show_x = TRUE) {
   p <- ggplot2::ggplot(df, ggplot2::aes(x = dataset, y = .data[[value]],
                                         fill = method)) +
     ggplot2::geom_col(position = ggplot2::position_dodge(width = 0.8),
                       width = 0.75) +
+    ggplot2::scale_y_continuous(
+      breaks = metric_breaks(if (value == "rmse") 0.05 else 0.1)
+    ) +
     ggplot2::scale_x_discrete(labels = dataset_label) +
     ggplot2::scale_fill_manual(values = pal, drop = FALSE, name = NULL) +
     ggplot2::labs(x = NULL, y = ylab) +
@@ -539,8 +553,11 @@ jsd_box_plot <- function(df, show_x = TRUE) {
                          colour = "grey20") +
     ggplot2::scale_fill_manual(values = pal, drop = FALSE, guide = "none") +
     ggplot2::facet_wrap(
-      ~ dataset, scales = "free_y", ncol = JSD_NCOL,
+      ~ dataset, scales = "fixed", ncol = JSD_NCOL,
       labeller = ggplot2::as_labeller(dataset_label)
+    ) +
+    ggplot2::scale_y_continuous(
+      limits = c(0, NA), breaks = metric_breaks(0.1)
     ) +
     ggplot2::labs(x = NULL, y = "JSD") +
     base_theme
@@ -597,7 +614,7 @@ summary_fig <- patchwork::wrap_plots(summary_parts, ncol = 1) +
   ggplot2::theme(
     legend.position = "right",
     plot.tag = ggplot2::element_text(face = "bold", size = 18),
-    plot.caption = ggplot2::element_text(size = 11, hjust = 0)
+    plot.caption = ggplot2::element_text(size = 13, hjust = 0)
   )
 
 sum_w <- max(10, 2.0 * n_ds + 4)
@@ -673,20 +690,20 @@ difference_panel <- function(d, s, dataset_id, x_limits,
     ggplot2::facet_grid(celltype ~ ., switch = "y") +
     ggplot2::labs(x = "Difference from true proportion", y = NULL,
                   title = dataset_label(dataset_id)) +
-    ggplot2::theme_bw(base_size = 12) +
+    ggplot2::theme_bw(base_size = 14) +
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       panel.grid.major.y = ggplot2::element_blank(),
       strip.background = ggplot2::element_rect(fill = "grey92", colour = NA),
       strip.placement = "outside",
-      plot.title = ggplot2::element_text(face = "plain", hjust = 0.5, size = 13)
+      plot.title = ggplot2::element_text(face = "plain", hjust = 0.5, size = 15)
     )
 
   if (show_row_labels) {
     p_dots <- p_dots + ggplot2::theme(
       strip.text.y.left = ggplot2::element_text(angle = 0, face = "bold",
-                                                size = 9, hjust = 1),
-      axis.text.y = ggplot2::element_text(size = 9)
+                                                size = 11, hjust = 1),
+      axis.text.y = ggplot2::element_text(size = 11)
     )
   } else {
     p_dots <- p_dots + ggplot2::theme(
@@ -762,7 +779,7 @@ difference_panel <- function(d, s, dataset_id, x_limits,
 
   p_txt <- ggplot2::ggplot(txt, ggplot2::aes(x = x, y = method,
                                              label = label)) +
-    ggplot2::geom_text(size = 4.3, fontface = txt$fontface) +
+    ggplot2::geom_text(size = 4.7, fontface = txt$fontface) +
     ggplot2::geom_segment(
       data = underlined,
       ggplot2::aes(x = x - ul_half, xend = x + ul_half,
@@ -776,7 +793,7 @@ difference_panel <- function(d, s, dataset_id, x_limits,
       limits = c(0.5, length(cols) + 0.5), position = "top"
     ) +
     ggplot2::labs(x = NULL, y = NULL) +
-    ggplot2::theme_bw(base_size = 12) +
+    ggplot2::theme_bw(base_size = 14) +
     ggplot2::theme(
       panel.grid = ggplot2::element_blank(),
       panel.border = ggplot2::element_rect(colour = "grey70", fill = NA),
@@ -784,7 +801,7 @@ difference_panel <- function(d, s, dataset_id, x_limits,
       strip.text = ggplot2::element_blank(),
       axis.text.y = ggplot2::element_blank(),
       axis.ticks = ggplot2::element_blank(),
-      axis.text.x.top = ggplot2::element_text(face = "bold", size = 11),
+      axis.text.x.top = ggplot2::element_text(face = "bold", size = 13),
       plot.title = ggplot2::element_blank()
     )
 
@@ -840,7 +857,7 @@ if (length(panels)) {
     ggplot2::theme(legend.position = "bottom")
   diff_fig <- diff_fig + patchwork::plot_annotation(
     caption = DATASET_CAPTION,
-    theme = ggplot2::theme(plot.caption = ggplot2::element_text(size = 11, hjust = 0))
+    theme = ggplot2::theme(plot.caption = ggplot2::element_text(size = 13, hjust = 0))
   )
 
   w <- 11 * min(DIFF_NCOL, length(panels))
@@ -872,7 +889,7 @@ for (ds in diff_datasets) {
     ggplot2::theme(legend.position = "bottom")
   single <- single + patchwork::plot_annotation(
     caption = DATASET_CAPTION,
-    theme = ggplot2::theme(plot.caption = ggplot2::element_text(size = 11, hjust = 0))
+    theme = ggplot2::theme(plot.caption = ggplot2::element_text(size = 13, hjust = 0))
   )
 
   save_plot(single, file.path(DIF_DIR, paste0("difference_", ds)),
@@ -919,7 +936,7 @@ for (ds in ds_levels) {
       data = s,
       ggplot2::aes(x = lim[1], y = lim[2], label = label),
       inherit.aes = FALSE, hjust = 0, vjust = 1,
-      size = 2.7, lineheight = 0.95
+      size = 3.0, lineheight = 0.95
     ) +
     ggplot2::scale_colour_manual(values = pal, drop = FALSE, guide = "none") +
     ggplot2::facet_grid(method ~ celltype) +
@@ -930,13 +947,13 @@ for (ds in ds_levels) {
       y = "Estimated proportion",
       caption = DATASET_CAPTION
     ) +
-    ggplot2::theme_bw(base_size = 11) +
+    ggplot2::theme_bw(base_size = 13) +
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       strip.background = ggplot2::element_rect(fill = "grey92", colour = NA),
-      strip.text.y = ggplot2::element_text(angle = 0, face = "bold", size = 8),
-      strip.text.x = ggplot2::element_text(face = "bold", size = 8),
-      axis.text = ggplot2::element_text(size = 8),
+      strip.text.y = ggplot2::element_text(angle = 0, face = "bold", size = 10),
+      strip.text.x = ggplot2::element_text(face = "bold", size = 10),
+      axis.text = ggplot2::element_text(size = 10),
       plot.title = ggplot2::element_text(face = "plain", hjust = 0.5),
       plot.caption = ggplot2::element_text(size = 10, hjust = 0)
     )

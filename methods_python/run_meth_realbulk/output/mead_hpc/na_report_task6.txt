@@ -1,0 +1,10 @@
+MEAD real bulk run - NA report
+reference: /mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution/data/data_derived/real_bulk/pbmc6k_8k_10k_combined_processed.RDS
+cell types removed: Dendritics
+NA values in ci_l / ci_r were replaced with the corresponding p_hat estimate.
+
+# session 2026-10-24 00:11:56
+dataset	ci_level	n_samples	n_celltypes	n_cells	na_ci_l	na_ci_r	na_p_hat	na_se
+SDY67_scaden	95	12	6	72	0	0	0	0
+SDY67_scaden	90	12	6	72	0	0	0	0
+SDY67_scaden	80	12	6	72	0	0	0	0
