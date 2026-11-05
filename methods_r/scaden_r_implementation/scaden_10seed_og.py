@@ -296,7 +296,14 @@ def run_one_seed(processed, seed):
     )
 
     print("Scaden train")
-    if OVERWRITE or not any(model_dir.iterdir()):
+    required_models = ("m256", "m512", "m1024")
+
+    model_complete = all(
+        (model_dir / model / "genes.txt").is_file()
+        and (model_dir / model / "saved_model.pb").is_file()
+        for model in required_models
+    )
+    if OVERWRITE or not model_complete:
         training(
             data_path=str(processed["processed_path"]),
             train_datasets=TRAIN_DATASETS,
