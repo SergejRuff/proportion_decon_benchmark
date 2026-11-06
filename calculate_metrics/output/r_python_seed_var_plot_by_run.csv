@@ -9,6 +9,7 @@
 "tape_persample","pseudobulk_run_10",0.944866994164022,0.6049
 "dissect","pseudobulk_run_10",1.00599356404751,0.4909
 "omicstweezer","pseudobulk_run_10",0.939214172180643,0.6096
+"scaden","pseudobulk_run_2",0.965132919277688,0.5615
 "tape_overall","pseudobulk_run_2",0.892612821917352,0.7161
 "tape_persample","pseudobulk_run_2",0.944071823550861,0.6126
 "dissect","pseudobulk_run_2",1.02163810695109,0.4714
