@@ -146,6 +146,17 @@ hp_transfer_wu_labels <- function(healthy, tumour, config) {
   )
 }
 
+hp_drop_small_donor_groups <- function(cells, cell_metadata, min_cells, label) {
+  group <- paste(cell_metadata[cells, "donor_id"], cell_metadata[cells, "cell_type"], sep = " | ")
+  group_size <- table(group)
+  small_groups <- names(group_size)[group_size < min_cells]
+  if (length(small_groups)) {
+    hp_log(label, ": removing ", sum(group %in% small_groups), " cells in donor x cell-type groups with < ",
+           min_cells, " cells (", paste(sprintf("%s: %d", small_groups, group_size[small_groups]), collapse = "; "), ")")
+  }
+  cells[!group %in% small_groups]
+}
+
 hp_filter_genes_by_detection <- function(counts, min_cells) {
   detected <- Matrix::rowSums(counts > 0)
   rownames(counts)[detected >= min_cells]

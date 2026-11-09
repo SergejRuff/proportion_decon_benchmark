@@ -20,7 +20,7 @@ source(
 date_str <- format(Sys.Date(), "%d%b%Y")
 
 pretty_method <- function(x) {
-  tools::toTitleCase(gsub("_", " ", .std_names(x)))
+  method_display_name(.std_names(x))
 }
 
 date_str <- format(Sys.Date(), "%d%b%Y")
@@ -358,7 +358,10 @@ evaluate_method_dir <- function(method,
   list(
     excel   = output_excel_path,
     scatter = do.call(rbind, scatter_parts),
-    stats   = panel_stats
+    stats   = panel_stats,
+    # per-run tables for the summary grid (plot_metrics_summary_grid)
+    tables  = list(rmse = rmse_df, pearson = pearson_df,
+                   means = mean_per_run_df, jsd = jsd_sample_long)
   )
 }
 
@@ -389,6 +392,7 @@ evaluate_all_methods <- function(pred_root,
   files <- list()
   scatter <- list()
   stats <- list()
+  tables <- list()
 
   for (method in names(method_spec)) {
     spec <- method_spec[[method]]
@@ -409,6 +413,7 @@ evaluate_all_methods <- function(pred_root,
     files[[method]]   <- res$excel
     scatter[[method]] <- res$scatter
     stats[[method]]   <- res$stats
+    tables[[method]]  <- res$tables
 
     gc(verbose = FALSE)
   }
@@ -422,7 +427,8 @@ evaluate_all_methods <- function(pred_root,
   list(
     files   = files,
     scatter = do.call(rbind, scatter),
-    stats   = do.call(rbind, stats)
+    stats   = do.call(rbind, stats),
+    tables  = tables
   )
 }
 
@@ -572,6 +578,20 @@ if (!is.null(scatter_plot)) {
 }
 
 plots$Truth_vs_estimate <- scatter_plot
+
+# ---------------------------------------------------------------------------
+# Summary grid: mean Pearson / RMSE bars, per-cell-type Pearson and RMSE
+# tables (mean +/- SD across runs) and the per-sample JSD table. Best method
+# per row in bold, second best underlined.
+# ---------------------------------------------------------------------------
+
+summary_grid <- plot_metrics_summary_grid(
+  tables       = file_list$tables,
+  dataset_name = DATASET_NAME,
+  path_no_ext  = pp("_summary_grid")
+)
+
+plots$Summary_grid <- summary_grid$plot
 
 message("\n[DONE] combined matrix: ", combined)
 message("[DONE] per-method workbooks: ", PER_METHOD_DIR)

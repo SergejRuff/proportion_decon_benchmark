@@ -24,12 +24,12 @@ FIG_W <- 14
 FIG_H <- 7
 FIG_DPI <- 300
 METHOD_NAMES <- c(
-  dissect = "Dissect", omicstweezer = "Omicstweezer", scaden = "Scaden",
-  tape_overall = "Tape Overall", tape_persample = "Tape Persample"
+  dissect = "DISSECT", omicstweezer = "OmicsTweezer", scaden = "Scaden",
+  tape_overall = "TAPE (overall)", tape_persample = "TAPE (per sample)"
 )
 METHOD_COLS <- c(
-  "Dissect" = "#66CCEE", "Omicstweezer" = "#CCBB44", "Scaden" = "#EE6677",
-  "Tape Overall" = "#AA3377", "Tape Persample" = "#D081A8"
+  "DISSECT" = "#66CCEE", "OmicsTweezer" = "#CCBB44", "Scaden" = "#EE6677",
+  "TAPE (overall)" = "#AA3377", "TAPE (per sample)" = "#D081A8"
 )
 RARE_THRESHOLDS <- c(0.05, 0.01, 0.001)
 RARE_LABELS <- c("5%", "1%", "0.1%")

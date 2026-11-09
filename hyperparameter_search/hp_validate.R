@@ -33,6 +33,23 @@ hp_validate_dataset <- function(config, dataset, references, signature, main_cel
     sizes <- hp_perturbation_sizes(nrow(bulk), config)
     cells_per_sample_table <- table(factor(sampled_cells$sample_id, levels = colnames(bulk)))
     unperturbed_rows <- setdiff(rownames(bulk), selection$gene)
+    reference <- references[[split_name]]
+    true_types <- reference$cell_metadata[sampled_cells$cell_id, "cell_type"]
+    observed_type_counts <- as.matrix(table(
+      factor(sampled_cells$sample_id, levels = colnames(bulk)),
+      factor(true_types, levels = colnames(proportions))
+    ))
+    claimed_type_counts <- round(proportions * cells_expected)
+    rebuild_selection <- Matrix::sparseMatrix(
+      i = match(sampled_cells$cell_id, colnames(reference$counts)),
+      j = match(sampled_cells$sample_id, colnames(bulk)),
+      x = 1,
+      dims = c(ncol(reference$counts), ncol(bulk))
+    )
+    rebuilt_bulk <- as.matrix(reference$counts[rownames(bulk), , drop = FALSE] %*% rebuild_selection)
+    n_mislabelled_samples <- sum(rowSums(abs(observed_type_counts - claimed_type_counts)) > 0)
+    max_rebuild_difference <- max(abs(rebuilt_bulk - bulk))
+    rm(rebuild_selection, rebuilt_bulk)
 
     checks[[length(checks) + 1]] <- rbind(
       hp_check(paste0(prefix, "number of pseudobulks"), ncol(bulk) == n_expected && nrow(proportions) == n_expected,
@@ -43,6 +60,10 @@ hp_validate_dataset <- function(config, dataset, references, signature, main_cel
                all(cells_per_sample_table == cells_expected), paste(range(cells_per_sample_table), collapse = "-")),
       hp_check(paste0(prefix, "proportions equal sampled cell fractions"),
                max(abs(proportions * cells_expected - round(proportions * cells_expected))) < 1e-8, ""),
+      hp_check(paste0(prefix, "true cell types of sampled cells match ground truth"),
+               n_mislabelled_samples == 0, paste(n_mislabelled_samples, "samples differ")),
+      hp_check(paste0(prefix, "bulk equals summed counts of the logged cells"),
+               max_rebuild_difference == 0, max_rebuild_difference),
       hp_check(paste0(prefix, "sample identifiers match (bulk, proportions, augmented)"),
                identical(colnames(bulk), rownames(proportions)) &&
                  identical(colnames(augmented_bulk), colnames(bulk)) &&

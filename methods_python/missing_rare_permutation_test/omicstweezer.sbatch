@@ -6,7 +6,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=48:00:00
-#SBATCH --array=0-79
+#SBATCH --array=0-7
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -27,9 +27,9 @@ exec > "${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 trap 'rc=$?; echo "Finished:   $(date) (exit ${rc})"' EXIT
 
 case "${BENCHMARK}" in
-  noise|missing|rare) ;;
+  baseline|noise|missing|rare|shift) ;;
   all) echo "array task ${SLURM_ARRAY_TASK_ID} is beyond the last benchmark task, nothing to do"; exit 0 ;;
-  *) echo "usage: sbatch omicstweezer.sbatch [noise|missing|rare]   (no argument: noise only, --array=0-79; submit.sh selects unfinished tasks)" >&2; exit 1 ;;
+  *) echo "usage: sbatch omicstweezer.sbatch [baseline|noise|missing|rare|shift]   (no argument: noise; submit.sh selects unfinished tasks)" >&2; exit 1 ;;
 esac
 
 unset PYTHONHOME

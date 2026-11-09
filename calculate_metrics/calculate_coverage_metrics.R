@@ -75,15 +75,15 @@ N_SIM <- 10000L
 SEED <- 1L
 
 METHOD_LEVELS <- c(
-  "Quasar",
-  "Mead",
-  "Rnasieve"
+  "QUASAR",
+  "MEAD",
+  "RNA-Sieve"
 )
 
 METHOD_COLS <- c(
-  "Quasar"   = "#332288",
-  "Mead"     = "#44AA99",
-  "Rnasieve" = "#882255"
+  "QUASAR"   = "#332288",
+  "MEAD"     = "#44AA99",
+  "RNA-Sieve" = "#882255"
 )
 
 
@@ -813,7 +813,7 @@ generate_quasar_intervals <- function(
       upper = hi,
       gt = gt,
       dataset = dataset,
-      method = "Quasar",
+      method = "QUASAR",
       level = level
     )
 
@@ -892,7 +892,7 @@ load_mead_level <- function(
     ),
     gt = gt,
     dataset = dataset,
-    method = "Mead",
+    method = "MEAD",
     level = level
   )
 }
@@ -1366,7 +1366,7 @@ load_rnasieve_level <- function(
     upper = ci$upper,
     gt = gt,
     dataset = dataset,
-    method = "Rnasieve",
+    method = "RNA-Sieve",
     level = level
   )
 }
@@ -1861,7 +1861,7 @@ make_coverage_plot <- function(
     ground_truth_proportions = x$gt
   )
 
-  if (method == "Quasar") {
+  if (method == "QUASAR") {
 
     quasar_coverage_plot(
       test_d = test_d,
@@ -1876,7 +1876,7 @@ make_coverage_plot <- function(
       coverage_show = "pi",
       y_scale = "unit",
       sort_by = "mean",
-      color_pi = METHOD_COLS[["Quasar"]],
+      color_pi = METHOD_COLS[["QUASAR"]],
       title = paste0(
         dataset,
         " — Quasar — ",

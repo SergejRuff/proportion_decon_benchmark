@@ -7,10 +7,10 @@ import pandas as pd
 
 PROJ = Path("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 
-BENCH_DATA = PROJ / "data/data_derived/covid_immune_atlas/missing_rare_permutation"
-BENCH_OUT = PROJ / "output/missing_rare_permutation"
+BENCH_DATA = PROJ / "data/data_derived/covid_immune_atlas/missing_rare_permutation_v2"
+BENCH_OUT = PROJ / "output/missing_rare_permutation_v2"
 
-BENCHMARKS = ("noise", "missing", "rare")
+BENCHMARKS = ("baseline", "noise", "missing", "rare", "shift")
 
 # Never replace completed predictions, even if an old job environment requests it.
 OVERWRITE = False
@@ -33,9 +33,7 @@ def read_task(argv=None):
 
     task_id = int(raw_id)
 
-    manifest_file = BENCH_DATA / (
-        "manifest_noise_decode.tsv" if benchmark == "noise" else f"manifest_{benchmark}.tsv"
-    )
+    manifest_file = BENCH_DATA / f"manifest_{benchmark}.tsv"
     if not manifest_file.exists():
         raise FileNotFoundError(f"manifest not found: {manifest_file}")
 

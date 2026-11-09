@@ -675,14 +675,54 @@ if (!exists("ensure_dir")) {
   tolower(trimws(nm))
 }
 
+# Display names used in every figure and table. Lookup is by lower-case
+# alphanumerics, so raw keys ("tape_overall"), title-cased forms ("Tape
+# Overall") and display names ("TAPE (overall)") all map to the same label.
+METHOD_DISPLAY_NAMES <- c(
+  quasar             = "QUASAR",
+  bayesprism         = "BayesPrism",
+  dissect            = "DISSECT",
+  music              = "MuSiC",
+  mead               = "MEAD",
+  omicstweezer       = "OmicsTweezer",
+  scaden             = "Scaden",
+  rnasieve           = "RNA-Sieve",
+  tape               = "TAPE",
+  tapeoverall        = "TAPE (overall)",
+  tapepersample      = "TAPE (per sample)",
+  tapehighresolution = "TAPE (per sample)",
+  tapehighres        = "TAPE (per sample)"
+)
+
+method_display_name <- function(x) {
+  key <- tolower(gsub("[^A-Za-z0-9]", "", x))
+  out <- unname(METHOD_DISPLAY_NAMES[key])
+  ifelse(is.na(out), tools::toTitleCase(gsub("_", " ", x)), out)
+}
+
+# One colour per method, shared by all figures of the project.
+METHOD_COLOURS <- c(
+  "QUASAR"            = "#332288",
+  "BayesPrism"        = "#4477AA",
+  "DISSECT"           = "#66CCEE",
+  "MuSiC"             = "#228833",
+  "OmicsTweezer"      = "#CCBB44",
+  "Scaden"            = "#EE6677",
+  "TAPE"              = "#AA3377",
+  "TAPE (overall)"    = "#AA3377",
+  "TAPE (per sample)" = "#D081A8",
+  "MEAD"              = "#44AA99",
+  "RNA-Sieve"         = "#882255"
+)
+
 .pretty_method <- function(x) {
-  tools::toTitleCase(gsub("_", " ", x))
+  method_display_name(x)
 }
 
 order_methods_common <- function(methods) {
   methods <- unique(.pretty_method(methods))
-  if ("Quasar" %in% methods) {
-    c("Quasar", sort(setdiff(methods, "Quasar")))
+  if ("QUASAR" %in% methods) {
+    c("QUASAR", sort(setdiff(methods, "QUASAR")))
   } else {
     sort(methods)
   }
@@ -693,15 +733,7 @@ order_methods_common <- function(methods) {
 make_method_palette <- function(methods) {
   method_order <- order_methods_common(methods)
 
-  fixed_cols <- c(
-    "Quasar"       = "#332288",
-    "Bayesprism"   = "#4477AA",
-    "Dissect"      = "#66CCEE",
-    "Music"        = "#228833",
-    "Omicstweezer" = "#CCBB44",
-    "Scaden"       = "#EE6677",
-    "Tape"         = "#AA3377"
-  )
+  fixed_cols <- METHOD_COLOURS
 
   missing_methods <- setdiff(method_order, names(fixed_cols))
 
@@ -723,10 +755,10 @@ make_method_palette <- function(methods) {
 make_heatmap_method_positions <- function(methods, gap_after_quasar = 0.45) {
   method_order <- order_methods_common(methods)
 
-  if ("Quasar" %in% method_order && length(method_order) > 1) {
-    others <- setdiff(method_order, "Quasar")
+  if ("QUASAR" %in% method_order && length(method_order) > 1) {
+    others <- setdiff(method_order, "QUASAR")
     x_pos <- c(
-      "Quasar" = 1,
+      "QUASAR" = 1,
       stats::setNames(seq(2 + gap_after_quasar,
                           by = 1,
                           length.out = length(others)), others)
@@ -1683,4 +1715,294 @@ generate_metrics_plots <- function(combined_excel_path,
     JSD_table       = jsd_gt,
     method_palette  = method_pal
   )
+}
+
+
+# =============================================================================
+# Summary grid (combine_all_covid_results.R / combine_results_mismatch.R)
+#
+#   A | B : mean Pearson r and mean RMSE per method (bars, mean +/- SD across
+#           runs; the per-run value is the mean across cell types returned by
+#           quasar_prop_metrics as element "mean").
+#   C     : one table, cell types x methods, split into a Pearson r and an RMSE
+#           section; each cell mean +/- SD across runs.
+#   D     : per-sample JSD table (mean, SD per method).
+#   In every table row the best method is bold and the runner-up underlined.
+#
+# `tables` is a named list (one entry per method) with
+#   $rmse, $pearson : runs x cell types matrices
+#   $means          : data frame, one row per run, columns named like the
+#                     quasar_prop_metrics elements (cell_type_rmse, ...)
+#   $jsd            : data frame with a column `jsd` (one row per sample)
+# =============================================================================
+
+# "b cell" -> "B cell", "cd4 t cell" -> "CD4 T cell", "natural killer cell" kept.
+pretty_celltype <- function(x) {
+  upper_words <- c("b", "t", "nk", "nkt", "dc", "pdc", "mdc", "ilc", "mait", "hsc", "gdt")
+  vapply(strsplit(tolower(trimws(gsub("[._]+", " ", x))), " +"), function(w) {
+    w[w %in% upper_words] <- toupper(w[w %in% upper_words])
+    w <- ifelse(grepl("^cd[0-9]+[a-z]*$", w), toupper(w), w)
+    paste(w, collapse = " ")
+  }, character(1))
+}
+
+plot_metrics_summary_grid <- function(tables, dataset_name, path_no_ext,
+                                      digits = 3, base_size = 15) {
+  tables <- Filter(Negate(is.null), tables)
+  if (!length(tables)) return(NULL)
+
+  methods <- .pretty_method(names(tables))
+  names(tables) <- methods
+  methods <- order_methods_common(methods)
+  pal <- make_method_palette(methods)
+  n_m <- length(methods)
+  num <- paste0("%.", digits, "f")
+  text_size <- base_size / 3.3            # ggplot size (mm) for table numbers
+  text_pt <- text_size * ggplot2::.pt     # same in points
+
+  sd_or_na <- function(x) {
+    x <- x[is.finite(x)]
+    if (length(x) < 2L) NA_real_ else stats::sd(x)
+  }
+  mean_or_na <- function(x) {
+    x <- x[is.finite(x)]
+    if (length(x)) mean(x) else NA_real_
+  }
+
+  # rank 1 = best, 2 = runner-up within each group; ties keep method order
+  rank_in_group <- function(value, group, higher) {
+    rank <- integer(length(value))
+    for (g in unique(group)) {
+      k <- which(group == g & is.finite(value))
+      if (!length(k)) next
+      ord <- k[order(if (higher) -value[k] else value[k])]
+      rank[ord[1]] <- 1L
+      if (length(ord) >= 2L) rank[ord[2]] <- 2L
+    }
+    rank
+  }
+
+  # Rendered width of labels in inches (sizes underlines to the text).
+  text_width_in <- function(labels, fontsize, bold = FALSE) {
+    grDevices::pdf(NULL)
+    on.exit(grDevices::dev.off())
+    vapply(labels, function(l) {
+      g <- grid::textGrob(l, gp = grid::gpar(fontsize = fontsize, fontface = if (bold) 2 else 1))
+      grid::convertWidth(grid::grobWidth(g), "inches", valueOnly = TRUE)
+    }, numeric(1))
+  }
+
+  # Shared look of both tables: white, bold header, one rule below the header.
+  table_theme <- ggplot2::theme_void(base_size = base_size) +
+    ggplot2::theme(plot.margin = ggplot2::margin(6, 12, 6, 12))
+
+  # --- data -------------------------------------------------------------------
+  overall <- do.call(rbind, lapply(methods, function(m) {
+    mm <- tables[[m]]$means
+    data.frame(
+      method = m,
+      metric = c("pearson", "rmse"),
+      mean = c(mean_or_na(mm$pearson_celltype_cor), mean_or_na(mm$cell_type_rmse)),
+      sd   = c(sd_or_na(mm$pearson_celltype_cor), sd_or_na(mm$cell_type_rmse)),
+      stringsAsFactors = FALSE
+    )
+  }))
+  overall$method <- factor(overall$method, levels = methods)
+
+  per_celltype <- function(key) {
+    do.call(rbind, lapply(methods, function(m) {
+      x <- as.matrix(tables[[m]][[key]])
+      data.frame(
+        method = m,
+        celltype = pretty_celltype(colnames(x)),
+        mean = apply(x, 2, mean_or_na),
+        sd = apply(x, 2, sd_or_na),
+        stringsAsFactors = FALSE
+      )
+    }))
+  }
+
+  jsd <- do.call(rbind, lapply(methods, function(m) {
+    x <- tables[[m]]$jsd$jsd
+    x <- x[is.finite(x)]
+    if (!length(x)) return(NULL)
+    data.frame(method = m, mean = mean(x), sd = sd_or_na(x), n = length(x),
+               stringsAsFactors = FALSE)
+  }))
+
+  # --- figure size ---------------------------------------------------------------
+  pearson_ct <- per_celltype("pearson")
+  rmse_ct    <- per_celltype("rmse")
+  celltypes  <- sort(unique(c(pearson_ct$celltype, rmse_ct$celltype)))
+  n_ct <- length(celltypes)
+
+  label_in <- max(text_width_in(celltypes, base_size - 1))
+  col_in   <- 1.15                                    # one method column
+  gap      <- 0.8                                     # space between sections (columns)
+  width    <- max(18, (2 * n_m + gap) * col_in + label_in + 1.2)
+
+  bar_h <- 5
+  tab_h <- 0.62 * n_ct + 1.9
+  jsd_h <- 0.36 * n_m + 1.0
+  height <- bar_h + tab_h + jsd_h + 0.8
+
+  # --- A | B: bars ------------------------------------------------------------------
+  bar_panel <- function(metric, ylab) {
+    d <- overall[overall$metric == metric & is.finite(overall$mean), ]
+    if (!nrow(d)) return(patchwork::plot_spacer())
+    spread <- ifelse(is.na(d$sd), 0, d$sd)
+    top <- max(d$mean + spread, na.rm = TRUE)
+    d$label <- ifelse(is.na(d$sd), sprintf(num, d$mean),
+                      sprintf(paste0(num, "\n± ", num), d$mean, d$sd))
+    ggplot2::ggplot(d, ggplot2::aes(x = method, y = mean, fill = method)) +
+      ggplot2::geom_col(width = 0.72) +
+      ggplot2::geom_errorbar(ggplot2::aes(ymin = pmax(mean - spread, 0), ymax = mean + spread),
+                             width = 0.25, linewidth = 0.5, colour = "grey25") +
+      ggplot2::geom_text(ggplot2::aes(y = mean + spread, label = label),
+                         vjust = -0.3, size = base_size / 3.6, lineheight = 0.9,
+                         colour = "grey10") +
+      ggplot2::scale_fill_manual(values = pal, drop = FALSE, guide = "none") +
+      ggplot2::scale_y_continuous(limits = c(0, top * 1.28),
+                                  expand = ggplot2::expansion(mult = c(0, 0))) +
+      ggplot2::labs(x = NULL, y = ylab) +
+      ggplot2::theme_bw(base_size = base_size) +
+      ggplot2::theme(
+        panel.grid.minor = ggplot2::element_blank(),
+        panel.grid.major.x = ggplot2::element_blank(),
+        axis.text.x = ggplot2::element_text(angle = 40, hjust = 1, size = base_size - 2,
+                                            colour = "black"),
+        axis.text.y = ggplot2::element_text(size = base_size - 3, colour = "black")
+      )
+  }
+
+  # --- C: one table, Pearson r section | RMSE section ------------------------------
+  celltype_table <- function() {
+    x_p <- seq_len(n_m)
+    x_r <- n_m + gap + seq_len(n_m)
+    x_max <- max(x_r) + 0.5
+    sep_x <- n_m + 0.5 + gap / 2
+
+    cells <- rbind(
+      transform(pearson_ct, section = "pearson", x = x_p[match(method, methods)],
+                rank = rank_in_group(pearson_ct$mean, pearson_ct$celltype, higher = TRUE)),
+      transform(rmse_ct, section = "rmse", x = x_r[match(method, methods)],
+                rank = rank_in_group(rmse_ct$mean, rmse_ct$celltype, higher = FALSE))
+    )
+    cells$y <- n_ct + 1L - match(cells$celltype, celltypes)
+    cells$face <- ifelse(cells$rank == 1L, "bold", "plain")
+    cells$mean_label <- ifelse(is.finite(cells$mean), sprintf(num, cells$mean), "")
+    cells$sd_label <- ifelse(is.finite(cells$sd), sprintf(paste0("± ", num), cells$sd), "")
+
+    # underline width = rendered width of a number, converted to x units
+    panel_in <- width - label_in - 0.9
+    units_per_in <- (x_max - 0.5) / panel_in
+    ul_half <- text_width_in(sprintf(num, 0.123), text_pt) * units_per_in / 2
+    ul <- cells[cells$rank == 2L & nzchar(cells$mean_label), , drop = FALSE]
+
+    head_y  <- n_ct + 0.95
+    group_y <- n_ct + 1.95
+    heads <- data.frame(x = c(x_p, x_r), label = sub(" ", "\n", rep(methods, 2)))
+    groups <- data.frame(x = c(mean(x_p), mean(x_r)), label = c("Pearson r", "RMSE"),
+                         x0 = c(min(x_p) - 0.4, min(x_r) - 0.4),
+                         x1 = c(max(x_p) + 0.4, max(x_r) + 0.4))
+
+    ggplot2::ggplot(cells) +
+      ggplot2::geom_text(ggplot2::aes(x = x, y = y + 0.16, label = mean_label, fontface = face),
+                         size = text_size, colour = "black") +
+      ggplot2::geom_text(ggplot2::aes(x = x, y = y - 0.21, label = sd_label, fontface = face),
+                         size = text_size * 0.8, colour = "grey30") +
+      ggplot2::geom_segment(data = ul, ggplot2::aes(x = x - ul_half, xend = x + ul_half,
+                                                    y = y - 0.02, yend = y - 0.02),
+                            linewidth = 0.5, colour = "black") +
+      ggplot2::geom_text(data = heads, ggplot2::aes(x = x, y = head_y, label = label),
+                         size = text_size, fontface = "bold", lineheight = 0.9, colour = "black") +
+      ggplot2::geom_text(data = groups, ggplot2::aes(x = x, y = group_y, label = label),
+                         size = text_size * 1.1, fontface = "bold", colour = "black") +
+      ggplot2::geom_segment(data = groups, ggplot2::aes(x = x0, xend = x1,
+                                                        y = group_y - 0.35, yend = group_y - 0.35),
+                            linewidth = 0.5, colour = "grey40") +
+      ggplot2::geom_hline(yintercept = n_ct + 0.5, linewidth = 0.5, colour = "grey40") +
+      ggplot2::geom_segment(x = sep_x, xend = sep_x, y = 0.5, yend = group_y + 0.3,
+                            linewidth = 0.5, colour = "grey40") +
+      ggplot2::scale_x_continuous(expand = c(0, 0)) +
+      ggplot2::scale_y_continuous(breaks = rev(seq_len(n_ct)), labels = celltypes,
+                                  expand = c(0, 0)) +
+      ggplot2::coord_cartesian(xlim = c(0.5, x_max), ylim = c(0.45, n_ct + 2.4), clip = "off") +
+      table_theme +
+      ggplot2::theme(axis.text.y = ggplot2::element_text(size = base_size - 1, colour = "black",
+                                                         hjust = 0, margin = ggplot2::margin(r = 10)))
+  }
+
+  # --- D: JSD table --------------------------------------------------------------------
+  jsd_widths <- c(1, 1.3, 1)
+  jsd_table <- function(d) {
+    if (is.null(d) || !nrow(d)) return(patchwork::plot_spacer())
+    d$method <- factor(d$method, levels = methods)
+    d <- d[order(d$method), ]
+    n <- nrow(d)
+    d$y <- rev(seq_len(n))
+    d$rank <- rank_in_group(d$mean, rep(1L, n), higher = FALSE)
+    d$face <- ifelse(d$rank == 1L, "bold", "plain")
+    x_mean <- 2.3
+    x_sd <- 3.2
+    cols <- data.frame(x = c(1, x_mean, x_sd), label = c("Method", "Mean JSD", "SD"),
+                       hjust = c(0, 1, 1))
+    long <- rbind(
+      data.frame(x = 1,      y = d$y, label = as.character(d$method), hjust = 0, face = d$face),
+      data.frame(x = x_mean, y = d$y, label = sprintf(num, d$mean), hjust = 1, face = d$face),
+      data.frame(x = x_sd,   y = d$y, label = ifelse(is.na(d$sd), "", sprintf(num, d$sd)),
+                 hjust = 1, face = d$face)
+    )
+    x_lim <- c(0.9, 3.3)
+    panel_in <- width * jsd_widths[2] / sum(jsd_widths) - 0.4
+    units_per_in <- diff(x_lim) / panel_in
+    second <- d[d$rank == 2L, , drop = FALSE]
+    ul <- if (nrow(second)) {
+      lab <- long[long$y == second$y, ]
+      w <- text_width_in(lab$label, fontsize = text_pt) * units_per_in
+      data.frame(x = ifelse(lab$hjust == 0, lab$x, lab$x - w),
+                 xend = ifelse(lab$hjust == 0, lab$x + w, lab$x),
+                 y = second$y - 0.3)
+    } else data.frame(x = numeric(), xend = numeric(), y = numeric())
+
+    ggplot2::ggplot() +
+      ggplot2::geom_text(data = long, ggplot2::aes(x = x, y = y, label = label,
+                                                   hjust = hjust, fontface = face),
+                         size = text_size, colour = "black") +
+      ggplot2::geom_segment(data = ul, ggplot2::aes(x = x, xend = xend, y = y, yend = y),
+                            linewidth = 0.5, colour = "black") +
+      ggplot2::geom_text(data = cols, ggplot2::aes(x = x, y = n + 1, label = label, hjust = hjust),
+                         size = text_size, fontface = "bold", colour = "black") +
+      ggplot2::geom_hline(yintercept = n + 0.55, colour = "grey40", linewidth = 0.5) +
+      ggplot2::coord_cartesian(xlim = x_lim, ylim = c(0.5, n + 1.5), expand = FALSE) +
+      table_theme
+  }
+
+  # --- compose -----------------------------------------------------------------------
+  grid_plot <- patchwork::wrap_plots(
+    A = bar_panel("pearson", "Mean Pearson r"),
+    B = bar_panel("rmse", "Mean RMSE"),
+    C = patchwork::free(celltype_table()),   # its wide label column must not shift A
+    D = patchwork::wrap_plots(patchwork::plot_spacer(), jsd_table(jsd), patchwork::plot_spacer(),
+                              widths = jsd_widths),
+    design = "AB\nCC\nDD", heights = c(bar_h, tab_h, jsd_h)
+  ) +
+    patchwork::plot_annotation(
+      tag_levels = list(c("A", "B", "C", "D")),
+      caption = "Bold = best method, underlined = second best (per table row).",
+      theme = ggplot2::theme(plot.caption = ggplot2::element_text(size = base_size - 3,
+                                                                  colour = "grey30"))
+    ) &
+    ggplot2::theme(plot.tag = ggplot2::element_text(face = "bold", size = base_size + 3))
+
+  ggplot2::ggsave(paste0(path_no_ext, ".png"), grid_plot, width = width, height = height,
+                  dpi = 300, limitsize = FALSE, bg = "white")
+  ggplot2::ggsave(paste0(path_no_ext, ".pdf"), grid_plot, width = width, height = height,
+                  limitsize = FALSE, bg = "white",
+                  device = if (capabilities("cairo")) grDevices::cairo_pdf else grDevices::pdf)
+  ggplot2::ggsave(paste0(path_no_ext, ".tiff"), grid_plot, width = width, height = height,
+                  dpi = 300, compression = "lzw", limitsize = FALSE, bg = "white")
+  message(sprintf("[INFO] Summary grid (%.0f x %.0f in): %s.{png,pdf,tiff}", width, height, path_no_ext))
+
+  invisible(list(plot = grid_plot, overall = overall, jsd = jsd))
 }

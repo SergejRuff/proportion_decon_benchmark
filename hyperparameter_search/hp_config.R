@@ -30,6 +30,7 @@ hp_build_config <- function() {
     candidate_expression_quantile = 0.5,
     min_cells_per_gene = 10L,
     min_genes_per_cell = 200L,
+    min_cells_per_donor_type = 10L,
     max_mito_percent = 20,
     singler_reference_cells_per_label = 1000L,
     quasar_simulator_settings = list(

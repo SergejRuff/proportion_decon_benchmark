@@ -27,10 +27,6 @@ def pending_tasks(manifest, output_root, method):
         raise ValueError("Manifest task IDs must be contiguous and zero-based")
     pending = []
     for row in rows:
-        if row["benchmark"] == "noise" and not row["dataset"].startswith(
-            ("noise_uniform_genes", "noise_binary_genes")
-        ):
-            raise ValueError("Legacy noise manifest: run prepare_data.sbatch first")
         prediction = Path(output_root) / row["benchmark"] / directory / (row["dataset"] + suffix)
         if not prediction.exists():
             pending.append(row["task_id"])

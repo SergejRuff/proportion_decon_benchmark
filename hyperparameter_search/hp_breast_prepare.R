@@ -45,6 +45,11 @@ hp_prepare_breast_references <- function(config) {
   ]
   test_cells <- rownames(tumour$cell_metadata)[tumour$cell_metadata$cell_type %in% main_types]
 
+  min_group <- config$min_cells_per_donor_type
+  train_cells <- hp_drop_small_donor_groups(train_cells, healthy$cell_metadata, min_group, "train")
+  validation_cells <- hp_drop_small_donor_groups(validation_cells, healthy$cell_metadata, min_group, "validation")
+  test_cells <- hp_drop_small_donor_groups(test_cells, tumour$cell_metadata, min_group, "test")
+
   shared_genes <- intersect(rownames(healthy$counts), rownames(tumour$counts))
   hp_log("breast: ", length(shared_genes), " genes shared between GSE164898 (",
          nrow(healthy$counts), ") and GSE176078 (", nrow(tumour$counts), ")")

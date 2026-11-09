@@ -22,7 +22,7 @@ source(
   '/home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/help_met.R')
 
 .pretty_method <- function(x) {
-  tools::toTitleCase(gsub("_", " ", .std_names(x)))
+  method_display_name(.std_names(x))
 }
 
 set.seed(1)
@@ -107,17 +107,17 @@ stopifnot(!anyDuplicated(.pretty_method(names(METHOD_SPEC))))
 # ---------------------------------------------------------------------------
 
 METHOD_COLS <- c(
-  "Quasar"         = "#332288",
-  "Bayesprism"     = "#4477AA",
-  "Dissect"        = "#66CCEE",
-  "Music"          = "#228833",
-  "Omicstweezer"   = "#CCBB44",
+  "QUASAR"         = "#332288",
+  "BayesPrism"     = "#4477AA",
+  "DISSECT"        = "#66CCEE",
+  "MuSiC"          = "#228833",
+  "OmicsTweezer"   = "#CCBB44",
   "Scaden"         = "#EE6677",
-  "Tape"           = "#AA3377",
-  "Tape Overall"   = "#AA3377",
-  "Tape Persample" = "#D081A8",
-  "Mead"           = "#44AA99",
-  "Rnasieve"       = "#882255"
+  "TAPE"           = "#AA3377",
+  "TAPE (overall)"   = "#AA3377",
+  "TAPE (per sample)" = "#D081A8",
+  "MEAD"           = "#44AA99",
+  "RNA-Sieve"       = "#882255"
 )
 
 method_palette <- function(methods) {

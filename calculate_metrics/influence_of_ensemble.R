@@ -21,21 +21,21 @@ OUT_NAME <- "ensemble_influence"
 # output, so it cannot contribute to an ensemble-vs-single comparison.
 SOURCES <- list(
   omicstweezer = list(
-    label = "omicstweezer",
+    label = "OmicsTweezer",
     ens_root = file.path(PROJ, "output/omics_cov_10seeds/predictions"),
     ens_glob = "_omicstweezer_proportions.tsv$",
     per_model_root = file.path(PROJ, "output/omics_cov_10seeds/per_model"),
     per_model_glob = "\\.tsv$"
   ),
   dissect = list(
-    label = "dissect",
+    label = "DISSECT",
     ens_root = file.path(PROJ, "output/dissect_cov_10seeds/predictions"),
     ens_glob = "_dissect_fractions\\.tsv$",
     per_model_root = file.path(PROJ, "output/dissect_cov_10seeds/per_model"),
     per_model_glob = "^model_\\d+_actual_seed_\\d+\\.tsv$"
   ),
   scaden = list(
-    label = "scaden",
+    label = "Scaden",
     ens_root = file.path(PROJ, "output/scaden_cov_10seeds/predictions"),
     ens_glob = "_scaden_predictions\\.txt$",
     per_model_root = NULL,
@@ -467,7 +467,7 @@ if (!is.null(t2_summary)) {
 log_msg("Tables written to %s", OUT_TAB)
 
 
-meths <- names(available)
+meths <- unname(vapply(available, function(s) s$label, character(1)))
 meths <- meths[meths %in% unique(t1$method)]
 
 tag <- function(i) {
