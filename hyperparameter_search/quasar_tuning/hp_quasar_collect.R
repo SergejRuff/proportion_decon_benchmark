@@ -123,9 +123,16 @@ zoom_lower <- function(x) {
 x_lim <- c(min(results$rmse) - 0.04 * (zoom_upper(results$rmse) - min(results$rmse)), zoom_upper(results$rmse))
 y_lim <- c(zoom_lower(results$pearson), max(results$pearson) + 0.04 * (max(results$pearson) - zoom_lower(results$pearson)))
 
+best_label <- sprintf("Best configuration\nConsistency weight %s | Alignment weight %s\nLearning rate %s | Batch size %d\nRMSE %s | Pearson r %s | JSD %s",
+                      best$consistency_weight, best$alignment_weight, lr_label(best$lr), as.integer(best$batch_size),
+                      num(best$rmse), num(best$pearson), num(best$jsd))
+
 p_scatter <- ggplot(results, aes(x = rmse, y = pearson)) +
   geom_point(aes(colour = jsd), size = 1.8, alpha = 0.75) +
   geom_point(data = best, shape = 23, size = 5.5, stroke = 1.4, colour = "black", fill = best_colour) +
+  annotate("label", x = Inf, y = Inf,
+           label = best_label, hjust = 1, vjust = 1, size = base_size / 3.2, fill = "white",
+           lineheight = 1.05, label.padding = grid::unit(0.7, "lines")) +
   scale_colour_viridis_c(option = "viridis", direction = -1, name = "Mean JSD") +
   coord_cartesian(xlim = x_lim, ylim = y_lim) +
   labs(x = "Mean RMSE (validation, shifted)", y = "Mean Pearson r") +
@@ -173,7 +180,7 @@ cells <- data.frame(
   pearson = num(top$pearson, 4),
   jsd = num(top$jsd, 4)
 )
-x_pos <- c(1, 2, 3.05, 3.8, 4.55, 5.5, 6.45, 7.4)
+x_pos <- c(1, 2.25, 3.55, 4.75, 5.8, 6.85, 7.9, 8.9)
 table_long <- do.call(rbind, lapply(seq_along(cols), function(j) {
   data.frame(x = x_pos[j], y = top_n + 1 - seq_len(top_n), label = as.character(cells[[j]]),
              face = ifelse(seq_len(top_n) == 1L, "bold", "plain"))
@@ -183,10 +190,10 @@ header <- data.frame(x = x_pos, y = top_n + 1, label = cols)
 p_table <- ggplot() +
   geom_text(data = table_long, aes(x = x, y = y, label = label, fontface = face),
             size = base_size / 3.3, colour = "black") +
-  geom_text(data = header, aes(x = x, y = y, label = label), size = base_size / 3.3,
-            fontface = "bold", colour = "black") +
+  geom_text(data = header, aes(x = x, y = y + 0.1, label = label), size = base_size / 3.3,
+            fontface = "bold", colour = "black", lineheight = 0.9) +
   geom_hline(yintercept = top_n + 0.55, colour = "grey40", linewidth = 0.5) +
-  coord_cartesian(xlim = c(0.5, 7.9), ylim = c(0.4, top_n + 1.5), expand = FALSE) +
+  coord_cartesian(xlim = c(0.5, 9.4), ylim = c(0.4, top_n + 1.7), expand = FALSE) +
   theme_void(base_size = base_size) +
   theme(plot.margin = margin(6, 12, 6, 12))
 
