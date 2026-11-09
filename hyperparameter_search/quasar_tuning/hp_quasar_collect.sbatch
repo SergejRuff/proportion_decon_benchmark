@@ -1,7 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=quasar_hpo_collect
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=A100:1
+#SBATCH --partition=standard96s:shared,large96s
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=16G

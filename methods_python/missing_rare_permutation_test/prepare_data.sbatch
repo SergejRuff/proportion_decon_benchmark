@@ -1,11 +1,10 @@
 #!/bin/bash
 #SBATCH --job-name=mrp_prepare
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=1
+#SBATCH --partition=standard96s:shared,large96s
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
-#SBATCH --mem=250G
-#SBATCH --time=48:00:00
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=128G
+#SBATCH --time=24:00:00
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -34,11 +33,7 @@ for step in ${STEPS}; do
   esac
 done
 
-module load cuda/12.6.2 apptainer
-
-CUDA_HOME=$(dirname "$(dirname "$(which nvcc)")")
-
-export APPTAINERENV_LD_LIBRARY_PATH="${CUDA_HOME}/lib64:${LD_LIBRARY_PATH:-}"
+module load apptainer
 
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_JOB_ID})"
 echo "Steps:      ${STEPS}"
@@ -48,12 +43,10 @@ echo "CPUs:       ${SLURM_CPUS_PER_TASK}"
 echo "Memory:     ${SLURM_MEM_PER_NODE:-unset} MB"
 echo "Started:    $(date)"
 echo "Container:  ${SIF}"
-echo "CUDA_HOME:  ${CUDA_HOME}"
 echo "-------------------------------------------------------------------"
 
-apptainer exec --nv \
+apptainer exec \
   --bind "${PROJ}:${PROJ}" \
-  --bind "${CUDA_HOME}:${CUDA_HOME}" \
   --pwd "${CODE}" \
   "${SIF}" \
   bash -lc "

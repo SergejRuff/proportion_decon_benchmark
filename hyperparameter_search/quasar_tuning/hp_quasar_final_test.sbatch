@@ -4,8 +4,8 @@
 #SBATCH --gpus=A100:1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=64G
-#SBATCH --time=08:00:00
+#SBATCH --mem=32G
+#SBATCH --time=03:00:00
 #SBATCH --array=0-3
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
