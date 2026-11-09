@@ -1,7 +1,7 @@
 options(stringsAsFactors = FALSE, warn = 1)
 
 PROJ <- "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution"
-OUT_ROOT <- Sys.getenv("HP_OUT_ROOT", file.path(PROJ, "output", "quasar_hyperparameter_tuning"))
+OUT_ROOT <- Sys.getenv("HP_OUT_ROOT", file.path(PROJ, "output", "quasar_hyperparameter_tuning_dropout"))
 RESULT_DIR <- file.path(OUT_ROOT, "results")
 CELLTYPE_DIR <- file.path(OUT_ROOT, "per_celltype")
 METRIC_DIR <- file.path(OUT_ROOT, "metrics")
@@ -29,7 +29,7 @@ best <- results[1, ]
 
 per_ct <- read_all(CELLTYPE_DIR)
 if (!is.null(per_ct)) {
-  per_ct <- merge(grid[, c("config_id", "consistency_weight", "alignment_weight", "lr", "batch_size")], per_ct, by = "config_id")
+  per_ct <- merge(grid[, c("config_id", "consistency_weight", "alignment_weight", "lr", "batch_size", "dropout")], per_ct, by = "config_id")
 }
 
 metric_files <- list.files(METRIC_DIR, pattern = "_metrics\\.rds$", full.names = TRUE)
@@ -43,14 +43,15 @@ per_sample_jsd <- if (length(metric_files)) {
 } else NULL
 
 hyperparameters <- c(consistency_weight = "Consistency weight", alignment_weight = "Alignment weight", lr = "Learning rate",
-                     batch_size = "Batch size")
+                     batch_size = "Batch size", dropout = "Dropout")
 
 value_levels <- function(h) {
   switch(h,
     consistency_weight = unique(grid$consistency_weight[order(grid$consistency_index)]),
     alignment_weight = as.character(sort(unique(grid$alignment_weight))),
     lr = as.character(sort(unique(grid$lr), decreasing = TRUE)),
-    batch_size = as.character(sort(unique(grid$batch_size))))
+    batch_size = as.character(sort(unique(grid$batch_size))),
+    dropout = unique(grid$dropout[order(grid$dropout_index)]))
 }
 
 marginal <- do.call(rbind, lapply(names(hyperparameters), function(h) {
@@ -58,9 +59,9 @@ marginal <- do.call(rbind, lapply(names(hyperparameters), function(h) {
     r <- results[as.character(results[[h]]) == v, ]
     if (!nrow(r)) return(NULL)
     data.frame(hyperparameter = h, value = v, n_configs = nrow(r),
-               mean_rmse = mean(r$rmse), median_rmse = stats::median(r$rmse), best_rmse = min(r$rmse),
-               mean_pearson = mean(r$pearson), best_pearson = max(r$pearson),
-               mean_jsd = mean(r$jsd), best_jsd = min(r$jsd))
+               mean_rmse = mean(r$rmse, na.rm = TRUE), median_rmse = stats::median(r$rmse, na.rm = TRUE), best_rmse = min(r$rmse, na.rm = TRUE),
+               mean_pearson = mean(r$pearson, na.rm = TRUE), best_pearson = max(r$pearson, na.rm = TRUE),
+               mean_jsd = mean(r$jsd, na.rm = TRUE), best_jsd = min(r$jsd, na.rm = TRUE))
   }))
 }))
 
@@ -86,7 +87,7 @@ saveRDS(list(
 message("Finished configurations: ", nrow(results), " of ", nrow(grid))
 message("Failed (see ", FAILED_DIR, "): ", length(failed))
 message("Best (lowest RMSE): config ", best$config_id, " | consistency weight ", best$consistency_weight, " | alignment weight ", best$alignment_weight,
-        " | lr ", format(best$lr), " | batch ", best$batch_size,
+        " | lr ", format(best$lr), " | batch ", best$batch_size, " | dropout ", best$dropout,
         sprintf(" | RMSE %.4f | Pearson %.4f | JSD %.4f", best$rmse, best$pearson, best$jsd))
 
 needed <- c("ggplot2", "patchwork")
@@ -123,16 +124,16 @@ zoom_lower <- function(x) {
 x_lim <- c(min(results$rmse) - 0.04 * (zoom_upper(results$rmse) - min(results$rmse)), zoom_upper(results$rmse))
 y_lim <- c(zoom_lower(results$pearson), max(results$pearson) + 0.04 * (max(results$pearson) - zoom_lower(results$pearson)))
 
-best_label <- sprintf("Best configuration\nConsistency weight %s | Alignment weight %s\nLearning rate %s | Batch size %d\nRMSE %s | Pearson r %s | JSD %s",
+best_label <- sprintf("Best configuration\nConsistency weight %s | Alignment weight %s\nLearning rate %s | Batch size %d | Dropout %s\nRMSE %s | Pearson r %s | JSD %s",
                       best$consistency_weight, best$alignment_weight, lr_label(best$lr), as.integer(best$batch_size),
-                      num(best$rmse), num(best$pearson), num(best$jsd))
+                      best$dropout, num(best$rmse), num(best$pearson), num(best$jsd))
 
 p_scatter <- ggplot(results, aes(x = rmse, y = pearson)) +
   geom_point(aes(colour = jsd), size = 1.8, alpha = 0.75) +
   geom_point(data = best, shape = 23, size = 5.5, stroke = 1.4, colour = "black", fill = best_colour) +
   annotate("label", x = Inf, y = Inf,
-           label = best_label, hjust = 1, vjust = 1, size = base_size / 3.2, fill = "white",
-           lineheight = 1.05, label.padding = grid::unit(0.7, "lines")) +
+           label = best_label, hjust = 1, vjust = 1, size = 0.75 * base_size / 3.2, fill = "white",
+           lineheight = 1.05, label.padding = grid::unit(0.75 * 0.7, "lines")) +
   scale_colour_viridis_c(option = "viridis", direction = -1, name = "Mean JSD") +
   coord_cartesian(xlim = x_lim, ylim = y_lim) +
   labs(x = "Mean RMSE (validation, shifted)", y = "Mean Pearson r") +
@@ -169,18 +170,20 @@ p_effects <- ggplot(long, aes(x = value, y = rmse)) +
 
 top_n <- min(10L, nrow(results))
 top <- results[seq_len(top_n), ]
-cols <- c("Rank", "Consistency\nweight", "Alignment\nweight", "Learning\nrate", "Batch\nsize", "RMSE", "Pearson r", "JSD")
+cols <- c("Rank", "Consistency\nweight", "Alignment\nweight", "Learning\nrate", "Batch\nsize", "Dropout", "RMSE", "Pearson r", "JSD")
 cells <- data.frame(
   rank = seq_len(top_n),
   consistency = top$consistency_weight,
   alignment = as.character(top$alignment_weight),
   lr = lr_label(top$lr),
   batch = as.character(top$batch_size),
+  dropout = top$dropout,
   rmse = num(top$rmse, 4),
   pearson = num(top$pearson, 4),
   jsd = num(top$jsd, 4)
 )
-x_pos <- c(1, 2.25, 3.55, 4.75, 5.8, 6.85, 7.9, 8.9)
+col_widths <- c(0.75, 1.55, 1.4, 1.25, 0.95, 1.85, 1.1, 1.2, 1)
+x_pos <- cumsum(col_widths) - col_widths / 2
 table_long <- do.call(rbind, lapply(seq_along(cols), function(j) {
   data.frame(x = x_pos[j], y = top_n + 1 - seq_len(top_n), label = as.character(cells[[j]]),
              face = ifelse(seq_len(top_n) == 1L, "bold", "plain"))
@@ -189,17 +192,48 @@ header <- data.frame(x = x_pos, y = top_n + 1, label = cols)
 
 p_table <- ggplot() +
   geom_text(data = table_long, aes(x = x, y = y, label = label, fontface = face),
-            size = base_size / 3.3, colour = "black") +
-  geom_text(data = header, aes(x = x, y = y + 0.1, label = label), size = base_size / 3.3,
+            size = base_size / 3.7, colour = "black") +
+  geom_text(data = header, aes(x = x, y = y + 0.1, label = label), size = base_size / 3.7,
             fontface = "bold", colour = "black", lineheight = 0.9) +
   geom_hline(yintercept = top_n + 0.55, colour = "grey40", linewidth = 0.5) +
-  coord_cartesian(xlim = c(0.5, 9.4), ylim = c(0.4, top_n + 1.7), expand = FALSE) +
+  coord_cartesian(xlim = c(-0.05, sum(col_widths) + 0.05), ylim = c(0.4, top_n + 1.7), expand = FALSE) +
   theme_void(base_size = base_size) +
   theme(plot.margin = margin(6, 12, 6, 12))
 
-figure <- patchwork::wrap_plots(A = p_scatter, C = p_table, B = p_effects,
-                                design = "AC\nBB", widths = c(1.15, 1), heights = c(1, 0.85)) +
-  patchwork::plot_annotation(tag_levels = list(c("A", "C", "B"))) &
+dropout_levels <- value_levels("dropout")
+dropout_colours <- setNames(c("grey35", "#0072B2", "#D55E00")[seq_along(dropout_levels)], dropout_levels)
+others <- setdiff(names(hyperparameters), "dropout")
+
+interaction <- do.call(rbind, lapply(others, function(h) {
+  levels_h <- value_levels(h)
+  do.call(rbind, lapply(levels_h, function(v) {
+    do.call(rbind, lapply(dropout_levels, function(d) {
+      r <- results[as.character(results[[h]]) == v & results$dropout == d, ]
+      if (!nrow(r) || all(is.na(r$rmse))) return(NULL)
+      data.frame(hyperparameter = hyperparameters[[h]], value = if (h == "lr") lr_label(v) else v,
+                 dropout = d, best_rmse = min(r$rmse, na.rm = TRUE))
+    }))
+  }))
+}))
+interaction$hyperparameter <- factor(interaction$hyperparameter, levels = unname(hyperparameters[others]))
+interaction$value <- factor(interaction$value, levels = unique(level_order))
+interaction$dropout <- factor(interaction$dropout, levels = dropout_levels)
+
+p_interaction <- ggplot(interaction, aes(x = value, y = best_rmse, colour = dropout, group = dropout)) +
+  geom_line(linewidth = 0.8, alpha = 0.9) +
+  geom_point(size = 2.4) +
+  facet_wrap(~hyperparameter, nrow = 1, scales = "free_x") +
+  scale_colour_manual(values = dropout_colours, name = "Dropout") +
+  labs(x = NULL, y = "Best RMSE (validation, shifted)") +
+  panel_theme +
+  theme(strip.background = element_rect(fill = "grey92", colour = NA),
+        strip.text = element_text(face = "bold", size = base_size - 1),
+        axis.text.x = element_text(angle = 40, hjust = 1),
+        legend.position = "right")
+
+figure <- patchwork::wrap_plots(A = p_scatter, C = p_table, B = p_effects, D = p_interaction,
+                                design = "AC\nBB\nDD", widths = c(1.05, 1.1), heights = c(1, 0.85, 0.85)) +
+  patchwork::plot_annotation(tag_levels = list(c("A", "C", "B", "D"))) &
   theme(plot.tag = element_text(face = "bold", size = base_size + 3))
 
 save_figure <- function(plot, name, width, height) {
@@ -212,6 +246,6 @@ save_figure <- function(plot, name, width, height) {
   message("Figure written: ", base, ".{pdf,png,tiff,rds}")
 }
 
-save_figure(figure, "quasar_hyperparameter_tuning", width = 19, height = 13)
+save_figure(figure, "quasar_hyperparameter_tuning", width = 20, height = 18)
 message("\nWritten: tuning_results.rds, tuning_results_all.tsv, tuning_results_per_celltype.tsv, ",
         "tuning_results_by_hyperparameter.tsv in ", OUT_ROOT)

@@ -3,8 +3,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-A100_TASKS=${A100_TASKS:-0-239}
-H100_TASKS=${H100_TASKS:-240-293}
+A100_TASKS=${A100_TASKS:-108-587}
+H100_TASKS=${H100_TASKS:-0-107}
 CHAIN=${CHAIN:-FALSE}
 
 A100_JOB=$(sbatch --parsable --array="${A100_TASKS}" \

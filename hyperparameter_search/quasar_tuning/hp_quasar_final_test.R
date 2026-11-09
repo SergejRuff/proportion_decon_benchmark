@@ -18,13 +18,12 @@ best <- tuning[1, ]
 grid <- build_grid()
 best_cfg <- grid[grid$config_id == best$config_id, ]
 
+if (nrow(best_cfg) != 1L || best_cfg$dropout != best$dropout) {
+  stop("Best tuning result (config ", best$config_id, ") does not match the current grid; was the grid changed?")
+}
+
 setups <- list(
-  tuned = list(
-    mixup_lambdas = CONSISTENCY_WEIGHTS[[best_cfg$consistency_index]],
-    ot_weight = best_cfg$alignment_weight,
-    lr = best_cfg$lr,
-    batch_size = as.integer(best_cfg$batch_size)
-  ),
+  tuned = config_hyperparameters(best_cfg),
   default = list()
 )
 
@@ -63,7 +62,9 @@ rm(fit)
 
 describe <- function(h, name) {
   if (!length(h)) return("quasar default")
-  if (name == "mixup_lambdas") weight_label(h[[name]]) else format(h[[name]])
+  if (name == "mixup_lambdas") return(weight_label(h[[name]]))
+  if (name == "architectures") return(weight_label(h[[name]][[1]]$dropout))
+  format(h[[name]])
 }
 
 overall <- data.frame(
@@ -75,6 +76,7 @@ overall <- data.frame(
   alignment_weight = describe(hyper, "ot_weight"),
   lr = describe(hyper, "lr"),
   batch_size = describe(hyper, "batch_size"),
+  dropout = describe(hyper, "architectures"),
   scores$overall,
   n_ensemble = FINAL_N_ENSEMBLE,
   seed = SEED,

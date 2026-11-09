@@ -16,6 +16,9 @@ invisible(lapply(quasar_files, source))
 for (fn in c("quasar", "quasar_prop_metrics")) {
   if (!exists(fn, mode = "function")) stop(fn, "() was not found in the QUASAR workflow.")
 }
+if (!"architectures" %in% names(formals(quasar))) {
+  stop("quasar() in the QUASAR workflow has no 'architectures' argument; dropout cannot be set. Update the workflow copy.")
+}
 
 DATA_ROOT <- file.path(PROJ, "data/data_derived/hyperparameter_tuning")
 TRAIN_PATH <- file.path(DATA_ROOT, "train", "train_bulk.rds")
@@ -27,7 +30,8 @@ TEST_PATHS <- c(
 )
 TEST_TRUTH_PATH <- file.path(DATA_ROOT, "test", "test_proportions.rds")
 
-OUT_ROOT <- Sys.getenv("HP_OUT_ROOT", file.path(PROJ, "output", "quasar_hyperparameter_tuning"))
+OUT_ROOT <- Sys.getenv("HP_OUT_ROOT", file.path(PROJ, "output", "quasar_hyperparameter_tuning_dropout"))
+PREVIOUS_ROOT <- Sys.getenv("HP_PREVIOUS_ROOT", file.path(PROJ, "output", "quasar_hyperparameter_tuning"))
 
 SEED <- as.integer(Sys.getenv("HP_SEED", "1"))
 N_STEPS <- suppressWarnings(as.integer(Sys.getenv("HP_N_STEPS", "")))
@@ -44,8 +48,16 @@ CONSISTENCY_WEIGHTS <- list(
   c(0, 60, 40)
 )
 ALIGNMENT_WEIGHTS <- c(0, 1, 2.5, 5, 10, 15, 30)
-LEARNING_RATES <- c(5e-3, 1e-3, 5e-4, 1e-4, 5e-5, 1e-5)
+LEARNING_RATES <- c(1e-3, 1e-4, 5e-5, 1e-5)
 BATCH_SIZES <- c(32L, 64L, 128L, 256L)
+DROPOUTS <- list(
+  c(0, 0, 0, 0),
+  c(0, 0.1, 0.1, 0.05),
+  c(0, 0.3, 0.2, 0.1)
+)
+DROPOUT_RUN_ORDER <- c(2L, 3L, 1L)
+ENCODER_DIMS <- c(512, 256)
+PREDICTOR_DIMS <- c(128, 64)
 
 log_msg <- function(fmt, ...) {
   message("[", format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "] ", sprintf(fmt, ...))
@@ -63,16 +75,32 @@ build_grid <- function() {
     lr_index = seq_along(LEARNING_RATES),
     alignment_index = seq_along(ALIGNMENT_WEIGHTS),
     consistency_index = seq_along(CONSISTENCY_WEIGHTS),
+    dropout_index = DROPOUT_RUN_ORDER,
     KEEP.OUT.ATTRS = FALSE
   )
-  grid <- grid[, c("consistency_index", "alignment_index", "lr_index", "batch_index")]
   data.frame(
     config_id = seq_len(nrow(grid)),
     consistency_index = grid$consistency_index,
+    dropout_index = grid$dropout_index,
     consistency_weight = vapply(grid$consistency_index, function(i) weight_label(CONSISTENCY_WEIGHTS[[i]]), character(1)),
     alignment_weight = ALIGNMENT_WEIGHTS[grid$alignment_index],
     lr = LEARNING_RATES[grid$lr_index],
-    batch_size = BATCH_SIZES[grid$batch_index]
+    batch_size = BATCH_SIZES[grid$batch_index],
+    dropout = vapply(grid$dropout_index, function(i) weight_label(DROPOUTS[[i]]), character(1))
+  )
+}
+
+quasar_architecture <- function(dropout) {
+  list(m512 = list(encoder = ENCODER_DIMS, predictor = PREDICTOR_DIMS, dropout = dropout))
+}
+
+config_hyperparameters <- function(cfg) {
+  list(
+    mixup_lambdas = CONSISTENCY_WEIGHTS[[cfg$consistency_index]],
+    ot_weight = cfg$alignment_weight,
+    lr = cfg$lr,
+    batch_size = as.integer(cfg$batch_size),
+    architectures = quasar_architecture(DROPOUTS[[cfg$dropout_index]])
   )
 }
 
