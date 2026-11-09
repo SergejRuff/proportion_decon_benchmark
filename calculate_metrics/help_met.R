@@ -25,6 +25,26 @@ ensure_dir <- function(path) {
 }
 
 
+# quasar_prop_metrics() appends the arithmetic mean to every metric vector as
+# an element named "mean" (mean across cell types, or across samples for
+# per_sample_jsd). This splits the result into
+#   $values : the per-cell-type / per-sample vectors WITHOUT the "mean" entry
+#   $mean   : named numeric vector of those means (one per metric)
+# so per-cell-type tables and plots never pick up "mean" as a cell type.
+split_quasar_metrics <- function(metrics) {
+  has_mean <- vapply(metrics, function(v) "mean" %in% names(v), logical(1))
+  if (!all(has_mean)) {
+    stop("quasar_prop_metrics() returned no 'mean' element for: ",
+         paste(names(metrics)[!has_mean], collapse = ", "),
+         ". Update/reload the quasar package.")
+  }
+  list(
+    values = lapply(metrics, function(v) v[names(v) != "mean"]),
+    mean   = vapply(metrics, function(v) unname(v[["mean"]]), numeric(1))
+  )
+}
+
+
 load_proportions_file <- function(path, expr_gt_col = NULL) {
   ext <- tolower(file_ext(path))
 
@@ -216,7 +236,8 @@ evaluate_proportion_estimates <- function(ground_truth_dir,
                        MeanGT=list(), Pearson=list(), Spearman=list())
  
   per_sample_jsd_long <- list()          # <-- per-SAMPLE JSD (long), the only JSD export
- 
+  run_means <- list()                    # <-- per-run means returned by quasar_prop_metrics
+
   for (i in seq_along(gt_files)) {
     gt_path <- gt_files[i]
     est_path <- est_files[i]
@@ -253,8 +274,12 @@ evaluate_proportion_estimates <- function(ground_truth_dir,
     print(head(colnames(est_mat)))
  
  
-    metrics <- quasar_prop_metrics(est_mat, gt_mat, epsilon = epsilon)
+    metrics_split <- split_quasar_metrics(
+      quasar_prop_metrics(est_mat, gt_mat, epsilon = epsilon)
+    )
+    metrics <- metrics_split$values
     run_name <- paste0("pair_", i)
+    run_means[[run_name]] <- metrics_split$mean
     metrics_list$RMSE[[run_name]]     <- metrics$cell_type_rmse
     metrics_list$MAD[[run_name]]      <- metrics$cell_type_mad
     metrics_list$NMAE[[run_name]]     <- metrics$cell_type_nmae
@@ -300,8 +325,12 @@ evaluate_proportion_estimates <- function(ground_truth_dir,
   } else {
     data.frame(pair = character(0), sample = character(0), jsd = numeric(0))
   }
- 
- 
+
+  # per-run means across cell types (or samples for per_sample_jsd),
+  # taken directly from the "mean" element of quasar_prop_metrics
+  mean_per_run_df <- as.data.frame(do.call(rbind, run_means))
+
+
   wb <- createWorkbook()
   addWorksheet(wb, "RMSE");     writeData(wb, "RMSE", rmse_df, rowNames = TRUE)
   addWorksheet(wb, "MAD");      writeData(wb, "MAD", mad_df, rowNames = TRUE)
@@ -311,7 +340,8 @@ evaluate_proportion_estimates <- function(ground_truth_dir,
   addWorksheet(wb, "Spearman"); writeData(wb, "Spearman", spearman_df, rowNames = TRUE)
   addWorksheet(wb, "JSD_PerSample_Long"); writeData(wb, "JSD_PerSample_Long", jsd_sample_long)
   addWorksheet(wb, "Averages"); writeData(wb, "Averages", avg_df)
- 
+  addWorksheet(wb, "Mean_Per_Run"); writeData(wb, "Mean_Per_Run", mean_per_run_df, rowNames = TRUE)
+
   saveWorkbook(wb, file = output_excel_path, overwrite = TRUE)
   message("[INFO] Metrics saved to: ", output_excel_path)
 }

@@ -182,6 +182,7 @@ evaluate_method_dir <- function(method,
 
   per_sample_jsd_long <- list()
   scatter_parts <- list()
+  run_means <- list()
 
   for (k in seq_along(shared)) {
     id <- shared[k]
@@ -234,9 +235,15 @@ evaluate_method_dir <- function(method,
     gt_mat  <- gt_mat[common_rows, , drop = FALSE]
     est_mat <- est_mat[common_rows, , drop = FALSE]
 
-    metrics <- quasar_prop_metrics(est_mat, gt_mat, epsilon = epsilon)
+    # quasar_prop_metrics() appends a "mean" element to every metric vector;
+    # per-cell-type tables use the values without it, the means are kept apart.
+    metrics_split <- split_quasar_metrics(
+      quasar_prop_metrics(est_mat, gt_mat, epsilon = epsilon)
+    )
+    metrics <- metrics_split$values
 
     run_name <- paste0("pair_", id)
+    run_means[[run_name]] <- metrics_split$mean
 
     metrics_list$RMSE[[run_name]]     <- metrics$cell_type_rmse
     metrics_list$MAD[[run_name]]      <- metrics$cell_type_mad
@@ -329,6 +336,8 @@ evaluate_method_dir <- function(method,
     data.frame(pair = character(0), sample = character(0), jsd = numeric(0))
   }
 
+  mean_per_run_df <- as.data.frame(do.call(rbind, run_means))
+
   wb <- openxlsx::createWorkbook()
   openxlsx::addWorksheet(wb, "RMSE");     openxlsx::writeData(wb, "RMSE", rmse_df, rowNames = TRUE)
   openxlsx::addWorksheet(wb, "MAD");      openxlsx::writeData(wb, "MAD", mad_df, rowNames = TRUE)
@@ -339,6 +348,8 @@ evaluate_method_dir <- function(method,
   openxlsx::addWorksheet(wb, "JSD_PerSample_Long")
   openxlsx::writeData(wb, "JSD_PerSample_Long", jsd_sample_long)
   openxlsx::addWorksheet(wb, "Averages"); openxlsx::writeData(wb, "Averages", avg_df)
+  openxlsx::addWorksheet(wb, "Mean_Per_Run")
+  openxlsx::writeData(wb, "Mean_Per_Run", mean_per_run_df, rowNames = TRUE)
 
   openxlsx::saveWorkbook(wb, file = output_excel_path, overwrite = TRUE)
 

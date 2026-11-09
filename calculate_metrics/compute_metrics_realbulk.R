@@ -295,7 +295,11 @@ evaluate_one <- function(method, dataset, est_path, gt_mat) {
                     method, dataset, length(ct), ncol(gt_mat)))
   }
 
-  metrics <- quasar_prop_metrics(P, G, epsilon = EPSILON)
+  # quasar_prop_metrics() appends a "mean" element to every metric vector.
+  # Per-cell-type / per-sample values exclude it; the overall row uses it.
+  metrics_split <- split_quasar_metrics(quasar_prop_metrics(P, G, epsilon = EPSILON))
+  metrics       <- metrics_split$values
+  metric_means  <- metrics_split$mean
 
   ct_names <- names(metrics$cell_type_rmse)
 
@@ -316,19 +320,20 @@ evaluate_one <- function(method, dataset, est_path, gt_mat) {
     stringsAsFactors = FALSE
   )
 
-  # One value per method per dataset: the mean over cell types. Datasets are
-  # never combined with one another.
+  # One value per method per dataset: the mean over cell types (per-sample JSD:
+  # mean over samples), as returned by quasar_prop_metrics. Datasets are never
+  # combined with one another.
   overall <- data.frame(
     method      = method,
     dataset     = dataset,
     n_samples   = nrow(P),
     n_celltypes = length(ct_names),
-    rmse        = mean(metrics$cell_type_rmse, na.rm = TRUE),
-    mad         = mean(metrics$cell_type_mad, na.rm = TRUE),
-    nmae        = mean(metrics$cell_type_nmae, na.rm = TRUE),
-    pearson     = mean(metrics$pearson_celltype_cor, na.rm = TRUE),
-    spearman    = mean(metrics$spearman_celltype_cor, na.rm = TRUE),
-    jsd         = mean(metrics$per_sample_jsd, na.rm = TRUE),
+    rmse        = metric_means[["cell_type_rmse"]],
+    mad         = metric_means[["cell_type_mad"]],
+    nmae        = metric_means[["cell_type_nmae"]],
+    pearson     = metric_means[["pearson_celltype_cor"]],
+    spearman    = metric_means[["spearman_celltype_cor"]],
+    jsd         = metric_means[["per_sample_jsd"]],
     stringsAsFactors = FALSE
   )
 

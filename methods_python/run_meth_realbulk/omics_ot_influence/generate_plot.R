@@ -18,6 +18,21 @@ suppressPackageStartupMessages({
 quasar <- list.files("/home/sergej/Schreibtisch/program/quasar/R/", full.names = TRUE)
 lapply(quasar, source)
 
+# quasar_prop_metrics() appends the mean to every metric vector as element
+# "mean". $values = vectors without it, $mean = the means (one per metric).
+split_quasar_metrics <- function(metrics) {
+  has_mean <- vapply(metrics, function(v) "mean" %in% names(v), logical(1))
+  if (!all(has_mean)) {
+    stop("quasar_prop_metrics() returned no 'mean' element for: ",
+         paste(names(metrics)[!has_mean], collapse = ", "),
+         ". Update/reload the quasar package.")
+  }
+  list(
+    values = lapply(metrics, function(v) v[names(v) != "mean"]),
+    mean   = vapply(metrics, function(v) unname(v[["mean"]]), numeric(1))
+  )
+}
+
 set.seed(1)
 
 # SWEEP_DIR <- paste0(
@@ -188,6 +203,10 @@ for (ds in datasets) {
 
     if (is.null(res)) next
 
+    res_split <- split_quasar_metrics(res)
+    res       <- res_split$values
+    res_mean  <- res_split$mean
+
     pooled <- pooled_metrics(est, gt)
 
     cts <- names(res$cell_type_rmse)
@@ -210,17 +229,17 @@ for (ds in datasets) {
       ot_weight = w,
       n_samples = pooled$n_samples,
       n_celltypes = pooled$n_celltypes,
-      rmse = mean(res$cell_type_rmse, na.rm = TRUE),
-      pearson = mean(res$pearson_celltype_cor, na.rm = TRUE),
-      jsd = mean(res$per_celltype_jsd, na.rm = TRUE),
-      spearman = mean(res$spearman_celltype_cor, na.rm = TRUE),
-      nmae = mean(res$cell_type_nmae, na.rm = TRUE),
+      rmse = res_mean[["cell_type_rmse"]],
+      pearson = res_mean[["pearson_celltype_cor"]],
+      jsd = res_mean[["per_celltype_jsd"]],
+      spearman = res_mean[["spearman_celltype_cor"]],
+      nmae = res_mean[["cell_type_nmae"]],
       pooled_rmse = pooled$rmse,
       pooled_pearson = pooled$pearson,
       pooled_jsd = pooled$jsd
     )
 
-    rm(est, res, pooled)
+    rm(est, res, res_split, res_mean, pooled)
   }
 
   rm(gt)

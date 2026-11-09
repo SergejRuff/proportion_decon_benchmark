@@ -55,6 +55,15 @@ if (!exists("quasar_prop_metrics", mode = "function")) {
   stop("quasar_prop_metrics() was not found after sourcing Quasar.")
 }
 
+# quasar_prop_metrics() appends the mean across cell types to every metric
+# vector as element "mean"; this returns it (and fails if it is missing).
+quasar_metric_mean <- function(values) {
+  if (!"mean" %in% names(values)) {
+    stop("quasar_prop_metrics() returned no 'mean' element. Update/reload Quasar.")
+  }
+  unname(values[["mean"]])
+}
+
 METHOD_COLS <- c(
   "Quasar"         = "#332288",
   "Bayesprism"     = "#4477AA",
@@ -140,7 +149,7 @@ evaluate_full_reference <- function(method, run, G) {
     pearson <- mets$pearson_celltype_cor[colnames(G)]
     pearson[apply(P, 2, sd) < EPSILON | apply(G, 2, sd) < EPSILON] <- NA_real_
     # Same definition and full set of cell types as missing-reference RMSE.
-    list(rmse = finite_mean(mets$cell_type_rmse), pearson = pearson,
+    list(rmse = quasar_metric_mean(mets$cell_type_rmse), pearson = pearson,
          path = path, issue = NA_character_)
   }, error = function(e) list(rmse = NA_real_, pearson = numeric(),
                              path = NA_character_, issue = conditionMessage(e)))
@@ -350,7 +359,7 @@ evaluate_prediction <- function(row) {
   celltypes <- data.frame(celltype = unname(labels[colnames(G)]),
     rmse = unname(mets$cell_type_rmse[colnames(G)]), pearson = unname(pearson))
   if (meta$benchmark == "missing") meta$missing_celltype <- unname(labels[allowed])
-  rmse <- finite_mean(celltypes$rmse)
+  rmse <- quasar_metric_mean(mets$cell_type_rmse)
   baseline <- if (meta$benchmark == "missing") evaluate_full_reference(row$method, meta$run, G) else
     list(rmse = NA_real_, pearson = numeric(), path = NA_character_, issue = NA_character_)
   comparison <- paired_pearson_loss(pearson[setdiff(colnames(G), allowed)], baseline$pearson)

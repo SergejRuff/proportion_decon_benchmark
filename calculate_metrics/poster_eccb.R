@@ -301,14 +301,17 @@ evaluate_method_dir <- function(method, estimates_dir, pattern,
     gt_mat  <- gt_mat[sm, , drop = FALSE]
     est_mat <- est_mat[sm, , drop = FALSE]
  
-    m <- quasar_prop_metrics(est_mat, gt_mat, epsilon = epsilon)
- 
+    # quasar_prop_metrics() appends a "mean" element to every metric vector:
+    # the run-level numbers use it, the per-sample values exclude it.
+    m_split <- split_quasar_metrics(quasar_prop_metrics(est_mat, gt_mat, epsilon = epsilon))
+    m       <- m_split$values
+
     parts[[k]] <- data.frame(
       method  = method,
       run     = id,
-      rmse    = mean(m$cell_type_rmse, na.rm = TRUE),
-      pearson = mean(m$pearson_celltype_cor, na.rm = TRUE),
-      jsd     = mean(m$per_sample_jsd, na.rm = TRUE),
+      rmse    = m_split$mean[["cell_type_rmse"]],
+      pearson = m_split$mean[["pearson_celltype_cor"]],
+      jsd     = m_split$mean[["per_sample_jsd"]],
       stringsAsFactors = FALSE
     )
  
