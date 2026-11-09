@@ -12,7 +12,7 @@ SC_TEST  <- file.path(COVID_ROOT, "rdsfiles/sc_data/test_cov_imm.RDS")
 BENCH_DATA <- file.path(COVID_ROOT, "missing_rare_permutation_v2")
 BENCH_OUT  <- file.path(PROJ, "output/missing_rare_permutation_v2")
 
-BENCHMARKS <- c("baseline", "noise", "missing", "rare", "shift")
+BENCHMARKS <- c("baseline", "missing", "rare", "shift")
 
 # Shared base data (written by 00_make_base_data.R)
 BASE_DIR        <- file.path(BENCH_DATA, "base")

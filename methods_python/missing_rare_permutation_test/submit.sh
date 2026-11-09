@@ -6,7 +6,7 @@ PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/missing_rare_permutation_test
 DATA=${PROJ}/bulk_deconvolution/data/data_derived/covid_immune_atlas/missing_rare_permutation_v2
 
-BENCHMARKS=${BENCHMARKS:-baseline noise missing rare shift}
+BENCHMARKS=${BENCHMARKS:-baseline missing rare shift}
 METHODS=${METHODS:-quasar bayesprism dissect mead music omicstweezer rnasieve scaden tape_overall tape_highres}
 MAX_PARALLEL=${MAX_PARALLEL:-}
 

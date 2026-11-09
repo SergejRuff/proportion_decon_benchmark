@@ -11,7 +11,7 @@
 
 set -euo pipefail
 
-STEPS=${*:-base noise missing rare shift}
+STEPS=${*:-base missing rare shift}
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/missing_rare_permutation_test
@@ -27,11 +27,10 @@ SCRIPTS=""
 for step in ${STEPS}; do
   case "${step}" in
     base)    SCRIPTS="${SCRIPTS} 00_make_base_data.R" ;;
-    noise)   SCRIPTS="${SCRIPTS} 01_make_noise_testsets.R" ;;
     missing) SCRIPTS="${SCRIPTS} 02_make_missing_celltype_refs.R" ;;
     rare)    SCRIPTS="${SCRIPTS} 03_make_rare_testsets.R" ;;
     shift)   SCRIPTS="${SCRIPTS} 04_make_shift_testsets.R" ;;
-    *) echo "unknown step: ${step} (use base, noise, missing, rare, shift; base must run first)" >&2; exit 1 ;;
+    *) echo "unknown step: ${step} (use base, missing, rare, shift; base must run first)" >&2; exit 1 ;;
   esac
 done
 

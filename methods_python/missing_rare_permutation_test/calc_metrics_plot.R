@@ -28,20 +28,19 @@ SCRIPT_DIR <- script_directory()
 #   HPC .../covid_immune_atlas/missing_rare_permutation_v2 -> BENCH_DATA_ROOT
 # (only base/*.rds and rare/rds/*.rds are needed for the ground truth).
 # Every baseline comes from the benchmark itself (benchmark "baseline"):
-#   baseline_test : base train -> unchanged base test set; 0% point of noise and
-#                   shift, complete-reference counterpart of missing
+#   baseline_test : base train -> unchanged base test set; 0% point of the
+#                   shift series, complete-reference counterpart of missing
 #   baseline_rare : base train -> rarity test set without a forced rare type
 PRED_ROOT <- Sys.getenv("BENCH_PRED_ROOT", file.path(SCRIPT_DIR, "output_v2"))
 BENCH_DATA_ROOT <- Sys.getenv("BENCH_DATA_ROOT", file.path(SCRIPT_DIR, "data_v2"))
-BENCHMARK_NAMES <- c("baseline", "missing", "noise", "rare", "shift")
+BENCHMARK_NAMES <- c("baseline", "missing", "rare", "shift")
 QUASAR_R_DIR <- Sys.getenv("QUASAR_R_DIR",
                            "/home/sergej/Schreibtisch/program/quasar/R")
 EPSILON <- 1e-12
 RMSE_TICK_STEP <- 0.01
 EXPORT_ROOT <- file.path(SCRIPT_DIR, "output")
 FIG_WIDTH <- 12
-FIG_HEIGHT <- 16 # Missingness, two noise designs, and rarity; two metric columns.
-SHIFT_FIG_HEIGHT <- 12 # Weak, medium and strong cell-state shift; two metric columns.
+FIG_HEIGHT <- 20 # Missingness, weak/medium/strong shift, and rarity; two metric columns.
 FIG_DPI <- 300
 
 quasar_files <- list.files(QUASAR_R_DIR, pattern = "\\.[Rr]$", full.names = TRUE)
@@ -163,13 +162,11 @@ paired_pearson_loss <- function(missing, complete) {
        n_celltypes = length(shared))
 }
 
-# One run per condition. `series` is the noise type (noise) or the shift
-# strength (shift); `x` is the affected-gene percentage or the rarity level.
+# One run per condition. `series` is the shift strength (shift); `x` is the affected-gene percentage or the rarity level.
 parse_dataset <- function(dataset, benchmark) {
   pattern <- switch(benchmark,
     baseline = "^baseline_(test|rare)$",
     missing = "^minus_(.+)$",
-    noise = "^noise_(uniform|binary)_genes([0-9]+)$",
     rare = "^rare([0-9.]+)pct$",
     shift = "^shift_(weak|medium|strong)_genes([0-9]+)$")
   z <- regmatches(dataset, regexec(pattern, dataset))[[1]]
@@ -177,10 +174,10 @@ parse_dataset <- function(dataset, benchmark) {
   data.frame(
     benchmark = benchmark, dataset = dataset, run = 1L, condition = dataset,
     missing_celltype = if (benchmark == "missing") z[2] else NA_character_,
-    series = if (benchmark %in% c("noise", "shift")) z[2] else
+    series = if (benchmark == "shift") z[2] else
       if (benchmark == "baseline") z[2] else NA_character_,
     x = switch(benchmark, missing = NA_real_, baseline = 0,
-               noise = , shift = as.numeric(z[3]), rare = as.numeric(z[2])),
+               shift = as.numeric(z[3]), rare = as.numeric(z[2])),
     stringsAsFactors = FALSE
   )
 }
@@ -385,8 +382,8 @@ baseline_issues <- if (nrow(metrics_runs)) {
     distinct(method, run, baseline_issue)
 } else tibble()
 
-# The unchanged base test set (baseline_test) is the 0% point of every noise
-# and shift series; baseline_rare is the reference for overall RMSE in rarity.
+# The unchanged base test set (baseline_test) is the 0% point of every shift
+# series; baseline_rare is the reference for overall RMSE in rarity.
 baseline_points <- function(runs, benchmark, series) {
   base <- filter(runs, .data$benchmark == "baseline", .data$dataset == "baseline_test")
   if (!nrow(base)) return(base)
@@ -402,7 +399,6 @@ metrics_summary <- tibble()
 if (nrow(metrics_runs)) {
   plot_runs <- bind_rows(
     filter(metrics_runs, benchmark != "baseline"),
-    baseline_points(metrics_runs, "noise", c("uniform", "binary")),
     baseline_points(metrics_runs, "shift", c("weak", "medium", "strong"))
   )
   metrics_summary <- plot_runs %>%
@@ -410,7 +406,7 @@ if (nrow(metrics_runs)) {
                  names_to = "metric", values_to = "value") %>%
     filter((benchmark == "rare" & metric %in% c("rmse", "rare_mae", "overall_rmse")) |
              (benchmark == "missing" & metric %in% c("delta_rmse", "pearson_loss")) |
-             (benchmark %in% c("noise", "shift") & metric %in% c("rmse", "pearson"))) %>%
+             (benchmark == "shift" & metric %in% c("rmse", "pearson"))) %>%
     mutate(metric = if_else(benchmark == "rare" & metric == "rmse", "rare_rmse", metric)) %>%
     group_by(benchmark, condition, missing_celltype, series, x, method, metric) %>%
     summarise(n_runs = n(), n_valid = sum(is.finite(value)),
@@ -440,17 +436,13 @@ plotted_methods <- if (nrow(metrics_summary)) {
 visible_methods <- names(METHOD_COLS)[names(METHOD_COLS) %in% plotted_methods]
 plot_palette <- METHOD_COLS[visible_methods]
 
-SHIFT_TITLES <- c(weak = "Cell-state shift, weak (a = -0.25 / +0.25)",
-                  medium = "Cell-state shift, medium (a = -0.5 / +0.5 / +1)",
-                  strong = "Cell-state shift, strong (a = -1 / -0.5 / +1 / +2)")
+SHIFT_TITLES <- c(weak = "Cell-state shift, weak (\u03c3 = 0.5)",
+                  medium = "Cell-state shift, medium (\u03c3 = 1)",
+                  strong = "Cell-state shift, strong (\u03c3 = 2)")
 
 plot_panel <- function(benchmark, metric, series = NULL) {
-  title <- switch(benchmark, missing = "Missing cell type", noise = "Noise", rare = "Rarity",
+  title <- switch(benchmark, missing = "Missing cell type", rare = "Rarity",
                   shift = SHIFT_TITLES[[series]])
-  if (benchmark == "noise") {
-    title <- switch(series, uniform = "Random noise (0.9-1.1)",
-                    binary = "Random noise (0.8 or 1.2)")
-  }
   if (benchmark == "missing" && metric %in% c("Pearson loss", "Delta RMSE")) {
     title <- "Missing cell type (difference)"
   }
@@ -458,7 +450,7 @@ plot_panel <- function(benchmark, metric, series = NULL) {
     filter(metrics_summary, .data$benchmark == .env$benchmark,
            as.character(.data$metric) == .env$metric)
   } else tibble()
-  if (benchmark %in% c("noise", "shift") && nrow(df)) {
+  if (benchmark == "shift" && nrow(df)) {
     df <- filter(df, .data$series == .env$series)
   }
   ref <- if (benchmark == "rare" && metric == "Overall RMSE") {
@@ -529,7 +521,7 @@ plot_panel <- function(benchmark, metric, series = NULL) {
                         linetype = "dashed", linewidth = 0.45, show.legend = FALSE)
   }
   # RMSE-type metrics are in proportion units; each panel gets its own upper
-  # limit because a 100% strong shift is far larger than 5-20% noise.
+  # limit because a 100% strong shift is far larger than a weak one.
   if (metric %in% c("RMSE", "Overall RMSE", "Rare-type RMSE", "Rare-type MAE")) {
     upper <- max(c(RMSE_TICK_STEP, df$mean, df$upper, ref$value), na.rm = TRUE)
     step <- if (upper > 0.2) 0.05 else if (upper > 0.08) 0.02 else RMSE_TICK_STEP
@@ -562,7 +554,7 @@ plot_panel <- function(benchmark, metric, series = NULL) {
       vapply(labels[x], function(s) paste(strwrap(s, width = 16), collapse = "\n"), character(1))
     }) + labs(x = "Cell type absent from reference") +
       theme(axis.text.x = element_text(angle = 40, hjust = 1))
-  } else if (benchmark %in% c("noise", "shift")) {
+  } else if (benchmark == "shift") {
     p <- p + scale_x_continuous(breaks = sort(unique(df$x)),
       labels = function(x) paste0(x, "%")) +
       labs(x = "Affected genes (0% = unchanged baseline)") +
@@ -579,33 +571,23 @@ plot_panel <- function(benchmark, metric, series = NULL) {
 panels <- list(
   missing_pearson_loss = plot_panel("missing", "Pearson loss"),
   missing_delta_rmse = plot_panel("missing", "Delta RMSE"),
-  noise_uniform_pearson = plot_panel("noise", "Pearson", "uniform"),
-  noise_uniform_rmse = plot_panel("noise", "RMSE", "uniform"),
-  noise_binary_pearson = plot_panel("noise", "Pearson", "binary"),
-  noise_binary_rmse = plot_panel("noise", "RMSE", "binary"),
-  rare_mae = plot_panel("rare", "Rare-type MAE"),
-  rare_overall_rmse = plot_panel("rare", "Overall RMSE")
-)
-# Rows: paired missingness differences, uniform noise, binary noise, rarity.
-p_grid <- (wrap_plots(panels, ncol = 2, nrow = 4, guides = "collect") +
-  plot_annotation(tag_levels = "A")) &
-  theme(legend.position = "bottom", plot.tag.position = "topleft",
-        plot.tag = element_text(face = "bold", size = 14, hjust = 0))
-
-# Cell-state shift: one row per strength, 0% = unchanged base test set.
-shift_panels <- list(
   shift_weak_pearson = plot_panel("shift", "Pearson", "weak"),
   shift_weak_rmse = plot_panel("shift", "RMSE", "weak"),
   shift_medium_pearson = plot_panel("shift", "Pearson", "medium"),
   shift_medium_rmse = plot_panel("shift", "RMSE", "medium"),
   shift_strong_pearson = plot_panel("shift", "Pearson", "strong"),
-  shift_strong_rmse = plot_panel("shift", "RMSE", "strong")
+  shift_strong_rmse = plot_panel("shift", "RMSE", "strong"),
+  rare_mae = plot_panel("rare", "Rare-type MAE"),
+  rare_overall_rmse = plot_panel("rare", "Overall RMSE")
 )
-p_shift <- (wrap_plots(shift_panels, ncol = 2, nrow = 3, guides = "collect") +
+# Rows: paired missingness differences, weak / medium / strong cell-state shift
+# (0% = unchanged base test set), rarity.
+p_grid <- (wrap_plots(panels, ncol = 2, nrow = 5, guides = "collect") +
   plot_annotation(tag_levels = "A")) &
   theme(legend.position = "bottom", plot.tag.position = "topleft",
         plot.tag = element_text(face = "bold", size = 14, hjust = 0))
-plots <- list(grid = p_grid, shift = p_shift)
+
+plots <- list(grid = p_grid)
 
 message("Evaluated ", nrow(metrics_runs), "/", nrow(prediction_files), " prediction files.")
 if (nrow(metrics_runs)) {
@@ -627,7 +609,7 @@ message("Missingness RMSE includes the omitted type as zero prediction. ",
         "Positive differences indicate worse performance. ",
         "Absolute missingness scores remain available in metrics_runs.")
 message("One run per condition: no SD ribbons are drawn.")
-message("Noise and cell-state shift are plotted against the affected-gene percentage; ",
+message("Cell-state shift is plotted against the affected-gene percentage; ",
         "0% is the unchanged base test set (baseline_test).")
 message("Rarity uses one designated rare-type prediction per sample (mean absolute error), plus the ",
         "overall RMSE across all cell types; dashed lines = rarity baseline without a forced rare type.")
@@ -669,8 +651,6 @@ export_grid_plot <- function(plot, root = EXPORT_ROOT, name = "grid_plot",
 
 export_result <- export_grid_plot(p_grid)
 export_dir <- export_result$directory
-shift_export <- export_grid_plot(p_shift, name = "shift_plot", height = SHIFT_FIG_HEIGHT,
-                                 directory = export_dir)
-export_files <- c(export_result$files, setNames(shift_export$files, paste0("shift_", names(shift_export$files))))
+export_files <- export_result$files
 # Headless Rscript runs export above without opening an implicit Rplots.pdf.
-if (interactive()) { print(p_grid); print(p_shift) }
+if (interactive()) print(p_grid)

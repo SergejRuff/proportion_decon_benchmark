@@ -10,7 +10,7 @@ PROJ = Path("/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 BENCH_DATA = PROJ / "data/data_derived/covid_immune_atlas/missing_rare_permutation_v2"
 BENCH_OUT = PROJ / "output/missing_rare_permutation_v2"
 
-BENCHMARKS = ("baseline", "noise", "missing", "rare", "shift")
+BENCHMARKS = ("baseline", "missing", "rare", "shift")
 
 # Never replace completed predictions, even if an old job environment requests it.
 OVERWRITE = False

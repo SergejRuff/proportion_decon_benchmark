@@ -5,7 +5,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=12:00:00
-#SBATCH --array=0-7
+#SBATCH --array=0-1
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
@@ -15,7 +15,7 @@ set -euo pipefail
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/methods_python/missing_rare_permutation_test
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
-source "${CODE}/resolve_task.sh" "${1:-noise}"
+source "${CODE}/resolve_task.sh" "${1:-baseline}"
 
 LOGDIR=${CODE}/slurm_logs/${BENCHMARK}
 
@@ -25,9 +25,9 @@ exec > "${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 trap 'rc=$?; echo "Finished:   $(date) (exit ${rc})"' EXIT
 
 case "${BENCHMARK}" in
-  baseline|noise|missing|rare|shift) ;;
+  baseline|missing|rare|shift) ;;
   all) echo "array task ${SLURM_ARRAY_TASK_ID} is beyond the last benchmark task, nothing to do"; exit 0 ;;
-  *) echo "usage: sbatch quasar.sbatch [baseline|noise|missing|rare|shift]   (no argument: noise; submit.sh selects unfinished tasks)" >&2; exit 1 ;;
+  *) echo "usage: sbatch quasar.sbatch [baseline|missing|rare|shift]   (no argument: baseline; submit.sh selects unfinished tasks)" >&2; exit 1 ;;
 esac
 
 module load cuda/12.6.2 apptainer

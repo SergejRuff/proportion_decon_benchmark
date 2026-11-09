@@ -2,7 +2,7 @@ rm(list = ls())
 
 # Shared base data for all benchmarks, simulated with the fixed quasar_sim_bulk:
 #   - base training pseudobulks (complete reference)
-#   - base test pseudobulks (unchanged = baseline for noise, shift and missing)
+#   - base test pseudobulks (unchanged = baseline for shift and missing)
 #   - rarity baseline test set (same simulator as 03, no forced rare type)
 # Writes manifest_baseline.tsv with the two baseline tasks.
 
