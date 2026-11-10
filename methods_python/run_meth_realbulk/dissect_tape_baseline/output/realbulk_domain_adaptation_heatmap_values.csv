@@ -1,0 +1,1009 @@
+"dataset","method","celltype","metric","value","rank","gain"
+"gse107011","DISSECT","bcells","pearson",0.894392112772379,3,-0.00204086238356205
+"gse107011","DISSECT (no adapt.)","bcells","pearson",0.896432975155941,1,NA
+"gse107011","OmicsTweezer","bcells","pearson",0.841322110249236,4,-0.0545042553672994
+"gse107011","OmicsTweezer (no adapt.)","bcells","pearson",0.895826365616535,2,NA
+"gse107011","TAPE (overall)","bcells","pearson",0.71937058821321,6,-0.0199499487977762
+"gse107011","TAPE (overall, no adapt.)","bcells","pearson",0.739320537010986,5,NA
+"gse107011","DISSECT","cd4tcells","pearson",0.704223432734244,3,0.0326397023888194
+"gse107011","DISSECT (no adapt.)","cd4tcells","pearson",0.671583730345425,4,NA
+"gse107011","OmicsTweezer","cd4tcells","pearson",0.62393215185867,6,-0.101967890503537
+"gse107011","OmicsTweezer (no adapt.)","cd4tcells","pearson",0.725900042362207,1,NA
+"gse107011","TAPE (overall)","cd4tcells","pearson",0.648802275394752,5,-0.0670312011934754
+"gse107011","TAPE (overall, no adapt.)","cd4tcells","pearson",0.715833476588227,2,NA
+"gse107011","DISSECT","cd8tcells","pearson",0.86628162156424,1,0.0437893906084932
+"gse107011","DISSECT (no adapt.)","cd8tcells","pearson",0.822492230955747,2,NA
+"gse107011","OmicsTweezer","cd8tcells","pearson",0.577822268526032,6,-0.171018951292292
+"gse107011","OmicsTweezer (no adapt.)","cd8tcells","pearson",0.748841219818325,3,NA
+"gse107011","TAPE (overall)","cd8tcells","pearson",0.646552188997111,5,-0.053490776197189
+"gse107011","TAPE (overall, no adapt.)","cd8tcells","pearson",0.7000429651943,4,NA
+"gse107011","DISSECT","mean","pearson",0.739460128348956,1,0.0150807830961569
+"gse107011","DISSECT (no adapt.)","mean","pearson",0.724379345252799,2,NA
+"gse107011","OmicsTweezer","mean","pearson",0.547659630781415,6,-0.100908815725291
+"gse107011","OmicsTweezer (no adapt.)","mean","pearson",0.648568446506705,4,NA
+"gse107011","TAPE (overall)","mean","pearson",0.595108480942429,5,-0.0976867939747471
+"gse107011","TAPE (overall, no adapt.)","mean","pearson",0.692795274917176,3,NA
+"gse107011","DISSECT","monocytes","pearson",0.890534104692821,3,-0.000943175416191155
+"gse107011","DISSECT (no adapt.)","monocytes","pearson",0.891477280109013,2,NA
+"gse107011","OmicsTweezer","monocytes","pearson",0.879655102714886,4,-0.0132217863922126
+"gse107011","OmicsTweezer (no adapt.)","monocytes","pearson",0.892876889107098,1,NA
+"gse107011","TAPE (overall)","monocytes","pearson",0.832388037826563,6,-0.0135343573264742
+"gse107011","TAPE (overall, no adapt.)","monocytes","pearson",0.845922395153037,5,NA
+"gse107011","DISSECT","nk","pearson",0.731569312661924,1,0.0101645652026158
+"gse107011","DISSECT (no adapt.)","nk","pearson",0.721404747459308,2,NA
+"gse107011","OmicsTweezer","nk","pearson",0.282732886264268,6,-0.0558172845160671
+"gse107011","OmicsTweezer (no adapt.)","nk","pearson",0.338550170780335,5,NA
+"gse107011","TAPE (overall)","nk","pearson",0.351388697915127,4,-0.20289188328613
+"gse107011","TAPE (overall, no adapt.)","nk","pearson",0.554280581201257,3,NA
+"gse107011","DISSECT","unknown","pearson",0.349760185668128,3,0.00687507817676569
+"gse107011","DISSECT (no adapt.)","unknown","pearson",0.342885107491362,4,NA
+"gse107011","OmicsTweezer","unknown","pearson",0.080493265075396,6,-0.208922726280336
+"gse107011","OmicsTweezer (no adapt.)","unknown","pearson",0.289415991355732,5,NA
+"gse107011","TAPE (overall)","unknown","pearson",0.372149097307809,2,-0.229222597047437
+"gse107011","TAPE (overall, no adapt.)","unknown","pearson",0.601371694355247,1,NA
+"gse107011","DISSECT","bcells","rmse",0.0714894203754682,2,-0.00244865668941559
+"gse107011","DISSECT (no adapt.)","bcells","rmse",0.0690407636860526,1,NA
+"gse107011","OmicsTweezer","bcells","rmse",0.0980494685877132,3,0.0194782412885161
+"gse107011","OmicsTweezer (no adapt.)","bcells","rmse",0.117527709876229,6,NA
+"gse107011","TAPE (overall)","bcells","rmse",0.11174908178791,4,0.00357217817528444
+"gse107011","TAPE (overall, no adapt.)","bcells","rmse",0.115321259963194,5,NA
+"gse107011","DISSECT","cd4tcells","rmse",0.0432541234625778,1,0.000138866565020539
+"gse107011","DISSECT (no adapt.)","cd4tcells","rmse",0.0433929900275984,2,NA
+"gse107011","OmicsTweezer","cd4tcells","rmse",0.0878887549643967,5,0.0216207555945257
+"gse107011","OmicsTweezer (no adapt.)","cd4tcells","rmse",0.109509510558922,6,NA
+"gse107011","TAPE (overall)","cd4tcells","rmse",0.0467908237416715,3,0.00690061115698493
+"gse107011","TAPE (overall, no adapt.)","cd4tcells","rmse",0.0536914348986564,4,NA
+"gse107011","DISSECT","cd8tcells","rmse",0.0396756058989472,2,-0.00511406269481402
+"gse107011","DISSECT (no adapt.)","cd8tcells","rmse",0.0345615432041332,1,NA
+"gse107011","OmicsTweezer","cd8tcells","rmse",0.0562380371841268,5,0.0150596087245884
+"gse107011","OmicsTweezer (no adapt.)","cd8tcells","rmse",0.0712976459087152,6,NA
+"gse107011","TAPE (overall)","cd8tcells","rmse",0.0483415323935885,4,-0.00105589905583154
+"gse107011","TAPE (overall, no adapt.)","cd8tcells","rmse",0.047285633337757,3,NA
+"gse107011","DISSECT","mean","rmse",0.0653857278204174,2,-0.00356646946019556
+"gse107011","DISSECT (no adapt.)","mean","rmse",0.0618192583602218,1,NA
+"gse107011","OmicsTweezer","mean","rmse",0.0766987389447618,3,0.0279872202806805
+"gse107011","OmicsTweezer (no adapt.)","mean","rmse",0.104685959225442,6,NA
+"gse107011","TAPE (overall)","mean","rmse",0.0899012365495617,4,0.00480465040267325
+"gse107011","TAPE (overall, no adapt.)","mean","rmse",0.0947058869522349,5,NA
+"gse107011","DISSECT","monocytes","rmse",0.0542096539792969,2,-0.00304104100034701
+"gse107011","DISSECT (no adapt.)","monocytes","rmse",0.0511686129789499,1,NA
+"gse107011","OmicsTweezer","monocytes","rmse",0.0721623944644492,3,0.092162649316519
+"gse107011","OmicsTweezer (no adapt.)","monocytes","rmse",0.164325043780968,6,NA
+"gse107011","TAPE (overall)","monocytes","rmse",0.107595625345346,4,0.0141358087559028
+"gse107011","TAPE (overall, no adapt.)","monocytes","rmse",0.121731434101249,5,NA
+"gse107011","DISSECT","nk","rmse",0.0514092509345357,2,-0.00843211120429694
+"gse107011","DISSECT (no adapt.)","nk","rmse",0.0429771397302388,1,NA
+"gse107011","OmicsTweezer","nk","rmse",0.0909550728535478,5,0.0150526077049737
+"gse107011","OmicsTweezer (no adapt.)","nk","rmse",0.106007680558522,6,NA
+"gse107011","TAPE (overall)","nk","rmse",0.0564469204070866,4,-0.0028683272780586
+"gse107011","TAPE (overall, no adapt.)","nk","rmse",0.053578593129028,3,NA
+"gse107011","DISSECT","unknown","rmse",0.132276312271678,4,-0.00250181173732036
+"gse107011","DISSECT (no adapt.)","unknown","rmse",0.129774500534358,3,NA
+"gse107011","OmicsTweezer","unknown","rmse",0.0548987056143369,1,0.00454945905495992
+"gse107011","OmicsTweezer (no adapt.)","unknown","rmse",0.0594481646692968,2,NA
+"gse107011","TAPE (overall)","unknown","rmse",0.168483435621768,5,0.00814353066175752
+"gse107011","TAPE (overall, no adapt.)","unknown","rmse",0.176626966283525,6,NA
+"gse107011","DISSECT","bcells","jsd",0.0506949458140403,2,-0.00222404982380919
+"gse107011","DISSECT (no adapt.)","bcells","jsd",0.0484708959902311,1,NA
+"gse107011","OmicsTweezer","bcells","jsd",0.0900962952607055,5,0.0989199301630043
+"gse107011","OmicsTweezer (no adapt.)","bcells","jsd",0.18901622542371,6,NA
+"gse107011","TAPE (overall)","bcells","jsd",0.0739054471277302,4,-0.0055338332734013
+"gse107011","TAPE (overall, no adapt.)","bcells","jsd",0.0683716138543289,3,NA
+"gse107011","DISSECT","cd4tcells","jsd",0.0526989982068229,3,0.0027221496048484
+"gse107011","DISSECT (no adapt.)","cd4tcells","jsd",0.0554211478116713,4,NA
+"gse107011","OmicsTweezer","cd4tcells","jsd",0.128605263081949,5,0.0643118127868055
+"gse107011","OmicsTweezer (no adapt.)","cd4tcells","jsd",0.192917075868755,6,NA
+"gse107011","TAPE (overall)","cd4tcells","jsd",0.0513722966008997,2,-0.00648136470491929
+"gse107011","TAPE (overall, no adapt.)","cd4tcells","jsd",0.0448909318959804,1,NA
+"gse107011","DISSECT","cd8tcells","jsd",0.0656543032094743,1,0.00713138742255727
+"gse107011","DISSECT (no adapt.)","cd8tcells","jsd",0.0727856906320316,2,NA
+"gse107011","OmicsTweezer","cd8tcells","jsd",0.101788116275848,5,0.0792716379863311
+"gse107011","OmicsTweezer (no adapt.)","cd8tcells","jsd",0.181059754262179,6,NA
+"gse107011","TAPE (overall)","cd8tcells","jsd",0.0943124960847786,4,-0.00684970853539098
+"gse107011","TAPE (overall, no adapt.)","cd8tcells","jsd",0.0874627875493876,3,NA
+"gse107011","DISSECT","mean","jsd",0.176236680357632,3,-0.00735475719542708
+"gse107011","DISSECT (no adapt.)","mean","jsd",0.168881923162205,2,NA
+"gse107011","OmicsTweezer","mean","jsd",0.165100419761963,1,0.0581720735208022
+"gse107011","OmicsTweezer (no adapt.)","mean","jsd",0.223272493282765,4,NA
+"gse107011","TAPE (overall)","mean","jsd",0.260046798086354,5,0.0243107954822364
+"gse107011","TAPE (overall, no adapt.)","mean","jsd",0.284357593568591,6,NA
+"gse107011","DISSECT","monocytes","jsd",0.0617642629637777,4,-0.00143260622337784
+"gse107011","DISSECT (no adapt.)","monocytes","jsd",0.0603316567403999,3,NA
+"gse107011","OmicsTweezer","monocytes","jsd",0.117854263939071,5,0.171976721384904
+"gse107011","OmicsTweezer (no adapt.)","monocytes","jsd",0.289830985323974,6,NA
+"gse107011","TAPE (overall)","monocytes","jsd",0.0477617702400085,2,-0.00326576348255439
+"gse107011","TAPE (overall, no adapt.)","monocytes","jsd",0.0444960067574541,1,NA
+"gse107011","DISSECT","nk","jsd",0.11887998028608,2,-0.000430429866083937
+"gse107011","DISSECT (no adapt.)","nk","jsd",0.118449550419996,1,NA
+"gse107011","OmicsTweezer","nk","jsd",0.176220273673155,5,0.0543442523566671
+"gse107011","OmicsTweezer (no adapt.)","nk","jsd",0.230564526029822,6,NA
+"gse107011","TAPE (overall)","nk","jsd",0.152666635289606,4,-0.0188496146968717
+"gse107011","TAPE (overall, no adapt.)","nk","jsd",0.133817020592735,3,NA
+"gse107011","DISSECT","unknown","jsd",0.0883998150503594,1,0.000261632277869586
+"gse107011","DISSECT (no adapt.)","unknown","jsd",0.088661447328229,2,NA
+"gse107011","OmicsTweezer","unknown","jsd",0.115525077838119,5,-0.0137694091490756
+"gse107011","OmicsTweezer (no adapt.)","unknown","jsd",0.101755668689043,3,NA
+"gse107011","TAPE (overall)","unknown","jsd",0.110004259810843,4,0.209756369149877
+"gse107011","TAPE (overall, no adapt.)","unknown","jsd",0.31976062896072,6,NA
+"gse107572","DISSECT","bcells","pearson",0.639365116469974,2,-0.163864538815447
+"gse107572","DISSECT (no adapt.)","bcells","pearson",0.803229655285421,1,NA
+"gse107572","OmicsTweezer","bcells","pearson",0.345621351139573,3,0.0309996259935065
+"gse107572","OmicsTweezer (no adapt.)","bcells","pearson",0.314621725146067,4,NA
+"gse107572","TAPE (overall)","bcells","pearson",-0.435783307288154,6,-0.725853297261565
+"gse107572","TAPE (overall, no adapt.)","bcells","pearson",0.290069989973411,5,NA
+"gse107572","DISSECT","cd4tcells","pearson",0.849712217887206,2,0.00273238770532058
+"gse107572","DISSECT (no adapt.)","cd4tcells","pearson",0.846979830181885,3,NA
+"gse107572","OmicsTweezer","cd4tcells","pearson",0.752883631078227,4,-0.116576903378699
+"gse107572","OmicsTweezer (no adapt.)","cd4tcells","pearson",0.869460534456926,1,NA
+"gse107572","TAPE (overall)","cd4tcells","pearson",0.511937011187081,6,-0.229461656446371
+"gse107572","TAPE (overall, no adapt.)","cd4tcells","pearson",0.741398667633452,5,NA
+"gse107572","DISSECT","cd8tcells","pearson",0.427318437136157,3,0.0508309385124565
+"gse107572","DISSECT (no adapt.)","cd8tcells","pearson",0.3764874986237,4,NA
+"gse107572","OmicsTweezer","cd8tcells","pearson",-0.202870824572219,6,-0.152697259786177
+"gse107572","OmicsTweezer (no adapt.)","cd8tcells","pearson",-0.0501735647860424,5,NA
+"gse107572","TAPE (overall)","cd8tcells","pearson",0.717519480066451,1,0.185657724511255
+"gse107572","TAPE (overall, no adapt.)","cd8tcells","pearson",0.531861755555196,2,NA
+"gse107572","DISSECT","mean","pearson",0.629579622852227,2,-0.0171345981457509
+"gse107572","DISSECT (no adapt.)","mean","pearson",0.646714220997978,1,NA
+"gse107572","OmicsTweezer","mean","pearson",0.453665765096323,5,-0.0125230444346654
+"gse107572","OmicsTweezer (no adapt.)","mean","pearson",0.466188809530988,4,NA
+"gse107572","TAPE (overall)","mean","pearson",0.438160069435948,6,-0.127761396513811
+"gse107572","TAPE (overall, no adapt.)","mean","pearson",0.565921465949758,3,NA
+"gse107572","DISSECT","monocytes","pearson",0.912616459443661,2,-0.00750130726968923
+"gse107572","DISSECT (no adapt.)","monocytes","pearson",0.92011776671335,1,NA
+"gse107572","OmicsTweezer","monocytes","pearson",0.831647407408409,4,-0.0684055016374878
+"gse107572","OmicsTweezer (no adapt.)","monocytes","pearson",0.900052909045897,3,NA
+"gse107572","TAPE (overall)","monocytes","pearson",0.726665322046717,6,-0.0831766088794773
+"gse107572","TAPE (overall, no adapt.)","monocytes","pearson",0.809841930926194,5,NA
+"gse107572","DISSECT","nk","pearson",0.70640331180549,6,-0.00910328439425656
+"gse107572","DISSECT (no adapt.)","nk","pearson",0.715506596199746,5,NA
+"gse107572","OmicsTweezer","nk","pearson",0.718477375944159,3,-0.044535288383307
+"gse107572","OmicsTweezer (no adapt.)","nk","pearson",0.763012664327466,1,NA
+"gse107572","TAPE (overall)","nk","pearson",0.716979775088029,4,-0.0340156972237629
+"gse107572","TAPE (overall, no adapt.)","nk","pearson",0.750995472311792,2,NA
+"gse107572","DISSECT","unknown","pearson",0.242062194370878,4,0.0240982153871105
+"gse107572","DISSECT (no adapt.)","unknown","pearson",0.217963978983768,5,NA
+"gse107572","OmicsTweezer","unknown","pearson",0.276235649579788,2,0.276077060584172
+"gse107572","OmicsTweezer (no adapt.)","unknown","pearson",0.00015858899561514,6,NA
+"gse107572","TAPE (overall)","unknown","pearson",0.391642135515563,1,0.120281156217058
+"gse107572","TAPE (overall, no adapt.)","unknown","pearson",0.271360979298505,3,NA
+"gse107572","DISSECT","bcells","rmse",0.0564814594516293,4,-0.00835582445469437
+"gse107572","DISSECT (no adapt.)","bcells","rmse",0.0481256349969349,3,NA
+"gse107572","OmicsTweezer","bcells","rmse",0.149983232895653,6,-0.0347526192853627
+"gse107572","OmicsTweezer (no adapt.)","bcells","rmse",0.11523061361029,5,NA
+"gse107572","TAPE (overall)","bcells","rmse",0.0164340443511013,1,0.00652954275755152
+"gse107572","TAPE (overall, no adapt.)","bcells","rmse",0.0229635871086528,2,NA
+"gse107572","DISSECT","cd4tcells","rmse",0.0802214000032196,3,-0.0092541364624628
+"gse107572","DISSECT (no adapt.)","cd4tcells","rmse",0.0709672635407568,1,NA
+"gse107572","OmicsTweezer","cd4tcells","rmse",0.0743377183845727,2,0.0262388586542876
+"gse107572","OmicsTweezer (no adapt.)","cd4tcells","rmse",0.10057657703886,4,NA
+"gse107572","TAPE (overall)","cd4tcells","rmse",0.276115159754446,6,-0.0213705527227344
+"gse107572","TAPE (overall, no adapt.)","cd4tcells","rmse",0.254744607031711,5,NA
+"gse107572","DISSECT","cd8tcells","rmse",0.089801379262588,1,0.00157950285827843
+"gse107572","DISSECT (no adapt.)","cd8tcells","rmse",0.0913808821208664,2,NA
+"gse107572","OmicsTweezer","cd8tcells","rmse",0.125789328490929,3,0.011249613633259
+"gse107572","OmicsTweezer (no adapt.)","cd8tcells","rmse",0.137038942124188,4,NA
+"gse107572","TAPE (overall)","cd8tcells","rmse",0.246603519379163,6,-0.0364067212112952
+"gse107572","TAPE (overall, no adapt.)","cd8tcells","rmse",0.210196798167868,5,NA
+"gse107572","DISSECT","mean","rmse",0.0713611020785332,2,-0.00269218861623011
+"gse107572","DISSECT (no adapt.)","mean","rmse",0.0686689134623031,1,NA
+"gse107572","OmicsTweezer","mean","rmse",0.104980312384009,3,0.0397294320875968
+"gse107572","OmicsTweezer (no adapt.)","mean","rmse",0.144709744471605,6,NA
+"gse107572","TAPE (overall)","mean","rmse",0.127110766805912,5,-0.00670676184868267
+"gse107572","TAPE (overall, no adapt.)","mean","rmse",0.12040400495723,4,NA
+"gse107572","DISSECT","monocytes","rmse",0.0834811861581136,2,-0.0115114066373513
+"gse107572","DISSECT (no adapt.)","monocytes","rmse",0.0719697795207624,1,NA
+"gse107572","OmicsTweezer","monocytes","rmse",0.108424833440649,3,0.0403264445901389
+"gse107572","OmicsTweezer (no adapt.)","monocytes","rmse",0.148751278030788,6,NA
+"gse107572","TAPE (overall)","monocytes","rmse",0.126166320221696,5,-0.00426602215796255
+"gse107572","TAPE (overall, no adapt.)","monocytes","rmse",0.121900298063733,4,NA
+"gse107572","DISSECT","nk","rmse",0.0962829582708166,4,0.0104405844365129
+"gse107572","DISSECT (no adapt.)","nk","rmse",0.106723542707329,5,NA
+"gse107572","OmicsTweezer","nk","rmse",0.0885402489562639,3,0.144966020942973
+"gse107572","OmicsTweezer (no adapt.)","nk","rmse",0.233506269899237,6,NA
+"gse107572","TAPE (overall)","nk","rmse",0.031297524403689,1,0.0118122786917146
+"gse107572","TAPE (overall, no adapt.)","nk","rmse",0.0431098030954036,2,NA
+"gse107572","DISSECT","unknown","rmse",0.0218982293248322,1,0.0009481485623365
+"gse107572","DISSECT (no adapt.)","unknown","rmse",0.0228463778871687,2,NA
+"gse107572","OmicsTweezer","unknown","rmse",0.0828065121359841,5,0.0503482739902852
+"gse107572","OmicsTweezer (no adapt.)","unknown","rmse",0.133154786126269,6,NA
+"gse107572","TAPE (overall)","unknown","rmse",0.0660480327253786,3,0.00346090355063002
+"gse107572","TAPE (overall, no adapt.)","unknown","rmse",0.0695089362760086,4,NA
+"gse107572","DISSECT","bcells","jsd",0.0751218225589067,2,-0.0163967475106738
+"gse107572","DISSECT (no adapt.)","bcells","jsd",0.0587250750482329,1,NA
+"gse107572","OmicsTweezer","bcells","jsd",0.138379423789825,5,0.116244131450666
+"gse107572","OmicsTweezer (no adapt.)","bcells","jsd",0.254623555240491,6,NA
+"gse107572","TAPE (overall)","bcells","jsd",0.0893242089058439,4,-0.000487727745990887
+"gse107572","TAPE (overall, no adapt.)","bcells","jsd",0.088836481159853,3,NA
+"gse107572","DISSECT","cd4tcells","jsd",0.0889997186326539,2,-0.00194144877434185
+"gse107572","DISSECT (no adapt.)","cd4tcells","jsd",0.0870582698583121,1,NA
+"gse107572","OmicsTweezer","cd4tcells","jsd",0.106255026109488,3,0.129985735554727
+"gse107572","OmicsTweezer (no adapt.)","cd4tcells","jsd",0.236240761664214,6,NA
+"gse107572","TAPE (overall)","cd4tcells","jsd",0.153583360201328,5,-0.0185345675786454
+"gse107572","TAPE (overall, no adapt.)","cd4tcells","jsd",0.135048792622682,4,NA
+"gse107572","DISSECT","cd8tcells","jsd",0.102871720249836,2,0.00840586028337896
+"gse107572","DISSECT (no adapt.)","cd8tcells","jsd",0.111277580533215,3,NA
+"gse107572","OmicsTweezer","cd8tcells","jsd",0.182725566195822,5,0.0394273143051045
+"gse107572","OmicsTweezer (no adapt.)","cd8tcells","jsd",0.222152880500926,6,NA
+"gse107572","TAPE (overall)","cd8tcells","jsd",0.0694310330364684,1,0.0624464208670024
+"gse107572","TAPE (overall, no adapt.)","cd8tcells","jsd",0.131877453903471,4,NA
+"gse107572","DISSECT","mean","jsd",0.151303866184062,2,-0.00501697845309704
+"gse107572","DISSECT (no adapt.)","mean","jsd",0.146286887730965,1,NA
+"gse107572","OmicsTweezer","mean","jsd",0.233436511450933,3,0.0788744863761268
+"gse107572","OmicsTweezer (no adapt.)","mean","jsd",0.31231099782706,4,NA
+"gse107572","TAPE (overall)","mean","jsd",0.354997679928342,6,-0.0365207660299988
+"gse107572","TAPE (overall, no adapt.)","mean","jsd",0.318476913898343,5,NA
+"gse107572","DISSECT","monocytes","jsd",0.0310666190562561,2,-0.000314907153637398
+"gse107572","DISSECT (no adapt.)","monocytes","jsd",0.0307517119026187,1,NA
+"gse107572","OmicsTweezer","monocytes","jsd",0.0907038451516884,5,0.147343069905926
+"gse107572","OmicsTweezer (no adapt.)","monocytes","jsd",0.238046915057614,6,NA
+"gse107572","TAPE (overall)","monocytes","jsd",0.0707068910818489,4,-0.019849571972767
+"gse107572","TAPE (overall, no adapt.)","monocytes","jsd",0.0508573191090819,3,NA
+"gse107572","DISSECT","nk","jsd",0.0974218161179148,4,-0.000196548207076333
+"gse107572","DISSECT (no adapt.)","nk","jsd",0.0972252679108385,3,NA
+"gse107572","OmicsTweezer","nk","jsd",0.0998276020213618,5,0.147043733067646
+"gse107572","OmicsTweezer (no adapt.)","nk","jsd",0.246871335089008,6,NA
+"gse107572","TAPE (overall)","nk","jsd",0.0900242803242264,2,-0.000410026115138837
+"gse107572","TAPE (overall, no adapt.)","nk","jsd",0.0896142542090876,1,NA
+"gse107572","DISSECT","unknown","jsd",0.0916385037379771,3,-0.0124323494942838
+"gse107572","DISSECT (no adapt.)","unknown","jsd",0.0792061542436933,2,NA
+"gse107572","OmicsTweezer","unknown","jsd",0.0779280281657688,1,0.1106666700487
+"gse107572","OmicsTweezer (no adapt.)","unknown","jsd",0.188594698214469,5,NA
+"gse107572","TAPE (overall)","unknown","jsd",0.153469855748449,4,NA
+"gse107572","TAPE (overall, no adapt.)","unknown","jsd",NA,NA,NA
+"gse107990","DISSECT","bcells","pearson",0.801827286595226,1,0.0108768560881551
+"gse107990","DISSECT (no adapt.)","bcells","pearson",0.790950430507071,2,NA
+"gse107990","OmicsTweezer","bcells","pearson",0.760875013918849,3,0.0235435957323147
+"gse107990","OmicsTweezer (no adapt.)","bcells","pearson",0.737331418186535,4,NA
+"gse107990","TAPE (overall)","bcells","pearson",0.518835683038038,6,-0.112562076200617
+"gse107990","TAPE (overall, no adapt.)","bcells","pearson",0.631397759238655,5,NA
+"gse107990","DISSECT","cd4tcells","pearson",0.763705631307615,1,0.0107643426547571
+"gse107990","DISSECT (no adapt.)","cd4tcells","pearson",0.752941288652857,2,NA
+"gse107990","OmicsTweezer","cd4tcells","pearson",0.740159811502538,3,0.0538022486370568
+"gse107990","OmicsTweezer (no adapt.)","cd4tcells","pearson",0.686357562865481,5,NA
+"gse107990","TAPE (overall)","cd4tcells","pearson",0.617590261344048,6,-0.104305569289104
+"gse107990","TAPE (overall, no adapt.)","cd4tcells","pearson",0.721895830633153,4,NA
+"gse107990","DISSECT","cd8tcells","pearson",0.72321599310227,1,0.00496031626404325
+"gse107990","DISSECT (no adapt.)","cd8tcells","pearson",0.718255676838227,2,NA
+"gse107990","OmicsTweezer","cd8tcells","pearson",0.533828353629325,4,0.0662977937345987
+"gse107990","OmicsTweezer (no adapt.)","cd8tcells","pearson",0.467530559894727,5,NA
+"gse107990","TAPE (overall)","cd8tcells","pearson",0.374352966045336,6,-0.270348201052259
+"gse107990","TAPE (overall, no adapt.)","cd8tcells","pearson",0.644701167097596,3,NA
+"gse107990","DISSECT","mean","pearson",0.667198183633726,1,0.00454650595759598
+"gse107990","DISSECT (no adapt.)","mean","pearson",0.66265167767613,2,NA
+"gse107990","OmicsTweezer","mean","pearson",0.622570602645815,3,0.035179824915537
+"gse107990","OmicsTweezer (no adapt.)","mean","pearson",0.587390777730278,5,NA
+"gse107990","TAPE (overall)","mean","pearson",0.526607307516887,6,-0.063310983637673
+"gse107990","TAPE (overall, no adapt.)","mean","pearson",0.58991829115456,4,NA
+"gse107990","DISSECT","monocytes","pearson",0.911501574525192,2,-0.00132581475922977
+"gse107990","DISSECT (no adapt.)","monocytes","pearson",0.912827389284421,1,NA
+"gse107990","OmicsTweezer","monocytes","pearson",0.881617746415401,3,0.019600035104147
+"gse107990","OmicsTweezer (no adapt.)","monocytes","pearson",0.862017711311254,5,NA
+"gse107990","TAPE (overall)","monocytes","pearson",0.856845328913835,6,-0.0165858073729637
+"gse107990","TAPE (overall, no adapt.)","monocytes","pearson",0.873431136286798,4,NA
+"gse107990","DISSECT","nk","pearson",0.810505041025958,2,-0.00797755798234145
+"gse107990","DISSECT (no adapt.)","nk","pearson",0.818482599008299,1,NA
+"gse107990","OmicsTweezer","nk","pearson",0.753591173778649,3,0.013210881254042
+"gse107990","OmicsTweezer (no adapt.)","nk","pearson",0.740380292524607,4,NA
+"gse107990","TAPE (overall)","nk","pearson",0.655338694508985,6,-0.0477277652544364
+"gse107990","TAPE (overall, no adapt.)","nk","pearson",0.703066459763422,5,NA
+"gse107990","DISSECT","unknown","pearson",-0.00756642475390606,4,0.00998089348019137
+"gse107990","DISSECT (no adapt.)","unknown","pearson",-0.0175473182340974,5,NA
+"gse107990","OmicsTweezer","unknown","pearson",0.0653515166301261,2,0.0346243950310626
+"gse107990","OmicsTweezer (no adapt.)","unknown","pearson",0.0307271215990634,3,NA
+"gse107990","TAPE (overall)","unknown","pearson",0.13668091125108,1,0.171663517343343
+"gse107990","TAPE (overall, no adapt.)","unknown","pearson",-0.0349826060922629,6,NA
+"gse107990","DISSECT","bcells","rmse",0.0221330802382049,1,0.00160922485374752
+"gse107990","DISSECT (no adapt.)","bcells","rmse",0.0237423050919524,2,NA
+"gse107990","OmicsTweezer","bcells","rmse",0.0961821938997318,6,-0.00141065551973958
+"gse107990","OmicsTweezer (no adapt.)","bcells","rmse",0.0947715383799923,5,NA
+"gse107990","TAPE (overall)","bcells","rmse",0.0408761963918168,4,-0.000213427757236359
+"gse107990","TAPE (overall, no adapt.)","bcells","rmse",0.0406627686345804,3,NA
+"gse107990","DISSECT","cd4tcells","rmse",0.0585090099276078,1,0.00746063469145007
+"gse107990","DISSECT (no adapt.)","cd4tcells","rmse",0.0659696446190578,4,NA
+"gse107990","OmicsTweezer","cd4tcells","rmse",0.168470268571224,5,0.0268315084264429
+"gse107990","OmicsTweezer (no adapt.)","cd4tcells","rmse",0.195301776997667,6,NA
+"gse107990","TAPE (overall)","cd4tcells","rmse",0.0651245180955132,3,-0.00202873488813808
+"gse107990","TAPE (overall, no adapt.)","cd4tcells","rmse",0.0630957832073751,2,NA
+"gse107990","DISSECT","cd8tcells","rmse",0.0488908731074357,1,0.00169457355736905
+"gse107990","DISSECT (no adapt.)","cd8tcells","rmse",0.0505854466648048,2,NA
+"gse107990","OmicsTweezer","cd8tcells","rmse",0.082328411260824,3,0.0340117124602113
+"gse107990","OmicsTweezer (no adapt.)","cd8tcells","rmse",0.116340123721035,5,NA
+"gse107990","TAPE (overall)","cd8tcells","rmse",0.115396350338574,4,0.014512486492626
+"gse107990","TAPE (overall, no adapt.)","cd8tcells","rmse",0.1299088368312,6,NA
+"gse107990","DISSECT","mean","rmse",0.0404840962897287,1,0.00211947137278044
+"gse107990","DISSECT (no adapt.)","mean","rmse",0.0426035676625091,2,NA
+"gse107990","OmicsTweezer","mean","rmse",0.0989129581304147,5,0.0420164495759589
+"gse107990","OmicsTweezer (no adapt.)","mean","rmse",0.140929407706374,6,NA
+"gse107990","TAPE (overall)","mean","rmse",0.0892208154367924,4,-0.00252615537933013
+"gse107990","TAPE (overall, no adapt.)","mean","rmse",0.0866946600574623,3,NA
+"gse107990","DISSECT","monocytes","rmse",0.0283418666013345,2,-0.00142905657959265
+"gse107990","DISSECT (no adapt.)","monocytes","rmse",0.0269128100217418,1,NA
+"gse107990","OmicsTweezer","monocytes","rmse",0.0767481942011038,3,0.103142086534147
+"gse107990","OmicsTweezer (no adapt.)","monocytes","rmse",0.179890280735251,6,NA
+"gse107990","TAPE (overall)","monocytes","rmse",0.172220733964117,5,-0.0139949930901396
+"gse107990","TAPE (overall, no adapt.)","monocytes","rmse",0.158225740873977,4,NA
+"gse107990","DISSECT","nk","rmse",0.0515305939184794,1,0.00227523557797161
+"gse107990","DISSECT (no adapt.)","nk","rmse",0.053805829496451,2,NA
+"gse107990","OmicsTweezer","nk","rmse",0.0861799527095834,5,0.0601089649832164
+"gse107990","OmicsTweezer (no adapt.)","nk","rmse",0.1462889176928,6,NA
+"gse107990","TAPE (overall)","nk","rmse",0.0701673753341145,4,-0.00939838641522641
+"gse107990","TAPE (overall, no adapt.)","nk","rmse",0.0607689889188881,3,NA
+"gse107990","DISSECT","unknown","rmse",0.0334991539453099,1,0.00110621613573698
+"gse107990","DISSECT (no adapt.)","unknown","rmse",0.0346053700810469,2,NA
+"gse107990","OmicsTweezer","unknown","rmse",0.0835687281400211,5,0.0294150805714754
+"gse107990","OmicsTweezer (no adapt.)","unknown","rmse",0.112983808711496,6,NA
+"gse107990","TAPE (overall)","unknown","rmse",0.071539718496619,4,-0.00403387661786636
+"gse107990","TAPE (overall, no adapt.)","unknown","rmse",0.0675058418787526,3,NA
+"gse107990","DISSECT","bcells","jsd",0.0710858548600748,1,0.000600667262343549
+"gse107990","DISSECT (no adapt.)","bcells","jsd",0.0716865221224184,2,NA
+"gse107990","OmicsTweezer","bcells","jsd",0.0913220474092149,3,0.0918784073514799
+"gse107990","OmicsTweezer (no adapt.)","bcells","jsd",0.183200454760695,6,NA
+"gse107990","TAPE (overall)","bcells","jsd",0.106269447185391,5,-0.0144653766192143
+"gse107990","TAPE (overall, no adapt.)","bcells","jsd",0.0918040705661769,4,NA
+"gse107990","DISSECT","cd4tcells","jsd",0.0574033698968697,2,0.00182375205650991
+"gse107990","DISSECT (no adapt.)","cd4tcells","jsd",0.0592271219533796,3,NA
+"gse107990","OmicsTweezer","cd4tcells","jsd",0.136968497058068,5,0.0998210986269142
+"gse107990","OmicsTweezer (no adapt.)","cd4tcells","jsd",0.236789595684982,6,NA
+"gse107990","TAPE (overall)","cd4tcells","jsd",0.0622686567629905,4,-0.0085310737947232
+"gse107990","TAPE (overall, no adapt.)","cd4tcells","jsd",0.0537375829682673,1,NA
+"gse107990","DISSECT","cd8tcells","jsd",0.0936241416753206,1,0.0010836922195251
+"gse107990","DISSECT (no adapt.)","cd8tcells","jsd",0.0947078338948457,2,NA
+"gse107990","OmicsTweezer","cd8tcells","jsd",0.152871619367744,5,0.0967199869398643
+"gse107990","OmicsTweezer (no adapt.)","cd8tcells","jsd",0.249591606307608,6,NA
+"gse107990","TAPE (overall)","cd8tcells","jsd",0.122097816956081,4,-0.0177757229554715
+"gse107990","TAPE (overall, no adapt.)","cd8tcells","jsd",0.10432209400061,3,NA
+"gse107990","DISSECT","mean","jsd",0.0829394051136862,1,0.0030109625284063
+"gse107990","DISSECT (no adapt.)","mean","jsd",0.0859503676420925,2,NA
+"gse107990","OmicsTweezer","mean","jsd",0.208104622123054,3,0.0698556664346761
+"gse107990","OmicsTweezer (no adapt.)","mean","jsd",0.277960288557731,6,NA
+"gse107990","TAPE (overall)","mean","jsd",0.222633795874798,5,-0.00583604038349941
+"gse107990","TAPE (overall, no adapt.)","mean","jsd",0.216797755491298,4,NA
+"gse107990","DISSECT","monocytes","jsd",0.0505810672959883,2,-0.000480972384471853
+"gse107990","DISSECT (no adapt.)","monocytes","jsd",0.0501000949115165,1,NA
+"gse107990","OmicsTweezer","monocytes","jsd",0.144811383659322,5,0.134003513723268
+"gse107990","OmicsTweezer (no adapt.)","monocytes","jsd",0.27881489738259,6,NA
+"gse107990","TAPE (overall)","monocytes","jsd",0.068864503616525,4,-0.00774149707150912
+"gse107990","TAPE (overall, no adapt.)","monocytes","jsd",0.0611230065450159,3,NA
+"gse107990","DISSECT","nk","jsd",0.10682090840773,2,-0.00201370743431717
+"gse107990","DISSECT (no adapt.)","nk","jsd",0.104807200973413,1,NA
+"gse107990","OmicsTweezer","nk","jsd",0.135117048366359,4,0.0663924145930866
+"gse107990","OmicsTweezer (no adapt.)","nk","jsd",0.201509462959446,6,NA
+"gse107990","TAPE (overall)","nk","jsd",0.145713597426853,5,-0.0111675616485683
+"gse107990","TAPE (overall, no adapt.)","nk","jsd",0.134546035778285,3,NA
+"gse107990","DISSECT","unknown","jsd",0.145508483906177,1,0.00051064520793348
+"gse107990","DISSECT (no adapt.)","unknown","jsd",0.14601912911411,2,NA
+"gse107990","OmicsTweezer","unknown","jsd",0.153551551861835,3,0.0989994344439516
+"gse107990","OmicsTweezer (no adapt.)","unknown","jsd",0.252550986305786,6,NA
+"gse107990","TAPE (overall)","unknown","jsd",0.162525966206068,4,0.0457103460829159
+"gse107990","TAPE (overall, no adapt.)","unknown","jsd",0.208236312288984,5,NA
+"gse120502","DISSECT","bcells","pearson",0.730874207676181,1,0.00583392022241558
+"gse120502","DISSECT (no adapt.)","bcells","pearson",0.725040287453766,2,NA
+"gse120502","OmicsTweezer","bcells","pearson",0.575459914949822,6,-0.135670216493686
+"gse120502","OmicsTweezer (no adapt.)","bcells","pearson",0.711130131443508,3,NA
+"gse120502","TAPE (overall)","bcells","pearson",0.641350869509409,5,-0.0341669883814797
+"gse120502","TAPE (overall, no adapt.)","bcells","pearson",0.675517857890888,4,NA
+"gse120502","DISSECT","cd4tcells","pearson",0.697187246947302,1,0.00740806640435521
+"gse120502","DISSECT (no adapt.)","cd4tcells","pearson",0.689779180542947,2,NA
+"gse120502","OmicsTweezer","cd4tcells","pearson",0.647475436530878,4,0.0059480663099043
+"gse120502","OmicsTweezer (no adapt.)","cd4tcells","pearson",0.641527370220974,5,NA
+"gse120502","TAPE (overall)","cd4tcells","pearson",0.602435983708724,6,-0.057930374027184
+"gse120502","TAPE (overall, no adapt.)","cd4tcells","pearson",0.660366357735908,3,NA
+"gse120502","DISSECT","cd8tcells","pearson",0.628151174949208,1,0.0140475994807432
+"gse120502","DISSECT (no adapt.)","cd8tcells","pearson",0.614103575468464,2,NA
+"gse120502","OmicsTweezer","cd8tcells","pearson",0.535199997689614,4,-0.0492136096417962
+"gse120502","OmicsTweezer (no adapt.)","cd8tcells","pearson",0.58441360733141,3,NA
+"gse120502","TAPE (overall)","cd8tcells","pearson",0.336952337604851,6,-0.164240492323104
+"gse120502","TAPE (overall, no adapt.)","cd8tcells","pearson",0.501192829927955,5,NA
+"gse120502","DISSECT","mean","pearson",0.535494321374116,1,0.0125580653755378
+"gse120502","DISSECT (no adapt.)","mean","pearson",0.522936255998578,4,NA
+"gse120502","OmicsTweezer","mean","pearson",0.51026755243676,5,-0.0181623064302174
+"gse120502","OmicsTweezer (no adapt.)","mean","pearson",0.528429858866977,3,NA
+"gse120502","TAPE (overall)","mean","pearson",0.492478292703442,6,-0.0373765073316566
+"gse120502","TAPE (overall, no adapt.)","mean","pearson",0.529854800035098,2,NA
+"gse120502","DISSECT","monocytes","pearson",0.62861096358157,4,0.0069570935565183
+"gse120502","DISSECT (no adapt.)","monocytes","pearson",0.621653870025052,6,NA
+"gse120502","OmicsTweezer","monocytes","pearson",0.665857927109305,2,0.0427577498160036
+"gse120502","OmicsTweezer (no adapt.)","monocytes","pearson",0.623100177293302,5,NA
+"gse120502","TAPE (overall)","monocytes","pearson",0.676353063861633,1,0.0169222619710327
+"gse120502","TAPE (overall, no adapt.)","monocytes","pearson",0.6594308018906,3,NA
+"gse120502","DISSECT","nk","pearson",0.664424241904841,1,0.0033777320127768
+"gse120502","DISSECT (no adapt.)","nk","pearson",0.661046509892064,2,NA
+"gse120502","OmicsTweezer","nk","pearson",0.627971216331355,5,-0.00577859833920913
+"gse120502","OmicsTweezer (no adapt.)","nk","pearson",0.633749814670564,4,NA
+"gse120502","TAPE (overall)","nk","pearson",0.62460959667951,6,-0.030387800641137
+"gse120502","TAPE (overall, no adapt.)","nk","pearson",0.654997397320647,3,NA
+"gse120502","DISSECT","unknown","pearson",-0.136281906814407,5,0.0377239805764177
+"gse120502","DISSECT (no adapt.)","unknown","pearson",-0.174005887390825,6,NA
+"gse120502","OmicsTweezer","unknown","pearson",0.00964082200958328,3,0.0329827697674782
+"gse120502","OmicsTweezer (no adapt.)","unknown","pearson",-0.023341947757895,4,NA
+"gse120502","TAPE (overall)","unknown","pearson",0.0731679048565223,1,0.045544349411932
+"gse120502","TAPE (overall, no adapt.)","unknown","pearson",0.0276235554445903,2,NA
+"gse120502","DISSECT","bcells","rmse",0.123240440449051,5,-0.00533478330036286
+"gse120502","DISSECT (no adapt.)","bcells","rmse",0.117905657148688,3,NA
+"gse120502","OmicsTweezer","bcells","rmse",0.121140295971676,4,0.0156864476453787
+"gse120502","OmicsTweezer (no adapt.)","bcells","rmse",0.136826743617055,6,NA
+"gse120502","TAPE (overall)","bcells","rmse",0.0812837761003194,2,-0.0295565374665465
+"gse120502","TAPE (overall, no adapt.)","bcells","rmse",0.0517272386337729,1,NA
+"gse120502","DISSECT","cd4tcells","rmse",0.216441936725664,4,0.00899797817678244
+"gse120502","DISSECT (no adapt.)","cd4tcells","rmse",0.225439914902447,5,NA
+"gse120502","OmicsTweezer","cd4tcells","rmse",0.248381853369943,6,-0.035289944091534
+"gse120502","OmicsTweezer (no adapt.)","cd4tcells","rmse",0.213091909278409,3,NA
+"gse120502","TAPE (overall)","cd4tcells","rmse",0.185396528119586,1,0.0181307383007099
+"gse120502","TAPE (overall, no adapt.)","cd4tcells","rmse",0.203527266420296,2,NA
+"gse120502","DISSECT","cd8tcells","rmse",0.0832617324223769,1,0.0115550120886228
+"gse120502","DISSECT (no adapt.)","cd8tcells","rmse",0.0948167445109998,3,NA
+"gse120502","OmicsTweezer","cd8tcells","rmse",0.115242353888667,4,-0.0237402135936797
+"gse120502","OmicsTweezer (no adapt.)","cd8tcells","rmse",0.0915021402949875,2,NA
+"gse120502","TAPE (overall)","cd8tcells","rmse",0.171430371043954,5,0.0364641250552346
+"gse120502","TAPE (overall, no adapt.)","cd8tcells","rmse",0.207894496099188,6,NA
+"gse120502","DISSECT","mean","rmse",0.111579051974232,2,0.00218391806038887
+"gse120502","DISSECT (no adapt.)","mean","rmse",0.113762970034621,3,NA
+"gse120502","OmicsTweezer","mean","rmse",0.135806718981245,6,-0.00996845808325744
+"gse120502","OmicsTweezer (no adapt.)","mean","rmse",0.125838260897987,5,NA
+"gse120502","TAPE (overall)","mean","rmse",0.109672729754497,1,0.00615516059929656
+"gse120502","TAPE (overall, no adapt.)","mean","rmse",0.115827890353794,4,NA
+"gse120502","DISSECT","monocytes","rmse",0.0559450843619517,2,-0.000136278530780416
+"gse120502","DISSECT (no adapt.)","monocytes","rmse",0.0558088058311713,1,NA
+"gse120502","OmicsTweezer","monocytes","rmse",0.121864386753583,6,-0.0368085067799254
+"gse120502","OmicsTweezer (no adapt.)","monocytes","rmse",0.0850558799736578,5,NA
+"gse120502","TAPE (overall)","monocytes","rmse",0.0570600147426872,3,0.023011174080279
+"gse120502","TAPE (overall, no adapt.)","monocytes","rmse",0.0800711888229662,4,NA
+"gse120502","DISSECT","nk","rmse",0.144686760850962,6,-0.00433497816155562
+"gse120502","DISSECT (no adapt.)","nk","rmse",0.140351782689406,5,NA
+"gse120502","OmicsTweezer","nk","rmse",0.120198235418537,4,-0.0388422832469767
+"gse120502","OmicsTweezer (no adapt.)","nk","rmse",0.0813559521715606,1,NA
+"gse120502","TAPE (overall)","nk","rmse",0.0976388673415119,3,-0.0151262330947644
+"gse120502","TAPE (overall, no adapt.)","nk","rmse",0.0825126342467475,2,NA
+"gse120502","DISSECT","unknown","rmse",0.0458983570353841,1,0.00235655808962685
+"gse120502","DISSECT (no adapt.)","unknown","rmse",0.0482549151250109,2,NA
+"gse120502","OmicsTweezer","unknown","rmse",0.0880131884850625,5,0.0591837515671924
+"gse120502","OmicsTweezer (no adapt.)","unknown","rmse",0.147196940052255,6,NA
+"gse120502","TAPE (overall)","unknown","rmse",0.0652268211789245,3,0.00400769672086677
+"gse120502","TAPE (overall, no adapt.)","unknown","rmse",0.0692345178997913,4,NA
+"gse120502","DISSECT","bcells","jsd",0.119995900120384,1,0.00121216861339399
+"gse120502","DISSECT (no adapt.)","bcells","jsd",0.121208068733778,2,NA
+"gse120502","OmicsTweezer","bcells","jsd",0.170221384686921,6,-0.0206801200609881
+"gse120502","OmicsTweezer (no adapt.)","bcells","jsd",0.149541264625933,4,NA
+"gse120502","TAPE (overall)","bcells","jsd",0.158729070872126,5,-0.0211979196790115
+"gse120502","TAPE (overall, no adapt.)","bcells","jsd",0.137531151193114,3,NA
+"gse120502","DISSECT","cd4tcells","jsd",0.119441394694944,3,0.0038679713790253
+"gse120502","DISSECT (no adapt.)","cd4tcells","jsd",0.123309366073969,4,NA
+"gse120502","OmicsTweezer","cd4tcells","jsd",0.176047054969215,5,0.0149691190635774
+"gse120502","OmicsTweezer (no adapt.)","cd4tcells","jsd",0.191016174032793,6,NA
+"gse120502","TAPE (overall)","cd4tcells","jsd",0.0849572712471671,2,-0.00730505933994731
+"gse120502","TAPE (overall, no adapt.)","cd4tcells","jsd",0.0776522119072198,1,NA
+"gse120502","DISSECT","cd8tcells","jsd",0.105673262843071,2,-0.00104137524911704
+"gse120502","DISSECT (no adapt.)","cd8tcells","jsd",0.104631887593954,1,NA
+"gse120502","OmicsTweezer","cd8tcells","jsd",0.165747606833714,5,-0.00787443465410159
+"gse120502","OmicsTweezer (no adapt.)","cd8tcells","jsd",0.157873172179613,4,NA
+"gse120502","TAPE (overall)","cd8tcells","jsd",0.115919980451079,3,0.0654691249142968
+"gse120502","TAPE (overall, no adapt.)","cd8tcells","jsd",0.181389105365376,6,NA
+"gse120502","DISSECT","mean","jsd",0.246857383071683,1,0.00470190309196936
+"gse120502","DISSECT (no adapt.)","mean","jsd",0.251559286163652,2,NA
+"gse120502","OmicsTweezer","mean","jsd",0.276082980064045,4,0.00356929158522729
+"gse120502","OmicsTweezer (no adapt.)","mean","jsd",0.279652271649272,5,NA
+"gse120502","TAPE (overall)","mean","jsd",0.260382000988689,3,0.0386879276654346
+"gse120502","TAPE (overall, no adapt.)","mean","jsd",0.299069928654124,6,NA
+"gse120502","DISSECT","monocytes","jsd",0.161016566075697,3,0.000453619658764837
+"gse120502","DISSECT (no adapt.)","monocytes","jsd",0.161470185734462,4,NA
+"gse120502","OmicsTweezer","monocytes","jsd",0.181495102354685,5,0.108975922163504
+"gse120502","OmicsTweezer (no adapt.)","monocytes","jsd",0.290471024518189,6,NA
+"gse120502","TAPE (overall)","monocytes","jsd",0.150346997427578,2,-0.00205417390499255
+"gse120502","TAPE (overall, no adapt.)","monocytes","jsd",0.148292823522586,1,NA
+"gse120502","DISSECT","nk","jsd",0.244538708949167,1,0.00226242168602633
+"gse120502","DISSECT (no adapt.)","nk","jsd",0.246801130635193,2,NA
+"gse120502","OmicsTweezer","nk","jsd",0.251059420608592,4,0.0526613597357173
+"gse120502","OmicsTweezer (no adapt.)","nk","jsd",0.303720780344309,6,NA
+"gse120502","TAPE (overall)","nk","jsd",0.259298302165905,5,-0.0101680117915404
+"gse120502","TAPE (overall, no adapt.)","nk","jsd",0.249130290374364,3,NA
+"gse120502","DISSECT","unknown","jsd",0.163801053913469,4,0.000412300016384093
+"gse120502","DISSECT (no adapt.)","unknown","jsd",0.164213353929853,5,NA
+"gse120502","OmicsTweezer","unknown","jsd",0.16172636627065,3,-0.0184067809576227
+"gse120502","OmicsTweezer (no adapt.)","unknown","jsd",0.143319585313027,1,NA
+"gse120502","TAPE (overall)","unknown","jsd",0.145028515079334,2,NA
+"gse120502","TAPE (overall, no adapt.)","unknown","jsd",NA,NA,NA
+"gse193141","DISSECT","bcells","pearson",0.832009475207767,2,-0.00173986959733563
+"gse193141","DISSECT (no adapt.)","bcells","pearson",0.833749344805103,1,NA
+"gse193141","OmicsTweezer","bcells","pearson",0.830682508962733,3,0.0791394934615719
+"gse193141","OmicsTweezer (no adapt.)","bcells","pearson",0.751543015501161,5,NA
+"gse193141","TAPE (overall)","bcells","pearson",0.674247833721756,6,-0.130963374493322
+"gse193141","TAPE (overall, no adapt.)","bcells","pearson",0.805211208215078,4,NA
+"gse193141","DISSECT","cd4tcells","pearson",0.603452784660683,1,0.00400172600668758
+"gse193141","DISSECT (no adapt.)","cd4tcells","pearson",0.599451058653995,2,NA
+"gse193141","OmicsTweezer","cd4tcells","pearson",0.527082872254358,5,-0.0347487893247949
+"gse193141","OmicsTweezer (no adapt.)","cd4tcells","pearson",0.561831661579153,4,NA
+"gse193141","TAPE (overall)","cd4tcells","pearson",0.506620761374407,6,-0.0808425588822089
+"gse193141","TAPE (overall, no adapt.)","cd4tcells","pearson",0.587463320256616,3,NA
+"gse193141","DISSECT","cd8tcells","pearson",0.50307687024263,2,-0.00317106805790945
+"gse193141","DISSECT (no adapt.)","cd8tcells","pearson",0.506247938300539,1,NA
+"gse193141","OmicsTweezer","cd8tcells","pearson",0.470452910802883,3,0.0257915980834413
+"gse193141","OmicsTweezer (no adapt.)","cd8tcells","pearson",0.444661312719442,5,NA
+"gse193141","TAPE (overall)","cd8tcells","pearson",0.322834312259793,6,-0.133050107170675
+"gse193141","TAPE (overall, no adapt.)","cd8tcells","pearson",0.455884419430468,4,NA
+"gse193141","DISSECT","mean","pearson",0.544809641381129,1,0.000892243072598498
+"gse193141","DISSECT (no adapt.)","mean","pearson",0.543917398308531,2,NA
+"gse193141","OmicsTweezer","mean","pearson",0.51750247817396,4,0.000430450972357499
+"gse193141","OmicsTweezer (no adapt.)","mean","pearson",0.517072027201603,5,NA
+"gse193141","TAPE (overall)","mean","pearson",0.460641322105984,6,-0.0629703474886401
+"gse193141","TAPE (overall, no adapt.)","mean","pearson",0.523611669594624,3,NA
+"gse193141","DISSECT","monocytes","pearson",0.736603919945711,4,0.00484437286273498
+"gse193141","DISSECT (no adapt.)","monocytes","pearson",0.731759547082976,6,NA
+"gse193141","OmicsTweezer","monocytes","pearson",0.746945060817909,2,0.00571815496792794
+"gse193141","OmicsTweezer (no adapt.)","monocytes","pearson",0.741226905849981,3,NA
+"gse193141","TAPE (overall)","monocytes","pearson",0.731872861686104,5,-0.0205347779712913
+"gse193141","TAPE (overall, no adapt.)","monocytes","pearson",0.752407639657395,1,NA
+"gse193141","DISSECT","nk","pearson",0.592230407505718,1,0.000240831968416733
+"gse193141","DISSECT (no adapt.)","nk","pearson",0.591989575537301,2,NA
+"gse193141","OmicsTweezer","nk","pearson",0.512026782441746,5,-0.0103234558846765
+"gse193141","OmicsTweezer (no adapt.)","nk","pearson",0.522350238326423,4,NA
+"gse193141","TAPE (overall)","nk","pearson",0.507020589469361,6,-0.0569479837675984
+"gse193141","TAPE (overall, no adapt.)","nk","pearson",0.56396857323696,3,NA
+"gse193141","DISSECT","unknown","pearson",0.00148439072426785,4,0.00117746525299674
+"gse193141","DISSECT (no adapt.)","unknown","pearson",0.000306925471271116,5,NA
+"gse193141","OmicsTweezer","unknown","pearson",0.0178247337641321,3,-0.0629942954693247
+"gse193141","OmicsTweezer (no adapt.)","unknown","pearson",0.0808190292334568,1,NA
+"gse193141","TAPE (overall)","unknown","pearson",0.0212515741244826,2,0.0445167173532544
+"gse193141","TAPE (overall, no adapt.)","unknown","pearson",-0.0232651432287718,6,NA
+"gse193141","DISSECT","bcells","rmse",0.0541385909404854,1,0.0136710583941157
+"gse193141","DISSECT (no adapt.)","bcells","rmse",0.0678096493346011,3,NA
+"gse193141","OmicsTweezer","bcells","rmse",0.121136111896986,5,0.032185001601813
+"gse193141","OmicsTweezer (no adapt.)","bcells","rmse",0.153321113498799,6,NA
+"gse193141","TAPE (overall)","bcells","rmse",0.0568766323263331,2,0.0167481099155571
+"gse193141","TAPE (overall, no adapt.)","bcells","rmse",0.0736247422418902,4,NA
+"gse193141","DISSECT","cd4tcells","rmse",0.107443169950762,2,0.00430122223991425
+"gse193141","DISSECT (no adapt.)","cd4tcells","rmse",0.111744392190676,3,NA
+"gse193141","OmicsTweezer","cd4tcells","rmse",0.0951552801386388,1,0.068828660680627
+"gse193141","OmicsTweezer (no adapt.)","cd4tcells","rmse",0.163983940819266,5,NA
+"gse193141","TAPE (overall)","cd4tcells","rmse",0.189905038412625,6,-0.0378735725271785
+"gse193141","TAPE (overall, no adapt.)","cd4tcells","rmse",0.152031465885446,4,NA
+"gse193141","DISSECT","cd8tcells","rmse",0.0563005658029875,2,-0.000509804313105759
+"gse193141","DISSECT (no adapt.)","cd8tcells","rmse",0.0557907614898818,1,NA
+"gse193141","OmicsTweezer","cd8tcells","rmse",0.106492825306312,6,-0.0178942528428207
+"gse193141","OmicsTweezer (no adapt.)","cd8tcells","rmse",0.0885985724634916,4,NA
+"gse193141","TAPE (overall)","cd8tcells","rmse",0.0830078580684463,3,0.0109225121663717
+"gse193141","TAPE (overall, no adapt.)","cd8tcells","rmse",0.0939303702348181,5,NA
+"gse193141","DISSECT","mean","rmse",0.143874708558133,3,0.00125076668743249
+"gse193141","DISSECT (no adapt.)","mean","rmse",0.145125475245566,4,NA
+"gse193141","OmicsTweezer","mean","rmse",0.116079537148509,1,0.0388933897918113
+"gse193141","OmicsTweezer (no adapt.)","mean","rmse",0.15497292694032,6,NA
+"gse193141","TAPE (overall)","mean","rmse",0.147746194970622,5,-0.00518923007728989
+"gse193141","TAPE (overall, no adapt.)","mean","rmse",0.142556964893332,2,NA
+"gse193141","DISSECT","monocytes","rmse",0.19275908475501,5,0.00129665218252872
+"gse193141","DISSECT (no adapt.)","monocytes","rmse",0.194055736937538,6,NA
+"gse193141","OmicsTweezer","monocytes","rmse",0.0731693022704044,1,0.0602841419582759
+"gse193141","OmicsTweezer (no adapt.)","monocytes","rmse",0.13345344422868,2,NA
+"gse193141","TAPE (overall)","monocytes","rmse",0.175652561660713,4,-0.0113653145552985
+"gse193141","TAPE (overall, no adapt.)","monocytes","rmse",0.164287247105415,3,NA
+"gse193141","DISSECT","nk","rmse",0.158644009276384,5,-0.00988237886743434
+"gse193141","DISSECT (no adapt.)","nk","rmse",0.14876163040895,4,NA
+"gse193141","OmicsTweezer","nk","rmse",0.105428886802888,3,0.112183777827422
+"gse193141","OmicsTweezer (no adapt.)","nk","rmse",0.21761266463031,6,NA
+"gse193141","TAPE (overall)","nk","rmse",0.0573068026992183,2,-0.00900755090390441
+"gse193141","TAPE (overall, no adapt.)","nk","rmse",0.0482992517953139,1,NA
+"gse193141","DISSECT","unknown","rmse",0.293962830623171,4,-0.00137214951142361
+"gse193141","DISSECT (no adapt.)","unknown","rmse",0.292590681111747,3,NA
+"gse193141","OmicsTweezer","unknown","rmse",0.195094816475822,2,-0.0222269904744494
+"gse193141","OmicsTweezer (no adapt.)","unknown","rmse",0.172867826001372,1,NA
+"gse193141","TAPE (overall)","unknown","rmse",0.323728276656398,6,-0.00055956455928674
+"gse193141","TAPE (overall, no adapt.)","unknown","rmse",0.323168712097112,5,NA
+"gse193141","DISSECT","bcells","jsd",0.086066911189087,2,-0.00134042506302215
+"gse193141","DISSECT (no adapt.)","bcells","jsd",0.0847264861260648,1,NA
+"gse193141","OmicsTweezer","bcells","jsd",0.0974624596988416,3,0.0773973330913099
+"gse193141","OmicsTweezer (no adapt.)","bcells","jsd",0.174859792790151,6,NA
+"gse193141","TAPE (overall)","bcells","jsd",0.124851868513262,5,-0.0220001261588361
+"gse193141","TAPE (overall, no adapt.)","bcells","jsd",0.102851742354426,4,NA
+"gse193141","DISSECT","cd4tcells","jsd",0.134257871543531,4,-0.000969571179330359
+"gse193141","DISSECT (no adapt.)","cd4tcells","jsd",0.133288300364201,3,NA
+"gse193141","OmicsTweezer","cd4tcells","jsd",0.154914127410546,5,0.183509995491272
+"gse193141","OmicsTweezer (no adapt.)","cd4tcells","jsd",0.338424122901818,6,NA
+"gse193141","TAPE (overall)","cd4tcells","jsd",0.108069367674192,2,-0.0107614162067503
+"gse193141","TAPE (overall, no adapt.)","cd4tcells","jsd",0.0973079514674421,1,NA
+"gse193141","DISSECT","cd8tcells","jsd",0.162560304480316,3,-0.000874617122525845
+"gse193141","DISSECT (no adapt.)","cd8tcells","jsd",0.16168568735779,2,NA
+"gse193141","OmicsTweezer","cd8tcells","jsd",0.173977088166526,5,0.0950233065889753
+"gse193141","OmicsTweezer (no adapt.)","cd8tcells","jsd",0.269000394755501,6,NA
+"gse193141","TAPE (overall)","cd8tcells","jsd",0.163556344193455,4,-0.00425426184002417
+"gse193141","TAPE (overall, no adapt.)","cd8tcells","jsd",0.159302082353431,1,NA
+"gse193141","DISSECT","mean","jsd",0.340320928265376,3,8.75192740733555e-05
+"gse193141","DISSECT (no adapt.)","mean","jsd",0.340408447539449,4,NA
+"gse193141","OmicsTweezer","mean","jsd",0.234805522869677,1,0.0882097427752674
+"gse193141","OmicsTweezer (no adapt.)","mean","jsd",0.323015265644944,2,NA
+"gse193141","TAPE (overall)","mean","jsd",0.391431006945371,6,-0.00380354236795394
+"gse193141","TAPE (overall, no adapt.)","mean","jsd",0.387627464577417,5,NA
+"gse193141","DISSECT","monocytes","jsd",0.0902965684888373,1,0.000475222668243291
+"gse193141","DISSECT (no adapt.)","monocytes","jsd",0.0907717911570806,2,NA
+"gse193141","OmicsTweezer","monocytes","jsd",0.150561550455756,5,0.11822991273228
+"gse193141","OmicsTweezer (no adapt.)","monocytes","jsd",0.268791463188036,6,NA
+"gse193141","TAPE (overall)","monocytes","jsd",0.105255726530716,4,-0.00967405826769918
+"gse193141","TAPE (overall, no adapt.)","monocytes","jsd",0.0955816682630173,3,NA
+"gse193141","DISSECT","nk","jsd",0.135391929526388,2,-0.000140533903246282
+"gse193141","DISSECT (no adapt.)","nk","jsd",0.135251395623142,1,NA
+"gse193141","OmicsTweezer","nk","jsd",0.190856900119913,6,-0.00646595863029706
+"gse193141","OmicsTweezer (no adapt.)","nk","jsd",0.184390941489616,5,NA
+"gse193141","TAPE (overall)","nk","jsd",0.151261336747662,4,-0.0102250716283522
+"gse193141","TAPE (overall, no adapt.)","nk","jsd",0.141036265119309,3,NA
+"gse193141","DISSECT","unknown","jsd",0.1362103520118,1,0.000244796973907696
+"gse193141","DISSECT (no adapt.)","unknown","jsd",0.136455148985707,2,NA
+"gse193141","OmicsTweezer","unknown","jsd",0.139980105519628,3,0.0199309057093575
+"gse193141","OmicsTweezer (no adapt.)","unknown","jsd",0.159911011228985,4,NA
+"gse193141","TAPE (overall)","unknown","jsd",0.334552016576579,5,0.143866536277652
+"gse193141","TAPE (overall, no adapt.)","unknown","jsd",0.478418552854231,6,NA
+"gse65133","DISSECT","bcells","pearson",0.798154138413273,1,0.0031767117340975
+"gse65133","DISSECT (no adapt.)","bcells","pearson",0.794977426679175,2,NA
+"gse65133","OmicsTweezer","bcells","pearson",0.275721128146038,5,-0.459569620558395
+"gse65133","OmicsTweezer (no adapt.)","bcells","pearson",0.735290748704434,3,NA
+"gse65133","TAPE (overall)","bcells","pearson",0.173465405117456,6,-0.194255022807115
+"gse65133","TAPE (overall, no adapt.)","bcells","pearson",0.367720427924572,4,NA
+"gse65133","DISSECT","cd4tcells","pearson",0.910359846242923,1,0.0123573828953407
+"gse65133","DISSECT (no adapt.)","cd4tcells","pearson",0.898002463347583,2,NA
+"gse65133","OmicsTweezer","cd4tcells","pearson",0.789447749452252,3,0.0513207927180993
+"gse65133","OmicsTweezer (no adapt.)","cd4tcells","pearson",0.738126956734153,4,NA
+"gse65133","TAPE (overall)","cd4tcells","pearson",0.622465370065798,6,-0.0608114824938101
+"gse65133","TAPE (overall, no adapt.)","cd4tcells","pearson",0.683276852559608,5,NA
+"gse65133","DISSECT","cd8tcells","pearson",0.821586758253989,2,-0.00386704952296857
+"gse65133","DISSECT (no adapt.)","cd8tcells","pearson",0.825453807776958,1,NA
+"gse65133","OmicsTweezer","cd8tcells","pearson",0.460737839496882,4,-0.328870206134213
+"gse65133","OmicsTweezer (no adapt.)","cd8tcells","pearson",0.789608045631094,3,NA
+"gse65133","TAPE (overall)","cd8tcells","pearson",-0.167468804738288,6,-0.254979525555397
+"gse65133","TAPE (overall, no adapt.)","cd8tcells","pearson",0.0875107208171094,5,NA
+"gse65133","DISSECT","mean","pearson",0.655828445116938,1,0.00388614585394675
+"gse65133","DISSECT (no adapt.)","mean","pearson",0.651942299262991,2,NA
+"gse65133","OmicsTweezer","mean","pearson",0.397835696368193,4,-0.128116028114073
+"gse65133","OmicsTweezer (no adapt.)","mean","pearson",0.525951724482266,3,NA
+"gse65133","TAPE (overall)","mean","pearson",0.272914755735455,6,-0.0399208083402338
+"gse65133","TAPE (overall, no adapt.)","mean","pearson",0.312835564075689,5,NA
+"gse65133","DISSECT","monocytes","pearson",0.818623124221198,2,-0.00246983183138705
+"gse65133","DISSECT (no adapt.)","monocytes","pearson",0.821092956052585,1,NA
+"gse65133","OmicsTweezer","monocytes","pearson",0.735816313666945,5,-0.0222878618816438
+"gse65133","OmicsTweezer (no adapt.)","monocytes","pearson",0.758104175548589,4,NA
+"gse65133","TAPE (overall)","monocytes","pearson",0.561349271448156,6,-0.249658299301359
+"gse65133","TAPE (overall, no adapt.)","monocytes","pearson",0.811007570749515,3,NA
+"gse65133","DISSECT","nk","pearson",0.822630104660279,2,-0.00465773435061123
+"gse65133","DISSECT (no adapt.)","nk","pearson",0.82728783901089,1,NA
+"gse65133","OmicsTweezer","nk","pearson",0.547419614881258,3,0.0104487164814034
+"gse65133","OmicsTweezer (no adapt.)","nk","pearson",0.536970898399855,4,NA
+"gse65133","TAPE (overall)","nk","pearson",0.150539511968931,6,-0.043674924865885
+"gse65133","TAPE (overall, no adapt.)","nk","pearson",0.194214436834816,5,NA
+"gse65133","DISSECT","unknown","pearson",-0.236383301090035,2,0.0187773961992087
+"gse65133","DISSECT (no adapt.)","unknown","pearson",-0.255160697289244,3,NA
+"gse65133","OmicsTweezer","unknown","pearson",-0.422128467434216,6,-0.0197379893096868
+"gse65133","OmicsTweezer (no adapt.)","unknown","pearson",-0.402390478124529,5,NA
+"gse65133","TAPE (overall)","unknown","pearson",0.297137780550678,1,0.563854404982164
+"gse65133","TAPE (overall, no adapt.)","unknown","pearson",-0.266716624431487,4,NA
+"gse65133","DISSECT","bcells","rmse",0.0515068632136688,2,-0.00445567087682206
+"gse65133","DISSECT (no adapt.)","bcells","rmse",0.0470511923368467,1,NA
+"gse65133","OmicsTweezer","bcells","rmse",0.107395534566412,3,0.00766736296851228
+"gse65133","OmicsTweezer (no adapt.)","bcells","rmse",0.115062897534924,5,NA
+"gse65133","TAPE (overall)","bcells","rmse",0.140914114177024,6,-0.030068541135881
+"gse65133","TAPE (overall, no adapt.)","bcells","rmse",0.110845573041143,4,NA
+"gse65133","DISSECT","cd4tcells","rmse",0.0567018358231578,1,0.00150659041788299
+"gse65133","DISSECT (no adapt.)","cd4tcells","rmse",0.0582084262410408,2,NA
+"gse65133","OmicsTweezer","cd4tcells","rmse",0.230436416337153,6,-0.0418392526608143
+"gse65133","OmicsTweezer (no adapt.)","cd4tcells","rmse",0.188597163676338,4,NA
+"gse65133","TAPE (overall)","cd4tcells","rmse",0.171349000553119,3,0.0377586747470986
+"gse65133","TAPE (overall, no adapt.)","cd4tcells","rmse",0.209107675300217,5,NA
+"gse65133","DISSECT","cd8tcells","rmse",0.0872362523792781,2,0.00711499992713494
+"gse65133","DISSECT (no adapt.)","cd8tcells","rmse",0.0943512523064131,4,NA
+"gse65133","OmicsTweezer","cd8tcells","rmse",0.0844180147478689,1,0.010094545360456
+"gse65133","OmicsTweezer (no adapt.)","cd8tcells","rmse",0.0945125601083249,5,NA
+"gse65133","TAPE (overall)","cd8tcells","rmse",0.20764341670277,6,-0.116412178096088
+"gse65133","TAPE (overall, no adapt.)","cd8tcells","rmse",0.0912312386066815,3,NA
+"gse65133","DISSECT","mean","rmse",0.0591444478346098,1,0.000457112320597516
+"gse65133","DISSECT (no adapt.)","mean","rmse",0.0596015601552074,2,NA
+"gse65133","OmicsTweezer","mean","rmse",0.113621142419975,4,0.0232058069035762
+"gse65133","OmicsTweezer (no adapt.)","mean","rmse",0.136826949323551,6,NA
+"gse65133","TAPE (overall)","mean","rmse",0.136187467529842,5,-0.0273369681360827
+"gse65133","TAPE (overall, no adapt.)","mean","rmse",0.108850499393759,3,NA
+"gse65133","DISSECT","monocytes","rmse",0.069527360280411,2,0.0018836571799382
+"gse65133","DISSECT (no adapt.)","monocytes","rmse",0.0714110174603492,3,NA
+"gse65133","OmicsTweezer","monocytes","rmse",0.0683755187600515,1,0.0978114866854633
+"gse65133","OmicsTweezer (no adapt.)","monocytes","rmse",0.166187005445515,6,NA
+"gse65133","TAPE (overall)","monocytes","rmse",0.0964480743560187,5,-0.013946818948811
+"gse65133","TAPE (overall, no adapt.)","monocytes","rmse",0.0825012554072077,4,NA
+"gse65133","DISSECT","nk","rmse",0.0433317221612531,2,-0.00205853993570761
+"gse65133","DISSECT (no adapt.)","nk","rmse",0.0412731822255455,1,NA
+"gse65133","OmicsTweezer","nk","rmse",0.0620729013512991,3,0.0277414895981958
+"gse65133","OmicsTweezer (no adapt.)","nk","rmse",0.0898143909494949,6,NA
+"gse65133","TAPE (overall)","nk","rmse",0.0879952319419079,5,-0.0200975584695587
+"gse65133","TAPE (overall, no adapt.)","nk","rmse",0.0678976734723492,4,NA
+"gse65133","DISSECT","unknown","rmse",0.0465626531498903,2,-0.00124836278884138
+"gse65133","DISSECT (no adapt.)","unknown","rmse",0.0453142903610489,1,NA
+"gse65133","OmicsTweezer","unknown","rmse",0.129028468757068,5,0.037759209469644
+"gse65133","OmicsTweezer (no adapt.)","unknown","rmse",0.166787678226712,6,NA
+"gse65133","TAPE (overall)","unknown","rmse",0.112774967448214,4,-0.0212553869132562
+"gse65133","TAPE (overall, no adapt.)","unknown","rmse",0.0915195805349579,3,NA
+"gse65133","DISSECT","bcells","jsd",0.187760966164404,3,-0.00108448609071363
+"gse65133","DISSECT (no adapt.)","bcells","jsd",0.18667648007369,2,NA
+"gse65133","OmicsTweezer","bcells","jsd",0.218869954613637,4,-0.0575808208214732
+"gse65133","OmicsTweezer (no adapt.)","bcells","jsd",0.161289133792164,1,NA
+"gse65133","TAPE (overall)","bcells","jsd",0.230545367825425,6,-0.00294141532837619
+"gse65133","TAPE (overall, no adapt.)","bcells","jsd",0.227603952497048,5,NA
+"gse65133","DISSECT","cd4tcells","jsd",0.0579730542943105,1,0.00253040688365446
+"gse65133","DISSECT (no adapt.)","cd4tcells","jsd",0.0605034611779649,2,NA
+"gse65133","OmicsTweezer","cd4tcells","jsd",0.0856414129281471,3,0.122388919948373
+"gse65133","OmicsTweezer (no adapt.)","cd4tcells","jsd",0.20803033287652,6,NA
+"gse65133","TAPE (overall)","cd4tcells","jsd",0.11839188468693,5,-0.00388780463096657
+"gse65133","TAPE (overall, no adapt.)","cd4tcells","jsd",0.114504080055964,4,NA
+"gse65133","DISSECT","cd8tcells","jsd",0.125169356651755,2,-0.000943793363460718
+"gse65133","DISSECT (no adapt.)","cd8tcells","jsd",0.124225563288294,1,NA
+"gse65133","OmicsTweezer","cd8tcells","jsd",0.160610309172499,3,0.0141815703670971
+"gse65133","OmicsTweezer (no adapt.)","cd8tcells","jsd",0.174791879539596,5,NA
+"gse65133","TAPE (overall)","cd8tcells","jsd",NA,NA,NA
+"gse65133","TAPE (overall, no adapt.)","cd8tcells","jsd",0.168434763397496,4,NA
+"gse65133","DISSECT","mean","jsd",0.143561769473667,2,-0.000567940310926218
+"gse65133","DISSECT (no adapt.)","mean","jsd",0.142993829162741,1,NA
+"gse65133","OmicsTweezer","mean","jsd",0.264356554385205,4,0.034165758139073
+"gse65133","OmicsTweezer (no adapt.)","mean","jsd",0.298522312524278,5,NA
+"gse65133","TAPE (overall)","mean","jsd",0.362764936284478,6,-0.117399561481085
+"gse65133","TAPE (overall, no adapt.)","mean","jsd",0.245365374803392,3,NA
+"gse65133","DISSECT","monocytes","jsd",0.119643493271454,1,0.000665818209813415
+"gse65133","DISSECT (no adapt.)","monocytes","jsd",0.120309311481268,2,NA
+"gse65133","OmicsTweezer","monocytes","jsd",0.129162512851696,3,0.15183749586874
+"gse65133","OmicsTweezer (no adapt.)","monocytes","jsd",0.281000008720436,6,NA
+"gse65133","TAPE (overall)","monocytes","jsd",0.188730386977431,5,-0.0109519332243825
+"gse65133","TAPE (overall, no adapt.)","monocytes","jsd",0.177778453753048,4,NA
+"gse65133","DISSECT","nk","jsd",0.0989894578707649,2,-0.00208231903828415
+"gse65133","DISSECT (no adapt.)","nk","jsd",0.0969071388324807,1,NA
+"gse65133","OmicsTweezer","nk","jsd",0.14296822450456,3,0.0786694792977554
+"gse65133","OmicsTweezer (no adapt.)","nk","jsd",0.221637703802315,6,NA
+"gse65133","TAPE (overall)","nk","jsd",0.159821217055985,5,-0.00137017925071226
+"gse65133","TAPE (overall, no adapt.)","nk","jsd",0.158451037805272,4,NA
+"gse65133","DISSECT","unknown","jsd",0.329123783950176,4,-0.00202648826573409
+"gse65133","DISSECT (no adapt.)","unknown","jsd",0.327097295684442,3,NA
+"gse65133","OmicsTweezer","unknown","jsd",0.347296226487445,5,0.00762469091454065
+"gse65133","OmicsTweezer (no adapt.)","unknown","jsd",0.354920917401985,6,NA
+"gse65133","TAPE (overall)","unknown","jsd",0.307354513675963,1,0.0035752331826685
+"gse65133","TAPE (overall, no adapt.)","unknown","jsd",0.310929746858631,2,NA
+"sdy67_scaden","DISSECT","bcells","pearson",0.398539141549946,6,-2.6972731292596e-05
+"sdy67_scaden","DISSECT (no adapt.)","bcells","pearson",0.398566114281239,5,NA
+"sdy67_scaden","OmicsTweezer","bcells","pearson",0.575682613826026,3,0.0832583824041722
+"sdy67_scaden","OmicsTweezer (no adapt.)","bcells","pearson",0.492424231421854,4,NA
+"sdy67_scaden","TAPE (overall)","bcells","pearson",0.612206689773718,2,-0.0724220010473464
+"sdy67_scaden","TAPE (overall, no adapt.)","bcells","pearson",0.684628690821064,1,NA
+"sdy67_scaden","DISSECT","cd4tcells","pearson",0.785421210907217,1,0.0125164880231973
+"sdy67_scaden","DISSECT (no adapt.)","cd4tcells","pearson",0.77290472288402,2,NA
+"sdy67_scaden","OmicsTweezer","cd4tcells","pearson",0.732627090690414,3,0.0966576818349386
+"sdy67_scaden","OmicsTweezer (no adapt.)","cd4tcells","pearson",0.635969408855475,5,NA
+"sdy67_scaden","TAPE (overall)","cd4tcells","pearson",0.526735571821628,6,-0.132717716771864
+"sdy67_scaden","TAPE (overall, no adapt.)","cd4tcells","pearson",0.659453288593492,4,NA
+"sdy67_scaden","DISSECT","cd8tcells","pearson",0.637132525832283,1,0.014231087294569
+"sdy67_scaden","DISSECT (no adapt.)","cd8tcells","pearson",0.622901438537714,2,NA
+"sdy67_scaden","OmicsTweezer","cd8tcells","pearson",0.433538507365092,3,0.114425370114164
+"sdy67_scaden","OmicsTweezer (no adapt.)","cd8tcells","pearson",0.319113137250927,5,NA
+"sdy67_scaden","TAPE (overall)","cd8tcells","pearson",0.357444893473723,4,0.232123734833744
+"sdy67_scaden","TAPE (overall, no adapt.)","cd8tcells","pearson",0.125321158639979,6,NA
+"sdy67_scaden","DISSECT","mean","pearson",0.611836858283934,2,-0.000361204804665061
+"sdy67_scaden","DISSECT (no adapt.)","mean","pearson",0.612198063088599,1,NA
+"sdy67_scaden","OmicsTweezer","mean","pearson",0.422966615268358,3,0.0962297853973203
+"sdy67_scaden","OmicsTweezer (no adapt.)","mean","pearson",0.326736829871037,6,NA
+"sdy67_scaden","TAPE (overall)","mean","pearson",0.360993839817313,5,-0.0569176742163879
+"sdy67_scaden","TAPE (overall, no adapt.)","mean","pearson",0.417911514033701,4,NA
+"sdy67_scaden","DISSECT","monocytes","pearson",0.710223751656012,2,-0.00597698403153835
+"sdy67_scaden","DISSECT (no adapt.)","monocytes","pearson",0.71620073568755,1,NA
+"sdy67_scaden","OmicsTweezer","monocytes","pearson",0.65958628635838,3,0.0933968059521011
+"sdy67_scaden","OmicsTweezer (no adapt.)","monocytes","pearson",0.566189480406279,4,NA
+"sdy67_scaden","TAPE (overall)","monocytes","pearson",0.531026094443182,6,-0.00795504451892726
+"sdy67_scaden","TAPE (overall, no adapt.)","monocytes","pearson",0.53898113896211,5,NA
+"sdy67_scaden","DISSECT","nk","pearson",0.552657326049079,1,0.000950137587126587
+"sdy67_scaden","DISSECT (no adapt.)","nk","pearson",0.551707188461952,2,NA
+"sdy67_scaden","OmicsTweezer","nk","pearson",0.16421281964036,3,0.0583498733349069
+"sdy67_scaden","OmicsTweezer (no adapt.)","nk","pearson",0.105862946305453,5,NA
+"sdy67_scaden","TAPE (overall)","nk","pearson",-0.0603517940050834,6,-0.184113790309271
+"sdy67_scaden","TAPE (overall, no adapt.)","nk","pearson",0.123761996304188,4,NA
+"sdy67_scaden","DISSECT","unknown","pearson",0.587047193709066,2,-0.0238609849700528
+"sdy67_scaden","DISSECT (no adapt.)","unknown","pearson",0.610908178679119,1,NA
+"sdy67_scaden","OmicsTweezer","unknown","pearson",-0.027847626270126,5,0.131290598743639
+"sdy67_scaden","OmicsTweezer (no adapt.)","unknown","pearson",-0.159138225013765,6,NA
+"sdy67_scaden","TAPE (overall)","unknown","pearson",0.198901583396712,4,-0.176421227484663
+"sdy67_scaden","TAPE (overall, no adapt.)","unknown","pearson",0.375322810881375,3,NA
+"sdy67_scaden","DISSECT","bcells","rmse",0.0379069268349519,3,0.00201507283836165
+"sdy67_scaden","DISSECT (no adapt.)","bcells","rmse",0.0399219996733136,4,NA
+"sdy67_scaden","OmicsTweezer","bcells","rmse",0.106651341411693,6,-0.0371848706927802
+"sdy67_scaden","OmicsTweezer (no adapt.)","bcells","rmse",0.0694664707189129,5,NA
+"sdy67_scaden","TAPE (overall)","bcells","rmse",0.0184133778448577,2,-0.00537244340871486
+"sdy67_scaden","TAPE (overall, no adapt.)","bcells","rmse",0.0130409344361429,1,NA
+"sdy67_scaden","DISSECT","cd4tcells","rmse",0.120627501797859,3,0.00936363994124174
+"sdy67_scaden","DISSECT (no adapt.)","cd4tcells","rmse",0.129991141739101,4,NA
+"sdy67_scaden","OmicsTweezer","cd4tcells","rmse",0.174565921991491,5,0.0729165748374774
+"sdy67_scaden","OmicsTweezer (no adapt.)","cd4tcells","rmse",0.247482496828968,6,NA
+"sdy67_scaden","TAPE (overall)","cd4tcells","rmse",0.090440356680303,1,0.0167745853639006
+"sdy67_scaden","TAPE (overall, no adapt.)","cd4tcells","rmse",0.107214942044204,2,NA
+"sdy67_scaden","DISSECT","cd8tcells","rmse",0.123349299948828,1,0.00478577928439659
+"sdy67_scaden","DISSECT (no adapt.)","cd8tcells","rmse",0.128135079233225,2,NA
+"sdy67_scaden","OmicsTweezer","cd8tcells","rmse",0.184847282971044,3,0.0849683049424272
+"sdy67_scaden","OmicsTweezer (no adapt.)","cd8tcells","rmse",0.269815587913472,4,NA
+"sdy67_scaden","TAPE (overall)","cd8tcells","rmse",0.30368699146346,5,0.0273637212427093
+"sdy67_scaden","TAPE (overall, no adapt.)","cd8tcells","rmse",0.331050712706169,6,NA
+"sdy67_scaden","DISSECT","mean","rmse",0.0707411236320148,1,0.00269544649645891
+"sdy67_scaden","DISSECT (no adapt.)","mean","rmse",0.0734365701284737,2,NA
+"sdy67_scaden","OmicsTweezer","mean","rmse",0.138313923938957,3,0.0883760399803889
+"sdy67_scaden","OmicsTweezer (no adapt.)","mean","rmse",0.226689963919345,6,NA
+"sdy67_scaden","TAPE (overall)","mean","rmse",0.143524531624055,4,0.00457868209602338
+"sdy67_scaden","TAPE (overall, no adapt.)","mean","rmse",0.148103213720079,5,NA
+"sdy67_scaden","DISSECT","monocytes","rmse",0.0731439271542807,1,0.000332189732604876
+"sdy67_scaden","DISSECT (no adapt.)","monocytes","rmse",0.0734761168868856,2,NA
+"sdy67_scaden","OmicsTweezer","monocytes","rmse",0.160296334641828,3,0.273281887358588
+"sdy67_scaden","OmicsTweezer (no adapt.)","monocytes","rmse",0.433578222000416,6,NA
+"sdy67_scaden","TAPE (overall)","monocytes","rmse",0.328653642158015,5,-0.0212472462705713
+"sdy67_scaden","TAPE (overall, no adapt.)","monocytes","rmse",0.307406395887443,4,NA
+"sdy67_scaden","DISSECT","nk","rmse",0.049505429217399,1,0.000615653541177652
+"sdy67_scaden","DISSECT (no adapt.)","nk","rmse",0.0501210827585767,2,NA
+"sdy67_scaden","OmicsTweezer","nk","rmse",0.0966885812226888,5,0.046773678352509
+"sdy67_scaden","OmicsTweezer (no adapt.)","nk","rmse",0.143462259575198,6,NA
+"sdy67_scaden","TAPE (overall)","nk","rmse",0.0641904208360782,3,0.00995347564881666
+"sdy67_scaden","TAPE (overall, no adapt.)","nk","rmse",0.0741438964848948,4,NA
+"sdy67_scaden","DISSECT","unknown","rmse",0.01991365683877,2,-0.00093965635902906
+"sdy67_scaden","DISSECT (no adapt.)","unknown","rmse",0.0189740004797409,1,NA
+"sdy67_scaden","OmicsTweezer","unknown","rmse",0.106834081394994,5,0.0895006650841115
+"sdy67_scaden","OmicsTweezer (no adapt.)","unknown","rmse",0.196334746479106,6,NA
+"sdy67_scaden","TAPE (overall)","unknown","rmse",0.0557624007616189,3,0
+"sdy67_scaden","TAPE (overall, no adapt.)","unknown","rmse",0.0557624007616189,4,NA
+"sdy67_scaden","DISSECT","bcells","jsd",0.149335245551203,5,-0.00229633870493212
+"sdy67_scaden","DISSECT (no adapt.)","bcells","jsd",0.147038906846271,4,NA
+"sdy67_scaden","OmicsTweezer","bcells","jsd",0.126493762670688,2,0.147562190378592
+"sdy67_scaden","OmicsTweezer (no adapt.)","bcells","jsd",0.27405595304928,6,NA
+"sdy67_scaden","TAPE (overall)","bcells","jsd",0.13247652914364,3,-0.0272953223527938
+"sdy67_scaden","TAPE (overall, no adapt.)","bcells","jsd",0.105181206790846,1,NA
+"sdy67_scaden","DISSECT","cd4tcells","jsd",0.0864158050072361,3,-0.000311429082545903
+"sdy67_scaden","DISSECT (no adapt.)","cd4tcells","jsd",0.0861043759246902,2,NA
+"sdy67_scaden","OmicsTweezer","cd4tcells","jsd",0.173993957329487,5,0.235088768007555
+"sdy67_scaden","OmicsTweezer (no adapt.)","cd4tcells","jsd",0.409082725337042,6,NA
+"sdy67_scaden","TAPE (overall)","cd4tcells","jsd",0.0918747028894726,4,-0.00686066495173
+"sdy67_scaden","TAPE (overall, no adapt.)","cd4tcells","jsd",0.0850140379377426,1,NA
+"sdy67_scaden","DISSECT","cd8tcells","jsd",0.102762198156434,2,0.00619231600503127
+"sdy67_scaden","DISSECT (no adapt.)","cd8tcells","jsd",0.108954514161465,3,NA
+"sdy67_scaden","OmicsTweezer","cd8tcells","jsd",0.211475715581614,4,0.258765691858152
+"sdy67_scaden","OmicsTweezer (no adapt.)","cd8tcells","jsd",0.470241407439766,5,NA
+"sdy67_scaden","TAPE (overall)","cd8tcells","jsd",0.101985864055465,1,0.583908288203471
+"sdy67_scaden","TAPE (overall, no adapt.)","cd8tcells","jsd",0.685894152258936,6,NA
+"sdy67_scaden","DISSECT","mean","jsd",0.154464092735771,1,0.00510630992509437
+"sdy67_scaden","DISSECT (no adapt.)","mean","jsd",0.159570402660865,2,NA
+"sdy67_scaden","OmicsTweezer","mean","jsd",0.296900358355141,3,0.179095174461287
+"sdy67_scaden","OmicsTweezer (no adapt.)","mean","jsd",0.475995532816429,6,NA
+"sdy67_scaden","TAPE (overall)","mean","jsd",0.378332807927079,4,0.0415466964600251
+"sdy67_scaden","TAPE (overall, no adapt.)","mean","jsd",0.419879504387104,5,NA
+"sdy67_scaden","DISSECT","monocytes","jsd",0.227977377921688,3,0.00220517608850046
+"sdy67_scaden","DISSECT (no adapt.)","monocytes","jsd",0.230182554010188,4,NA
+"sdy67_scaden","OmicsTweezer","monocytes","jsd",0.256366510230181,5,0.0681715311105405
+"sdy67_scaden","OmicsTweezer (no adapt.)","monocytes","jsd",0.324538041340722,6,NA
+"sdy67_scaden","TAPE (overall)","monocytes","jsd",0.132590777159426,1,0.00118196997514311
+"sdy67_scaden","TAPE (overall, no adapt.)","monocytes","jsd",0.13377274713457,2,NA
+"sdy67_scaden","DISSECT","nk","jsd",0.153970385560937,1,0.00044598019675679
+"sdy67_scaden","DISSECT (no adapt.)","nk","jsd",0.154416365757694,2,NA
+"sdy67_scaden","OmicsTweezer","nk","jsd",0.236626829685419,5,0.20539935368864
+"sdy67_scaden","OmicsTweezer (no adapt.)","nk","jsd",0.442026183374059,6,NA
+"sdy67_scaden","TAPE (overall)","nk","jsd",0.169870879114589,3,0.0245824537223699
+"sdy67_scaden","TAPE (overall, no adapt.)","nk","jsd",0.194453332836959,4,NA
+"sdy67_scaden","DISSECT","unknown","jsd",0.14787189862187,2,-0.00645812615885397
+"sdy67_scaden","DISSECT (no adapt.)","unknown","jsd",0.141413772463016,1,NA
+"sdy67_scaden","OmicsTweezer","unknown","jsd",0.190971713121937,3,0.124667128716853
+"sdy67_scaden","OmicsTweezer (no adapt.)","unknown","jsd",0.315638841838791,4,NA
+"sdy67_scaden","TAPE (overall)","unknown","jsd",NA,NA,NA
+"sdy67_scaden","TAPE (overall, no adapt.)","unknown","jsd",NA,NA,NA
+"sdy67","DISSECT","bcells","pearson",0.575888211915154,4,-0.00740800235487771
+"sdy67","DISSECT (no adapt.)","bcells","pearson",0.583296214270032,3,NA
+"sdy67","OmicsTweezer","bcells","pearson",0.597562933383688,1,0.0872595511690774
+"sdy67","OmicsTweezer (no adapt.)","bcells","pearson",0.510303382214611,5,NA
+"sdy67","TAPE (overall)","bcells","pearson",0.328455245504926,6,-0.260466676956987
+"sdy67","TAPE (overall, no adapt.)","bcells","pearson",0.588921922461913,2,NA
+"sdy67","DISSECT","cd4tcells","pearson",0.567347833999311,1,0.00341705918104784
+"sdy67","DISSECT (no adapt.)","cd4tcells","pearson",0.563930774818263,2,NA
+"sdy67","OmicsTweezer","cd4tcells","pearson",0.554718687000091,3,0.0306623513907629
+"sdy67","OmicsTweezer (no adapt.)","cd4tcells","pearson",0.524056335609328,4,NA
+"sdy67","TAPE (overall)","cd4tcells","pearson",0.421188499910612,6,-0.0864997273969842
+"sdy67","TAPE (overall, no adapt.)","cd4tcells","pearson",0.507688227307596,5,NA
+"sdy67","DISSECT","cd8tcells","pearson",0.475096956945213,1,0.00951118252127026
+"sdy67","DISSECT (no adapt.)","cd8tcells","pearson",0.465585774423943,2,NA
+"sdy67","OmicsTweezer","cd8tcells","pearson",0.424360352608078,3,0.00281256704011845
+"sdy67","OmicsTweezer (no adapt.)","cd8tcells","pearson",0.42154778556796,4,NA
+"sdy67","TAPE (overall)","cd8tcells","pearson",0.159413549941607,6,-0.10923479521899
+"sdy67","TAPE (overall, no adapt.)","cd8tcells","pearson",0.268648345160597,5,NA
+"sdy67","DISSECT","mean","pearson",0.495015280366656,1,0.00226273024931856
+"sdy67","DISSECT (no adapt.)","mean","pearson",0.492752550117337,2,NA
+"sdy67","OmicsTweezer","mean","pearson",0.456044154850439,3,0.0339460672752462
+"sdy67","OmicsTweezer (no adapt.)","mean","pearson",0.422098087575193,4,NA
+"sdy67","TAPE (overall)","mean","pearson",0.227744822762949,6,-0.166867025514229
+"sdy67","TAPE (overall, no adapt.)","mean","pearson",0.394611848277178,5,NA
+"sdy67","DISSECT","monocytes","pearson",0.715654775094275,2,-5.309433737688e-05
+"sdy67","DISSECT (no adapt.)","monocytes","pearson",0.715707869431652,1,NA
+"sdy67","OmicsTweezer","monocytes","pearson",0.699100442336123,4,-0.00186932716401045
+"sdy67","OmicsTweezer (no adapt.)","monocytes","pearson",0.700969769500133,3,NA
+"sdy67","TAPE (overall)","monocytes","pearson",0.58266005887815,6,-0.104047469593565
+"sdy67","TAPE (overall, no adapt.)","monocytes","pearson",0.686707528471715,5,NA
+"sdy67","DISSECT","nk","pearson",0.547917329142564,2,-0.00128861917890843
+"sdy67","DISSECT (no adapt.)","nk","pearson",0.549205948321473,1,NA
+"sdy67","OmicsTweezer","nk","pearson",0.457323087836059,4,0.0439366916677109
+"sdy67","OmicsTweezer (no adapt.)","nk","pearson",0.413386396168348,5,NA
+"sdy67","TAPE (overall)","nk","pearson",0.128588632491235,6,-0.363408466106118
+"sdy67","TAPE (overall, no adapt.)","nk","pearson",0.491997098597353,3,NA
+"sdy67","DISSECT","unknown","pearson",0.0881865751034163,1,0.00939785566475655
+"sdy67","DISSECT (no adapt.)","unknown","pearson",0.0787887194386597,2,NA
+"sdy67","OmicsTweezer","unknown","pearson",0.00319942593859547,3,0.0408745695478177
+"sdy67","OmicsTweezer (no adapt.)","unknown","pearson",-0.0376751436092222,4,NA
+"sdy67","TAPE (overall)","unknown","pearson",-0.253837050148836,6,-0.0775450178127278
+"sdy67","TAPE (overall, no adapt.)","unknown","pearson",-0.176292032336108,5,NA
+"sdy67","DISSECT","bcells","rmse",0.0797861894129623,4,-0.0018796112742846
+"sdy67","DISSECT (no adapt.)","bcells","rmse",0.0779065781386777,3,NA
+"sdy67","OmicsTweezer","bcells","rmse",0.138144270033583,5,0.0051153056339753
+"sdy67","OmicsTweezer (no adapt.)","bcells","rmse",0.143259575667559,6,NA
+"sdy67","TAPE (overall)","bcells","rmse",0.020662189491232,1,0.00293344074763294
+"sdy67","TAPE (overall, no adapt.)","bcells","rmse",0.023595630238865,2,NA
+"sdy67","DISSECT","cd4tcells","rmse",0.158212012628546,4,-0.00022683715502253
+"sdy67","DISSECT (no adapt.)","cd4tcells","rmse",0.157985175473523,3,NA
+"sdy67","OmicsTweezer","cd4tcells","rmse",0.20321817557125,5,0.0541568782771957
+"sdy67","OmicsTweezer (no adapt.)","cd4tcells","rmse",0.257375053848445,6,NA
+"sdy67","TAPE (overall)","cd4tcells","rmse",0.0989959008954698,1,0.0134807045638619
+"sdy67","TAPE (overall, no adapt.)","cd4tcells","rmse",0.112476605459332,2,NA
+"sdy67","DISSECT","cd8tcells","rmse",0.0725572017043013,4,-0.000902660443484735
+"sdy67","DISSECT (no adapt.)","cd8tcells","rmse",0.0716545412608165,3,NA
+"sdy67","OmicsTweezer","cd8tcells","rmse",0.118296861132637,6,-0.040374682678137
+"sdy67","OmicsTweezer (no adapt.)","cd8tcells","rmse",0.0779221784544999,5,NA
+"sdy67","TAPE (overall)","cd8tcells","rmse",0.038284368205181,2,-0.00617152620858788
+"sdy67","TAPE (overall, no adapt.)","cd8tcells","rmse",0.0321128419965931,1,NA
+"sdy67","DISSECT","mean","rmse",0.165431793570416,3,-0.00107303090044297
+"sdy67","DISSECT (no adapt.)","mean","rmse",0.164358762669973,2,NA
+"sdy67","OmicsTweezer","mean","rmse",0.167791991246652,4,0.0232182432950971
+"sdy67","OmicsTweezer (no adapt.)","mean","rmse",0.191010234541749,6,NA
+"sdy67","TAPE (overall)","mean","rmse",0.174635904185182,5,-0.01946008387002
+"sdy67","TAPE (overall, no adapt.)","mean","rmse",0.155175820315162,1,NA
+"sdy67","DISSECT","monocytes","rmse",0.264749727720906,3,-0.0103072774269481
+"sdy67","DISSECT (no adapt.)","monocytes","rmse",0.254442450293958,2,NA
+"sdy67","OmicsTweezer","monocytes","rmse",0.192967868662028,1,0.127276966740437
+"sdy67","OmicsTweezer (no adapt.)","monocytes","rmse",0.320244835402465,5,NA
+"sdy67","TAPE (overall)","monocytes","rmse",0.441663924943504,6,-0.122532348479587
+"sdy67","TAPE (overall, no adapt.)","monocytes","rmse",0.319131576463917,4,NA
+"sdy67","DISSECT","nk","rmse",0.0735718032818532,1,0.00564257498525075
+"sdy67","DISSECT (no adapt.)","nk","rmse",0.0792143782671039,3,NA
+"sdy67","OmicsTweezer","nk","rmse",0.109151992818403,5,0.0135671270344029
+"sdy67","OmicsTweezer (no adapt.)","nk","rmse",0.122719119852806,6,NA
+"sdy67","TAPE (overall)","nk","rmse",0.0871987032018392,4,-0.0130846659545122
+"sdy67","TAPE (overall, no adapt.)","nk","rmse",0.074114037247327,2,NA
+"sdy67","DISSECT","unknown","rmse",0.343713826673929,3,0.00123562591183157
+"sdy67","DISSECT (no adapt.)","unknown","rmse",0.344949452585761,4,NA
+"sdy67","OmicsTweezer","unknown","rmse",0.244972779262014,2,-0.0204321352372915
+"sdy67","OmicsTweezer (no adapt.)","unknown","rmse",0.224540644024723,1,NA
+"sdy67","TAPE (overall)","unknown","rmse",0.361010338373867,5,0.00861389211107166
+"sdy67","TAPE (overall, no adapt.)","unknown","rmse",0.369624230484939,6,NA
+"sdy67","DISSECT","bcells","jsd",0.138442043290397,3,-0.000957248022101981
+"sdy67","DISSECT (no adapt.)","bcells","jsd",0.137484795268295,2,NA
+"sdy67","OmicsTweezer","bcells","jsd",0.149977777174571,4,0.0664581096862551
+"sdy67","OmicsTweezer (no adapt.)","bcells","jsd",0.216435886860826,6,NA
+"sdy67","TAPE (overall)","bcells","jsd",0.153722130690622,5,-0.0292055884978179
+"sdy67","TAPE (overall, no adapt.)","bcells","jsd",0.124516542192804,1,NA
+"sdy67","DISSECT","cd4tcells","jsd",0.16603825047836,4,-0.00235599605376827
+"sdy67","DISSECT (no adapt.)","cd4tcells","jsd",0.163682254424592,3,NA
+"sdy67","OmicsTweezer","cd4tcells","jsd",0.200133723915186,5,0.168710194681331
+"sdy67","OmicsTweezer (no adapt.)","cd4tcells","jsd",0.368843918596517,6,NA
+"sdy67","TAPE (overall)","cd4tcells","jsd",0.0976800356985702,2,-0.00798753851660652
+"sdy67","TAPE (overall, no adapt.)","cd4tcells","jsd",0.0896924971819636,1,NA
+"sdy67","DISSECT","cd8tcells","jsd",0.157981531568645,3,0.00162452295728696
+"sdy67","DISSECT (no adapt.)","cd8tcells","jsd",0.159606054525932,4,NA
+"sdy67","OmicsTweezer","cd8tcells","jsd",0.169594238199929,5,0.124229601895831
+"sdy67","OmicsTweezer (no adapt.)","cd8tcells","jsd",0.293823840095759,6,NA
+"sdy67","TAPE (overall)","cd8tcells","jsd",0.150653111650857,1,0.00709784373765743
+"sdy67","TAPE (overall, no adapt.)","cd8tcells","jsd",0.157750955388514,2,NA
+"sdy67","DISSECT","mean","jsd",0.402511105738357,4,-0.00207925070275039
+"sdy67","DISSECT (no adapt.)","mean","jsd",0.400431855035606,3,NA
+"sdy67","OmicsTweezer","mean","jsd",0.33852834203023,1,0.0532716162393108
+"sdy67","OmicsTweezer (no adapt.)","mean","jsd",0.391799958269541,2,NA
+"sdy67","TAPE (overall)","mean","jsd",0.477313518834035,6,-0.0263964781546623
+"sdy67","TAPE (overall, no adapt.)","mean","jsd",0.450917040679373,5,NA
+"sdy67","DISSECT","monocytes","jsd",0.154741713993042,1,0.000821472081189045
+"sdy67","DISSECT (no adapt.)","monocytes","jsd",0.155563186074231,2,NA
+"sdy67","OmicsTweezer","monocytes","jsd",0.19373026761204,4,0.0275451415851196
+"sdy67","OmicsTweezer (no adapt.)","monocytes","jsd",0.22127540919716,6,NA
+"sdy67","TAPE (overall)","monocytes","jsd",0.21257287089106,5,-0.0336787850496831
+"sdy67","TAPE (overall, no adapt.)","monocytes","jsd",0.178894085841377,3,NA
+"sdy67","DISSECT","nk","jsd",0.179608649088283,3,-0.00437399698111895
+"sdy67","DISSECT (no adapt.)","nk","jsd",0.175234652107165,2,NA
+"sdy67","OmicsTweezer","nk","jsd",0.21360351570617,5,0.0608610348848195
+"sdy67","OmicsTweezer (no adapt.)","nk","jsd",0.27446455059099,6,NA
+"sdy67","TAPE (overall)","nk","jsd",0.18077625112783,4,-0.0222989551155126
+"sdy67","TAPE (overall, no adapt.)","nk","jsd",0.158477296012317,1,NA
+"sdy67","DISSECT","unknown","jsd",0.17495442726431,3,0.00406780460158981
+"sdy67","DISSECT (no adapt.)","unknown","jsd",0.1790222318659,4,NA
+"sdy67","OmicsTweezer","unknown","jsd",0.151636650050229,1,0.0350394361375065
+"sdy67","OmicsTweezer (no adapt.)","unknown","jsd",0.186676086187735,5,NA
+"sdy67","TAPE (overall)","unknown","jsd",0.168979451350329,2,0.464532686185765
+"sdy67","TAPE (overall, no adapt.)","unknown","jsd",0.633512137536094,6,NA
