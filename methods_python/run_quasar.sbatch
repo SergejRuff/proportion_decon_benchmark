@@ -5,8 +5,8 @@
 # One full A100 or H100 per task; keep the GPU request with these partitions.
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=32G
-#SBATCH --time=01:00:00
+#SBATCH --mem=96G
+#SBATCH --time=03:00:00
 #SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
