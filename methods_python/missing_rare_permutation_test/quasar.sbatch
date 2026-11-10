@@ -3,8 +3,9 @@
 #SBATCH --partition=grete:shared
 #SBATCH --gpus=A100:1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
-#SBATCH --time=12:00:00
+#SBATCH --mem=48G
+#SBATCH --cpus-per-task=4
+#SBATCH --time=02:00:00
 #SBATCH --array=0-1
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null

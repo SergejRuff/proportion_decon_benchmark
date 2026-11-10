@@ -130,7 +130,7 @@ res <- tryCatch({
 
   log_msg("running quasar()")
 
-  fit   <- quasar(expr, ref = train, shap = TRUE)
+  fit   <- quasar(expr, ref = train, shap = FALSE)
   parts <- unwrap(fit)
 
   log_msg("result fields: %s", paste(names(parts), collapse = ", "))

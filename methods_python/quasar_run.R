@@ -280,7 +280,7 @@ for (i in seq_along(bulk_files)) {
 
     log_msg("  running quasar()")
 
-    fit <- quasar(expr, ref = train_ref, shap = TRUE)
+    fit <- quasar(expr, ref = train_ref, shap = FALSE)
 
     parts <- unwrap(fit)
 

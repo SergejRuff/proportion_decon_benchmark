@@ -1,0 +1,34 @@
+Lade nötiges Paket: coda
+Lade nötiges Paket: MASS
+##
+## Markov Chain Monte Carlo Package (MCMCpack)
+## Copyright (C) 2003-2026 Andrew D. Martin, Kevin M. Quinn, and Jong Hee Park
+##
+## Support provided by the U.S. National Science Foundation
+## (Grants SES-0350646 and SES-0350613)
+##
+[GATE] gse107011     seed 1 | distance 0.661 | alignment ON | 1.8 min
+[GATE] gse107011     seed 2 | distance 0.655 | alignment ON | 1.6 min
+[GATE] gse107011     seed 3 | distance 0.651 | alignment ON | 1.6 min
+[GATE] gse107572     seed 1 | distance 0.907 | alignment OFF | 1.4 min
+[GATE] gse107572     seed 2 | distance 0.834 | alignment OFF | 1.4 min
+[GATE] gse107572     seed 3 | distance 0.879 | alignment OFF | 1.4 min
+[GATE] gse107990     seed 1 | distance 0.647 | alignment ON | 1.5 min
+[GATE] gse107990     seed 2 | distance 0.621 | alignment ON | 1.5 min
+[GATE] gse107990     seed 3 | distance 0.645 | alignment ON | 1.6 min
+[GATE] gse120502     seed 1 | distance 0.844 | alignment OFF | 1.5 min
+[GATE] gse120502     seed 2 | distance 0.907 | alignment OFF | 1.5 min
+[GATE] gse120502     seed 3 | distance 0.856 | alignment OFF | 1.6 min
+[GATE] gse193141     seed 1 | distance 0.995 | alignment OFF | 1.8 min
+[GATE] gse193141     seed 2 | distance 1.001 | alignment OFF | 1.8 min
+[GATE] gse193141     seed 3 | distance 0.936 | alignment OFF | 1.6 min
+[GATE] gse65133      seed 1 | distance 0.908 | alignment OFF | 1.4 min
+[GATE] gse65133      seed 2 | distance 0.915 | alignment OFF | 1.4 min
+[GATE] gse65133      seed 3 | distance 0.869 | alignment OFF | 1.4 min
+[GATE] sdy67_scaden  seed 1 | distance 0.847 | alignment OFF | 1.1 min
+[GATE] sdy67_scaden  seed 2 | distance 0.979 | alignment OFF | 1.1 min
+[GATE] sdy67_scaden  seed 3 | distance 0.887 | alignment OFF | 1.2 min
+[GATE] sdy67         seed 1 | distance 1.017 | alignment OFF | 1.8 min
+[GATE] sdy67         seed 2 | distance 1.024 | alignment OFF | 1.4 min
+[GATE] sdy67         seed 3 | distance 0.966 | alignment OFF | 1.5 min
+[DONE] /home/sergej/Schreibtisch/program/proportion_decon_benchmark/methods_python/run_meth_realbulk/dissect_tape_baseline/output/realbulk_quasar_gate_distance.csv
