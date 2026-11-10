@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=quasar_realdata
-#SBATCH --partition=grete:shared,grete-h100:shared
-#SBATCH --gpus=1
+#SBATCH --partition=grete:shared
+#SBATCH --gpus=A100:1
 # One full A100 or H100 per task; keep the GPU request with these partitions.
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1

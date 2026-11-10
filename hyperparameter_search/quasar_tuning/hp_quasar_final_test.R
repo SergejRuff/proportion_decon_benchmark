@@ -13,9 +13,12 @@ FINAL_N_ENSEMBLE <- as.integer(Sys.getenv("FINAL_N_ENSEMBLE", "5"))
 tuning_files <- list.files(file.path(OUT_ROOT, "results"), pattern = "^config_[0-9]+\\.tsv$", full.names = TRUE)
 if (!length(tuning_files)) stop("No tuning results in ", file.path(OUT_ROOT, "results"), "; run the tuning first.")
 tuning <- do.call(rbind, lapply(tuning_files, read.delim, check.names = FALSE))
+grid <- build_grid()
+search <- search_configs(grid, OUT_ROOT)
+tuning <- tuning[tuning$config_id %in% search$config_id, ]
+if (!nrow(tuning)) stop("No finished random-search configurations in ", file.path(OUT_ROOT, "results"))
 tuning <- tuning[order(tuning$rmse, -tuning$pearson, tuning$jsd), ]
 best <- tuning[1, ]
-grid <- build_grid()
 best_cfg <- grid[grid$config_id == best$config_id, ]
 
 if (nrow(best_cfg) != 1L || best_cfg$dropout != best$dropout) {

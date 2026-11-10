@@ -17,8 +17,18 @@ read_all <- function(dir) {
 
 grid <- read.delim(file.path(OUT_ROOT, "hyperparameter_grid.tsv"), check.names = FALSE)
 run_info <- if (file.exists(file.path(OUT_ROOT, "run_info.rds"))) readRDS(file.path(OUT_ROOT, "run_info.rds")) else NULL
+search_file <- file.path(OUT_ROOT, "random_search_configs.tsv")
+if (!file.exists(search_file)) stop("No random_search_configs.tsv in ", OUT_ROOT, "; run the tuning first.")
+search <- read.delim(search_file, check.names = FALSE)
+search_info <- if (file.exists(file.path(OUT_ROOT, "random_search_info.rds"))) readRDS(file.path(OUT_ROOT, "random_search_info.rds")) else NULL
+default_id <- search$config_id[as.logical(search$is_default)]
+
 results <- read_all(RESULT_DIR)
 if (is.null(results)) stop("No finished configurations in ", RESULT_DIR)
+n_outside <- sum(!results$config_id %in% search$config_id)
+results <- results[results$config_id %in% search$config_id, ]
+if (!nrow(results)) stop("None of the random-search configurations has finished yet.")
+results$is_default <- results$config_id %in% default_id
 
 results <- results[order(results$rmse, -results$pearson, results$jsd), ]
 results$rank_rmse <- rank(results$rmse, ties.method = "min")
@@ -28,11 +38,13 @@ results$mean_rank <- rowMeans(results[, c("rank_rmse", "rank_pearson", "rank_jsd
 best <- results[1, ]
 
 per_ct <- read_all(CELLTYPE_DIR)
+if (!is.null(per_ct)) per_ct <- per_ct[per_ct$config_id %in% search$config_id, ]
 if (!is.null(per_ct)) {
   per_ct <- merge(grid[, c("config_id", "consistency_weight", "alignment_weight", "lr", "batch_size", "dropout")], per_ct, by = "config_id")
 }
 
-metric_files <- list.files(METRIC_DIR, pattern = "_metrics\\.rds$", full.names = TRUE)
+metric_files <- file.path(METRIC_DIR, sprintf("config_%04d_metrics.rds", search$config_id))
+metric_files <- metric_files[file.exists(metric_files)]
 per_sample_jsd <- if (length(metric_files)) {
   do.call(rbind, lapply(metric_files, function(f) {
     m <- readRDS(f)
@@ -72,8 +84,11 @@ if (!is.null(per_ct)) {
 }
 
 failed <- sub("\\.txt$", "", list.files(FAILED_DIR, pattern = "\\.txt$"))
+failed <- failed[failed %in% sprintf("config_%04d", search$config_id)]
 saveRDS(list(
   grid = grid,
+  random_search = search,
+  random_search_info = search_info,
   results = results,
   best = best,
   per_celltype = per_ct,
@@ -84,7 +99,16 @@ saveRDS(list(
   created = format(Sys.time())
 ), file.path(OUT_ROOT, "tuning_results.rds"))
 
-message("Finished configurations: ", nrow(results), " of ", nrow(grid))
+message("Finished random-search configurations: ", nrow(results), " of ", nrow(search),
+        " (drawn from a grid of ", nrow(grid), "; ", n_outside, " other finished configurations ignored)")
+default_row <- results[results$is_default, ]
+if (nrow(default_row)) {
+  message(sprintf("QUASAR default (config %d): rank %d of %d | RMSE %.4f | Pearson %.4f | JSD %.4f",
+                  default_row$config_id, which(results$is_default), nrow(results),
+                  default_row$rmse, default_row$pearson, default_row$jsd))
+} else {
+  message("QUASAR default (config ", default_id, ") has not finished yet.")
+}
 message("Failed (see ", FAILED_DIR, "): ", length(failed))
 message("Best (lowest RMSE): config ", best$config_id, " | consistency weight ", best$consistency_weight, " | alignment weight ", best$alignment_weight,
         " | lr ", format(best$lr), " | batch ", best$batch_size, " | dropout ", best$dropout,

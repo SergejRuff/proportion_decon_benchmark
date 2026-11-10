@@ -16,6 +16,21 @@ NO_DROPOUT <- weight_label(DROPOUTS[[1]])
 grid <- build_grid()
 grid_file <- file.path(OUT_ROOT, "hyperparameter_grid.tsv")
 if (!file.exists(grid_file)) write_tsv(grid, grid_file)
+search <- search_configs(grid, OUT_ROOT)
+
+search_info_file <- file.path(OUT_ROOT, "random_search_info.rds")
+if (!file.exists(search_info_file)) {
+  saveRDS(list(
+    method = "random search over the full hyperparameter grid; the QUASAR default is always included",
+    n_configs = nrow(search),
+    grid_size = nrow(grid),
+    search_seed = SEARCH_SEED,
+    quasar_default = quasar_default_setting(),
+    default_config_id = search$config_id[search$is_default],
+    config_ids = search$config_id,
+    created = format(Sys.time())
+  ), search_info_file)
+}
 
 run_info_file <- file.path(OUT_ROOT, "run_info.rds")
 if (!file.exists(run_info_file)) {
@@ -38,16 +53,16 @@ if (!file.exists(run_info_file)) {
   ), run_info_file)
 }
 
-n_tasks <- ceiling(nrow(grid) / CONFIGS_PER_TASK)
+n_tasks <- ceiling(nrow(search) / CONFIGS_PER_TASK)
 task_id <- task_id_from_args()
 if (task_id < 0L || task_id >= n_tasks) {
-  log_msg("Task %d is outside 0-%d (%d configurations, %d per task); nothing to do.",
-          task_id, n_tasks - 1L, nrow(grid), CONFIGS_PER_TASK)
+  log_msg("Task %d is outside 0-%d (%d random-search configurations, %d per task); nothing to do.",
+          task_id, n_tasks - 1L, nrow(search), CONFIGS_PER_TASK)
   quit(save = "no", status = 0)
 }
 
-config_ids <- seq.int(task_id * CONFIGS_PER_TASK + 1L,
-                      min(nrow(grid), (task_id + 1L) * CONFIGS_PER_TASK))
+config_ids <- search$config_id[seq.int(task_id * CONFIGS_PER_TASK + 1L,
+                                       min(nrow(search), (task_id + 1L) * CONFIGS_PER_TASK))]
 
 config_tag <- function(id) sprintf("config_%04d", id)
 result_file <- function(id) file.path(RESULT_DIR, paste0(config_tag(id), ".tsv"))

@@ -59,6 +59,10 @@ DROPOUT_RUN_ORDER <- c(2L, 3L, 1L)
 ENCODER_DIMS <- c(512, 256)
 PREDICTOR_DIMS <- c(128, 64)
 
+N_RANDOM <- as.integer(Sys.getenv("HP_N_RANDOM", "200"))
+SEARCH_SEED <- as.integer(Sys.getenv("HP_SEARCH_SEED", "2026"))
+SEARCH_FILE <- "random_search_configs.tsv"
+
 log_msg <- function(fmt, ...) {
   message("[", format(Sys.time(), "%Y-%m-%d %H:%M:%S"), "] ", sprintf(fmt, ...))
 }
@@ -88,6 +92,62 @@ build_grid <- function() {
     batch_size = BATCH_SIZES[grid$batch_index],
     dropout = vapply(grid$dropout_index, function(i) weight_label(DROPOUTS[[i]]), character(1))
   )
+}
+
+quasar_default_setting <- function() {
+  train_defaults <- formals(quasar_train)
+  if (!exists("quasar_resolve_mixup_lambdas", mode = "function")) {
+    stop("quasar_resolve_mixup_lambdas() not found; cannot determine the QUASAR default consistency weight.")
+  }
+  architecture <- eval(formals(quasar)$architectures)[[1]]
+  list(
+    consistency_weight = weight_label(quasar_resolve_mixup_lambdas(NULL)),
+    alignment_weight = eval(train_defaults$ot_weight),
+    lr = eval(train_defaults$lr),
+    batch_size = as.integer(eval(train_defaults$batch_size)),
+    dropout = weight_label(architecture$dropout)
+  )
+}
+
+default_config_id <- function(grid) {
+  d <- quasar_default_setting()
+  hit <- grid$config_id[grid$consistency_weight == d$consistency_weight &
+                          abs(grid$alignment_weight - d$alignment_weight) < 1e-9 &
+                          abs(grid$lr / d$lr - 1) < 1e-6 &
+                          grid$batch_size == d$batch_size &
+                          grid$dropout == d$dropout]
+  if (length(hit) != 1L) {
+    stop(sprintf("The QUASAR default (consistency weight %s, alignment weight %s, lr %s, batch size %d, dropout %s) is not in the grid.",
+                 d$consistency_weight, format(d$alignment_weight), format(d$lr), d$batch_size, d$dropout))
+  }
+  hit
+}
+
+draw_search_configs <- function(grid) {
+  default_id <- default_config_id(grid)
+  if (N_RANDOM < 1L || N_RANDOM > nrow(grid)) stop("HP_N_RANDOM must be between 1 and ", nrow(grid))
+  old_seed <- if (exists(".Random.seed", envir = .GlobalEnv)) get(".Random.seed", envir = .GlobalEnv) else NULL
+  set.seed(SEARCH_SEED)
+  drawn <- sample(setdiff(grid$config_id, default_id), N_RANDOM - 1L)
+  if (is.null(old_seed)) rm(".Random.seed", envir = .GlobalEnv) else assign(".Random.seed", old_seed, envir = .GlobalEnv)
+  ids <- c(default_id, sort(drawn))
+  data.frame(search_index = seq_along(ids), grid[match(ids, grid$config_id), ], is_default = ids == default_id,
+             row.names = NULL)
+}
+
+search_configs <- function(grid, out_root) {
+  file <- file.path(out_root, SEARCH_FILE)
+  drawn <- draw_search_configs(grid)
+  if (file.exists(file)) {
+    saved <- read.delim(file, check.names = FALSE)
+    if (!identical(as.integer(saved$config_id), as.integer(drawn$config_id))) {
+      stop(file, " differs from the current draw (HP_N_RANDOM, HP_SEARCH_SEED or the QUASAR default changed?). ",
+           "Use a new HP_OUT_ROOT or remove the file.")
+    }
+  } else {
+    write_tsv(drawn, file)
+  }
+  drawn
 }
 
 quasar_architecture <- function(dropout) {
@@ -220,7 +280,7 @@ score <- function(estimate, truth) {
 }
 
 write_tsv <- function(df, file) {
-  tmp <- paste0(file, ".tmp")
+  tmp <- paste0(file, ".tmp", Sys.getpid())
   write.table(df, tmp, sep = "\t", quote = FALSE, row.names = FALSE)
   file.rename(tmp, file)
 }
