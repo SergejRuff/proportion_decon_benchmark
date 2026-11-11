@@ -1757,7 +1757,7 @@ plot_metrics_summary_grid <- function(tables, dataset_name, path_no_ext,
   pal <- make_method_palette(methods)
   n_m <- length(methods)
   num <- paste0("%.", digits, "f")
-  text_size <- base_size / 3.3            # ggplot size (mm) for table numbers
+  text_size <- base_size / 2.6            # ggplot size (mm) for table numbers
   text_pt <- text_size * ggplot2::.pt     # same in points
 
   sd_or_na <- function(x) {
@@ -1836,14 +1836,14 @@ plot_metrics_summary_grid <- function(tables, dataset_name, path_no_ext,
   celltypes  <- sort(unique(c(pearson_ct$celltype, rmse_ct$celltype)))
   n_ct <- length(celltypes)
 
-  label_in <- max(text_width_in(celltypes, base_size - 1))
-  col_in   <- 1.15                                    # one method column
+  label_in <- max(text_width_in(celltypes, base_size + 3))
+  col_in   <- 1.45                                    # one method column
   gap      <- 0.8                                     # space between sections (columns)
   width    <- max(18, (2 * n_m + gap) * col_in + label_in + 1.2)
 
   bar_h <- 5
-  tab_h <- 0.62 * n_ct + 1.9
-  jsd_h <- 0.36 * n_m + 1.0
+  tab_h <- 0.78 * n_ct + 2.2
+  jsd_h <- 0.46 * n_m + 1.1
   height <- bar_h + tab_h + jsd_h + 0.8
 
   # --- A | B: bars ------------------------------------------------------------------
@@ -1859,7 +1859,7 @@ plot_metrics_summary_grid <- function(tables, dataset_name, path_no_ext,
       ggplot2::geom_errorbar(ggplot2::aes(ymin = pmax(mean - spread, 0), ymax = mean + spread),
                              width = 0.25, linewidth = 0.5, colour = "grey25") +
       ggplot2::geom_text(ggplot2::aes(y = mean + spread, label = label),
-                         vjust = -0.3, size = base_size / 3.6, lineheight = 0.9,
+                         vjust = -0.3, size = base_size / 2.9, lineheight = 0.9,
                          colour = "grey10") +
       ggplot2::scale_fill_manual(values = pal, drop = FALSE, guide = "none") +
       ggplot2::scale_y_continuous(limits = c(0, top * 1.28),
@@ -1869,9 +1869,9 @@ plot_metrics_summary_grid <- function(tables, dataset_name, path_no_ext,
       ggplot2::theme(
         panel.grid.minor = ggplot2::element_blank(),
         panel.grid.major.x = ggplot2::element_blank(),
-        axis.text.x = ggplot2::element_text(angle = 40, hjust = 1, size = base_size - 2,
+        axis.text.x = ggplot2::element_text(angle = 40, hjust = 1, size = base_size + 2,
                                             colour = "black"),
-        axis.text.y = ggplot2::element_text(size = base_size - 3, colour = "black")
+        axis.text.y = ggplot2::element_text(size = base_size, colour = "black")
       )
   }
 
@@ -1929,7 +1929,7 @@ plot_metrics_summary_grid <- function(tables, dataset_name, path_no_ext,
                                   expand = c(0, 0)) +
       ggplot2::coord_cartesian(xlim = c(0.5, x_max), ylim = c(0.45, n_ct + 2.4), clip = "off") +
       table_theme +
-      ggplot2::theme(axis.text.y = ggplot2::element_text(size = base_size - 1, colour = "black",
+      ggplot2::theme(axis.text.y = ggplot2::element_text(size = base_size + 3, colour = "black",
                                                          hjust = 0, margin = ggplot2::margin(r = 10)))
   }
 
@@ -1987,12 +1987,7 @@ plot_metrics_summary_grid <- function(tables, dataset_name, path_no_ext,
                               widths = jsd_widths),
     design = "AB\nCC\nDD", heights = c(bar_h, tab_h, jsd_h)
   ) +
-    patchwork::plot_annotation(
-      tag_levels = list(c("A", "B", "C", "D")),
-      caption = "Bold = best method, underlined = second best (per table row).",
-      theme = ggplot2::theme(plot.caption = ggplot2::element_text(size = base_size - 3,
-                                                                  colour = "grey30"))
-    ) &
+    patchwork::plot_annotation(tag_levels = list(c("A", "B", "C", "D"))) &
     ggplot2::theme(plot.tag = ggplot2::element_text(face = "bold", size = base_size + 3))
 
   ggplot2::ggsave(paste0(path_no_ext, ".png"), grid_plot, width = width, height = height,
