@@ -2,44 +2,45 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-export OVERWRITE="${OVERWRITE:-FALSE}"
+OVERWRITE_USER="${OVERWRITE:-}"
+TAPE_HIGHRES="${TAPE_HIGHRES:-FALSE}"
+OVERWRITE_DEFAULT_TRUE=(dissect_python scaden_python tape_overall_python)
 
 TAGS=(
     bayesprism music mead rna_sieve
-    dissect_python dissect_r omicstweezer_python omicstweezer_r
-    scaden_python scaden_r
-    tape_overall_python tape_overall_r tape_highres_python tape_highres_r
+    dissect_python omicstweezer_python
+    scaden_python
+    tape_overall_python tape_highres_python
 )
 METHOD_FAMILIES=(
     bayesprism music mead rna_sieve
-    dissect dissect omicstweezer omicstweezer
-    scaden scaden tape tape tape tape
+    dissect omicstweezer
+    scaden tape tape
 )
 SCRIPTS=(
     run_bayes_time.sbatch music_time_ram.sbatch run_mead_time.sbatch run_rna_sieve.sbatch
-    run_dissect_python_time.sbatch run_dissect_r_time.sbatch
-    run_omicstweezer_python.sbatch run_omicstweezerR_time.sbatch
-    run_scaden_python.sbatch run_scadenR_time.sbatch
-    run_tape_py_overall.sbatch run_tapeR_overall.sbatch
-    run_tape_high_res_py.sbatch run_tapeR_highres.sbatch
+    run_dissect_python_time.sbatch
+    run_omicstweezer_python.sbatch
+    run_scaden_python.sbatch
+    run_tape_py_overall.sbatch
+    run_tape_high_res_py.sbatch
 )
 
 usage() {
     cat <<'HELP'
 Usage: RUN_ALL_TIMERAM.sh [--dry-run] [exclude TAG ...]
 
-Submit all 14 time/RAM method arrays. Each task is one size and repetition.
+Submit the time/RAM method arrays. Each task is one size and repetition.
 Deep-learning arrays: 20 conditions x 3 repetitions = 60 tasks each.
 Reference-method arrays: 10 test sizes x 3 repetitions = 30 tasks each.
-All 14 arrays together: 720 tasks before exclusions or completed-run skips.
+Default: 8 arrays (360 tasks); TAPE high-res is off unless TAPE_HIGHRES=TRUE.
 
 Exclude a whole method:
   bayesprism music mead rna_sieve dissect omics scaden tape
 
 Exclude an individual implementation or TAPE mode:
-  dissect_python dissect_r omicstweezer_python omicstweezer_r
-  scaden_python scaden_r tape_overall tape_highres
-  tape_overall_python tape_overall_r tape_highres_python tape_highres_r
+  dissect_python omicstweezer_python scaden_python
+  tape_overall tape_highres tape_overall_python tape_highres_python
 
 Launcher filenames (with or without .sbatch) are also accepted.
 Aliases: omics = omicstweezer; rna / rnasieve = rna_sieve.
@@ -47,12 +48,15 @@ Aliases: omics = omicstweezer; rna / rnasieve = rna_sieve.
 Examples:
   ./RUN_ALL_TIMERAM.sh
   ./RUN_ALL_TIMERAM.sh exclude tape
-  ./RUN_ALL_TIMERAM.sh exclude bayesprism scaden_r tape_highres
+  ./RUN_ALL_TIMERAM.sh exclude bayesprism tape_highres
   ./RUN_ALL_TIMERAM.sh --dry-run exclude omics
   OVERWRITE=TRUE ./RUN_ALL_TIMERAM.sh exclude tape
+  TAPE_HIGHRES=TRUE ./RUN_ALL_TIMERAM.sh
 
-OVERWRITE defaults to FALSE: keep successful completed repetitions and run
-missing/failed ones. TRUE replaces existing measurements.
+OVERWRITE defaults to TRUE for dissect_python, scaden_python and
+tape_overall_python and to FALSE for all others (FALSE keeps successful
+completed repetitions and runs missing/failed ones). Setting OVERWRITE
+explicitly applies that value to every array.
 --dry-run prints commands without submitting; -h / --help shows this help.
 HELP
 }
@@ -101,6 +105,22 @@ while (($#)); do
     esac
 done
 
+if [[ "${TAPE_HIGHRES^^}" != TRUE ]]; then
+    EXCLUDED[tape_highres_python]=1
+fi
+
+overwrite_for() {
+    local tag=$1 t
+    if [[ -n "$OVERWRITE_USER" ]]; then
+        printf '%s' "$OVERWRITE_USER"
+        return
+    fi
+    for t in "${OVERWRITE_DEFAULT_TRUE[@]}"; do
+        [[ "$t" == "$tag" ]] && { printf TRUE; return; }
+    done
+    printf FALSE
+}
+
 SELECTED=()
 for i in "${!TAGS[@]}"; do
     if [[ -n "${EXCLUDED[${TAGS[i]}]:-}" ]]; then
@@ -121,11 +141,12 @@ fi
 submitted=0
 for i in "${SELECTED[@]}"; do
     script="${SCRIPT_DIR}/${SCRIPTS[i]}"
+    ow=$(overwrite_for "${TAGS[i]}")
     if "$DRY_RUN"; then
-        printf '[%s] OVERWRITE=%q sbatch %q\n' "${TAGS[i]}" "$OVERWRITE" "$script"
+        printf '[%s] OVERWRITE=%q sbatch %q\n' "${TAGS[i]}" "$ow" "$script"
     else
-        printf 'Submitting %s (OVERWRITE=%s)\n' "${TAGS[i]}" "$OVERWRITE"
-        if sbatch "$script"; then
+        printf 'Submitting %s (OVERWRITE=%s)\n' "${TAGS[i]}" "$ow"
+        if OVERWRITE="$ow" sbatch --export=ALL "$script"; then
             submitted=$((submitted + 1))
         else
             fail "Submission failed for ${TAGS[i]}; ${submitted} earlier arrays were submitted. Stopping."

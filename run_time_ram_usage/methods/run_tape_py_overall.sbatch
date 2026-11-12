@@ -21,7 +21,7 @@ set -uo pipefail
 
 # Each array task runs ONE size/series/repetition; its time limit is per run.
 # Keep completed repetitions; run missing/failed ones. TRUE replaces results.
-export OVERWRITE="${OVERWRITE:-FALSE}"
+export OVERWRITE="${OVERWRITE:-TRUE}"
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage

@@ -20,20 +20,29 @@
 # sbatch run_dissect_python_time.sbatch
 # DISSECT_PHASE=train   sbatch run_dissect_python_time.sbatch
 # DISSECT_PHASE=predict sbatch run_dissect_python_time.sbatch
+#
+# Runs in the DISSECT venv (TensorFlow 2.7) on the GPU, without the container,
+# with CUDA 11.8 and cuDNN 8.9.7 for CUDA 11 from the module system.
+# REQUIRE_GPU=TRUE (default) stops the task if TensorFlow sees no GPU, so no run
+# is silently timed on the CPU.
 
 set -uo pipefail
 
-# Each array task runs ONE size/series/repetition; its time limit is per run.
-# Keep completed repetitions; run missing/failed ones. TRUE replaces results.
-export OVERWRITE="${OVERWRITE:-FALSE}"
+# Default TRUE: replace existing measurements. OVERWRITE=FALSE keeps completed runs.
+export OVERWRITE="${OVERWRITE:-TRUE}"
+REQUIRE_GPU="${REQUIRE_GPU:-TRUE}"
+export REQUIRE_GPU
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
+ENVS=${PROJ}/bulk_deconvolution/venvs
+PYTHON=${ENVS}/dissect/bin/python
 
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
 
 DISSECT=${PROJ}/bulk_deconvolution/DISSECT
 
-SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
+CUDA_MODULE="${CUDA_MODULE:-cuda/11.8.0}"
+CUDNN_MODULE="${CUDNN_MODULE:-cudnn/8.9.7.29-11}"
 
 PHASE=${DISSECT_PHASE:-both}
 
@@ -51,6 +60,17 @@ LOG_BASE=${SLURM_JOB_NAME}-${PHASE}-${SLURM_ARRAY_JOB_ID}-${SLURM_ARRAY_TASK_ID}
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
      2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
+module load "${CUDA_MODULE}" "${CUDNN_MODULE}" || { echo "ERROR: could not load ${CUDA_MODULE} ${CUDNN_MODULE}" >&2; exit 1; }
+
+export PYTHONPATH="${DISSECT}:${DISSECT}/dissect:${CODE}/methods${PYTHONPATH:+:${PYTHONPATH}}"
+export TF_CPP_MIN_LOG_LEVEL="${TF_CPP_MIN_LOG_LEVEL:-2}"
+export DISSECT_N_STEPS="${DISSECT_N_STEPS:-0}"
+export DISSECT_N_MODELS="${DISSECT_N_MODELS:-0}"
+export DISSECT_KEEP_EXPERIMENT="${DISSECT_KEEP_EXPERIMENT:-0}"
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-16}"
+export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-16}"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-16}"
+
 echo "Overwrite existing measurements: ${OVERWRITE}"
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID} task ${SLURM_ARRAY_TASK_ID})"
 echo "Node:       $(hostname)"
@@ -59,34 +79,39 @@ echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
 echo "CPUs:       ${SLURM_CPUS_PER_TASK:-unset}"
 echo "Started:    $(date)"
 echo "DISSECT:    ${DISSECT}"
-echo "Container:  ${SIF}"
+echo "Python:     ${PYTHON}"
+echo "Modules:    ${CUDA_MODULE} ${CUDNN_MODULE}"
 echo "-------------------------------------------------------------------"
-
-module load cuda
 
 if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
   echo "ERROR: got a MIG slice (${CUDA_VISIBLE_DEVICES}), not a full GPU; resubmit so the job lands on a full A100 or H100" >&2
   exit 1
 fi
 
+[[ -x "${PYTHON}" ]] || { echo "ERROR: DISSECT venv not found: ${PYTHON}" >&2; exit 1; }
+
 nvidia-smi || true
 
-apptainer exec --nv \
-  --env "OVERWRITE=${OVERWRITE}" \
-    --bind "${PROJ}:${PROJ}" \
-    --pwd "${CODE}" \
-    --env "PYTHONPATH=${DISSECT}:${DISSECT}/dissect:${CODE}/methods" \
-    --env "TF_CPP_MIN_LOG_LEVEL=3" \
-    --env "DISSECT_N_STEPS=${DISSECT_N_STEPS:-0}" \
-    --env "DISSECT_N_MODELS=${DISSECT_N_MODELS:-0}" \
-    --env "DISSECT_KEEP_EXPERIMENT=${DISSECT_KEEP_EXPERIMENT:-0}" \
-    --env "OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-16}" \
-    --env "MKL_NUM_THREADS=${SLURM_CPUS_PER_TASK:-16}" \
-    --env "OPENBLAS_NUM_THREADS=${SLURM_CPUS_PER_TASK:-16}" \
-    "${SIF}" \
-    python -u methods/dissect_time_ram.py \
-        "${SLURM_ARRAY_TASK_ID}" \
-        --phase "${PHASE}"
+"${PYTHON}" -u - <<'PY_CHECK'
+import os, sys
+import tensorflow as tf
+gpus = tf.config.list_physical_devices("GPU")
+print("TensorFlow:", tf.__version__)
+print("Visible GPUs:", gpus)
+if not gpus and os.environ.get("REQUIRE_GPU", "TRUE").upper() == "TRUE":
+    sys.exit("ERROR: TensorFlow sees no GPU; refusing to time DISSECT on the CPU (set REQUIRE_GPU=FALSE to allow)")
+PY_CHECK
+check_code=$?
+if ((check_code != 0)); then
+  echo "GPU check failed (exit ${check_code}); stopping." >&2
+  exit "${check_code}"
+fi
+
+cd "${CODE}" || exit 1
+
+"${PYTHON}" -u methods/dissect_time_ram.py \
+    "${SLURM_ARRAY_TASK_ID}" \
+    --phase "${PHASE}"
 
 exit_code=$?
 

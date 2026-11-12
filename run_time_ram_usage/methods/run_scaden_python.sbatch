@@ -16,12 +16,17 @@
 #   TEST-SIZE     : test size varies, train fixed at 5,000
 # tasks 0-19 are repeat 1 of all 20 conditions, 20-39 repeat 2, 40-59 repeat 3
 # ("python methods/scaden_py_time_ram.py list" prints the table)
+#
+# Runs in the Scaden venv (TensorFlow 2.15.1) on the GPU, without the container.
+# REQUIRE_GPU=TRUE (default) stops the task if TensorFlow sees no GPU, so no run
+# is silently timed on the CPU.
 
 set -uo pipefail
 
-# Each array task runs ONE size/series/repetition; its time limit is per run.
-# Keep completed repetitions; run missing/failed ones. TRUE replaces results.
-export OVERWRITE="${OVERWRITE:-FALSE}"
+# Default TRUE: replace existing measurements. OVERWRITE=FALSE keeps completed runs.
+export OVERWRITE="${OVERWRITE:-TRUE}"
+REQUIRE_GPU="${REQUIRE_GPU:-TRUE}"
+export REQUIRE_GPU
 
 
 # =============================================================================
@@ -29,10 +34,10 @@ export OVERWRITE="${OVERWRITE:-FALSE}"
 # =============================================================================
 
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
+ENVS=${PROJ}/bulk_deconvolution/venvs
+PYTHON=${ENVS}/scaden/bin/python
 
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
-
-SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
 
 OUTPUT_ROOT="${TR_OUTPUT_ROOT:-${CODE}/output/hiv/size_scaling_v2}/scaden_python"
 
@@ -51,6 +56,24 @@ exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
      2> >(tee -a "${LOG_DIR}/${LOG_BASE}.err" >&2)
 
 
+# =============================================================================
+# Scratch directory (Python uses $TMPDIR/scaden_py_time_ram)
+# =============================================================================
+
+if [[ -z "${TMPDIR:-}" || ! -d "${TMPDIR}" || ! -w "${TMPDIR}" ]]; then
+    TMPDIR="/tmp/${USER}_${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
+    mkdir -p "${TMPDIR}"
+fi
+export TMPDIR
+
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
+export SCADEN_EPOCHS="${SCADEN_EPOCHS:-}"
+export SCADEN_NUM_STEPS="${SCADEN_NUM_STEPS:-5000}"
+export SCADEN_KEEP_WORK="${SCADEN_KEEP_WORK:-0}"
+export TF_CPP_MIN_LOG_LEVEL="${TF_CPP_MIN_LOG_LEVEL:-2}"
+
 echo "Overwrite existing measurements: ${OVERWRITE}"
 echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID} task ${SLURM_ARRAY_TASK_ID})"
 echo "Node:       $(hostname)"
@@ -58,100 +81,47 @@ echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
 echo "CPUs:       ${SLURM_CPUS_PER_TASK:-unset}"
 echo "Started:    $(date)"
 echo "Code:       ${CODE}"
-echo "Container:  ${SIF}"
-echo "Host TMPDIR:${TMPDIR:-unset}"
+echo "Python:     ${PYTHON}"
+echo "Scratch:    ${TMPDIR}"
 echo "-------------------------------------------------------------------"
-
-
-# =============================================================================
-# CUDA
-# =============================================================================
-
-module load cuda
 
 if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
   echo "ERROR: got a MIG slice (${CUDA_VISIBLE_DEVICES}), not a full GPU; resubmit so the job lands on a full A100 or H100" >&2
   exit 1
 fi
 
+[[ -x "${PYTHON}" ]] || { echo "ERROR: Scaden venv not found: ${PYTHON}" >&2; exit 1; }
+
 nvidia-smi || true
 
 
 # =============================================================================
-# Scratch directory
-#
-# Python uses:
-#
-# WORK_ROOT = Path(os.environ.get("TMPDIR", "/tmp")) / "scaden_py_time_ram"
-#
-# SLURM currently gives us something like:
-#
-#   /local/jobs/u25889_15632227
-#
-# This directory exists on the compute node, but is not automatically visible
-# at the same location inside the Apptainer image.
-#
-# Bind the host scratch directory to /tmp inside the container.
+# GPU check
 # =============================================================================
 
-HOST_TMPDIR="${TMPDIR:-/tmp}"
-
-# Make sure the source directory actually exists and is writable.
-if [[ ! -d "${HOST_TMPDIR}" || ! -w "${HOST_TMPDIR}" ]]; then
-
-    echo "WARNING: SLURM TMPDIR is unavailable or not writable:"
-    echo "         ${HOST_TMPDIR}"
-    echo "Falling back to node /tmp."
-
-    HOST_TMPDIR="/tmp/${USER}_${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}"
-
-    mkdir -p "${HOST_TMPDIR}"
+"${PYTHON}" -u - <<'PY_CHECK'
+import os, sys
+import tensorflow as tf
+gpus = tf.config.list_physical_devices("GPU")
+print("TensorFlow:", tf.__version__)
+print("Visible GPUs:", gpus)
+if not gpus and os.environ.get("REQUIRE_GPU", "TRUE").upper() == "TRUE":
+    sys.exit("ERROR: TensorFlow sees no GPU; refusing to time Scaden on the CPU (set REQUIRE_GPU=FALSE to allow)")
+PY_CHECK
+check_code=$?
+if ((check_code != 0)); then
+  echo "GPU check failed (exit ${check_code}); stopping." >&2
+  exit "${check_code}"
 fi
-
-echo "Scratch host:      ${HOST_TMPDIR}"
-echo "Scratch container: /tmp"
-echo "Python work root:  /tmp/scaden_py_time_ram/task${SLURM_ARRAY_TASK_ID}"
-echo "-------------------------------------------------------------------"
 
 
 # =============================================================================
 # Run Scaden benchmark
-#
-# Important:
-#
-#   --bind "${HOST_TMPDIR}:/tmp"
-#
-# makes node-local scratch available as /tmp inside the container.
-#
-#   --env "TMPDIR=/tmp"
-#
-# makes Python resolve:
-#
-#   WORK_ROOT =
-#       /tmp/scaden_py_time_ram
-#
-# and therefore task 9, for example, becomes:
-#
-#   /tmp/scaden_py_time_ram/task9
-#
-# Do NOT use "bash -lc" here. A login shell loads the user's .bashrc inside
-# the container and caused the missing .bashrc_project / Lmod messages.
 # =============================================================================
 
-apptainer exec --nv \
-  --env "OVERWRITE=${OVERWRITE}" \
-  --env "OMP_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}" \
-  --env "MKL_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}" \
-  --env "OPENBLAS_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}" \
-    --bind "${PROJ}:${PROJ}" \
-    --bind "${HOST_TMPDIR}:/tmp" \
-    --pwd "${CODE}" \
-    --env "TMPDIR=/tmp" \
-    --env "SCADEN_EPOCHS=${SCADEN_EPOCHS:-}" \
-    --env "SCADEN_NUM_STEPS=${SCADEN_NUM_STEPS:-5000}" \
-    --env "SCADEN_KEEP_WORK=${SCADEN_KEEP_WORK:-0}" \
-    "${SIF}" \
-    python -u methods/scaden_py_time_ram.py "${SLURM_ARRAY_TASK_ID}"
+cd "${CODE}" || exit 1
+
+"${PYTHON}" -u methods/scaden_py_time_ram.py "${SLURM_ARRAY_TASK_ID}"
 
 exit_code=$?
 

@@ -12,10 +12,9 @@ if (any(!args %in% "--merge-ram-traces")) stop("Unknown argument. Use --merge-ra
 
 METHODS <- data.frame(
   method_id = c("bayesprism", "music", "mead", "rnasieve",
-    "scaden_python", "scaden_r", "dissect_python", "dissect_r",
-    "omicstweezer_python", "omicstweezer_r", "tape_overall_python", "tape_overall_r",
-    "tape_highres_python", "tape_highres_r"),
-  type = c(rep("reference", 4), rep("deep_learning", 10)))
+    "scaden_python", "dissect_python", "omicstweezer_python",
+    "tape_overall_python", "tape_highres_python"),
+  type = c(rep("reference", 4), rep("deep_learning", 5)))
 expected <- do.call(rbind, lapply(seq_len(nrow(METHODS)), function(i) {
   jobs <- expand_repeats(if (METHODS$type[i] == "reference") reference_conditions() else dl_conditions())
   data.frame(method_id = METHODS$method_id[i], jobs)
