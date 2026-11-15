@@ -154,14 +154,35 @@ def get_celltypes(adata):
     return list(numeric.columns)
 
 
-def build_datasets(train_path, test_path, experiment_folder):
+def align_training_rows(X_sim, y_sim, X_real, test_in_mix):
+    """Mirror DISSECT prepare_data's target selection and cyclic row repeats.
+
+    Unlike its expression-only repeat branch, repeat simulated labels with
+    their expression rows too. The caller retains the full prediction array.
+    """
+    if X_sim.shape[0] != y_sim.shape[0]:
+        raise ValueError("Simulated expression and labels must have equal row counts")
+    if test_in_mix:
+        X_real = X_real[:test_in_mix]
+    if not X_sim.shape[0] or not X_real.shape[0]:
+        raise ValueError("DISSECT requires nonempty simulated and target training arrays")
+
+    n_rows = max(X_sim.shape[0], X_real.shape[0])
+    if X_sim.shape[0] < n_rows:
+        indices = np.arange(n_rows) % X_sim.shape[0]
+        X_sim, y_sim = X_sim[indices], y_sim[indices]
+    if X_real.shape[0] < n_rows:
+        X_real = X_real[np.arange(n_rows) % X_real.shape[0]]
+    return X_sim, y_sim, X_real
+
+
+def build_datasets(train_path, test_path, experiment_folder, config):
     """
     Write the datasets folder prepare_data.py would normally produce.
 
     X_sim / y_sim come from the training pseudobulk and its proportions.
-    X_real_train and X_real_test are both the target bulk: DISSECT consumes
-    the target during training for its consistency term and again at
-    prediction time.
+    Select target training rows using test_in_mix and align training lengths
+    as in DISSECT's prepare_data.py. Keep the full target bulk for prediction.
     """
     dataset_path = os.path.join(experiment_folder, "datasets")
     os.makedirs(dataset_path, exist_ok=True)
@@ -185,10 +206,14 @@ def build_datasets(train_path, test_path, experiment_folder):
     y_sim = train_sub.obs.loc[:, celltypes].apply(pd.to_numeric) \
         .to_numpy(dtype=np.float32)
     X_real = densify(test_sub.X).astype(np.float32)
+    n_train_samples = int(X_sim.shape[0])
+    X_sim, y_sim, X_real_train = align_training_rows(
+        X_sim, y_sim, X_real, config["deconv_params"]["test_in_mix"]
+    )
 
     np.save(os.path.join(dataset_path, "X_sim.npy"), X_sim)
     np.save(os.path.join(dataset_path, "y_sim.npy"), y_sim)
-    np.save(os.path.join(dataset_path, "X_real_train.npy"), X_real)
+    np.save(os.path.join(dataset_path, "X_real_train.npy"), X_real_train)
     np.save(os.path.join(dataset_path, "X_real_test.npy"), X_real)
 
     pd.DataFrame(index=[str(s) for s in test_sub.obs_names]) \
@@ -196,11 +221,13 @@ def build_datasets(train_path, test_path, experiment_folder):
     pd.DataFrame(index=[str(c) for c in celltypes]) \
         .to_csv(os.path.join(dataset_path, "celltypes.txt"), sep="\t")
 
-    print(f"X_sim {X_sim.shape} | y_sim {y_sim.shape} | X_real {X_real.shape}",
+    print(f"test_in_mix: {config['deconv_params']['test_in_mix']} | "
+          f"X_sim {X_sim.shape} | y_sim {y_sim.shape} | "
+          f"X_real_train {X_real_train.shape} | X_real_test {X_real.shape}",
           flush=True)
 
     return {
-        "n_train_samples": int(X_sim.shape[0]),
+        "n_train_samples": n_train_samples,
         "n_test_samples": int(X_real.shape[0]),
         "n_genes": int(X_sim.shape[1]),
         "n_celltypes": len(celltypes),
@@ -264,7 +291,7 @@ def main():
         config = make_config(experiment_folder)
         data = load_datasets(config)
         shapes = {
-            "n_train_samples": int(data["X_sim_np"].shape[0]),
+            "n_train_samples": train_n,
             "n_test_samples": int(data["X_real_test"].shape[0]),
             "n_genes": int(data["n_features"]),
             "n_celltypes": int(data["n_celltypes"]),
@@ -277,8 +304,8 @@ def main():
                     f"{p} not found - run convert_time_ram_to_h5ad.R first"
                 )
         experiment_folder.mkdir(parents=True, exist_ok=True)
-        shapes = build_datasets(train_path, test_path, experiment_folder)
         config = make_config(experiment_folder)
+        shapes = build_datasets(train_path, test_path, experiment_folder, config)
         data = load_datasets(config)
 
     n_models = len(config["deconv_params"]["models"])
