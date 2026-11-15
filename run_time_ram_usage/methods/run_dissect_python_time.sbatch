@@ -62,6 +62,20 @@ exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
 
 module load "${CUDA_MODULE}" "${CUDNN_MODULE}" || { echo "ERROR: could not load ${CUDA_MODULE} ${CUDNN_MODULE}" >&2; exit 1; }
 
+# GWDG modules populate LD_RUN_PATH for linking. TensorFlow wheels load CUDA
+# dynamically, so those directories must also be on the runtime search path.
+# Never expose toolkit stub libraries in place of the real NVIDIA driver.
+IFS=: read -r -a module_library_dirs <<< "${LD_RUN_PATH:-}"
+for ((i=${#module_library_dirs[@]}-1; i>=0; i--)); do
+  library_dir=${module_library_dirs[i]}
+  case "${library_dir}" in
+    ""|*/stubs|*/stubs/) continue ;;
+  esac
+  if [[ -d "${library_dir}" ]]; then
+    export LD_LIBRARY_PATH="${library_dir}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  fi
+done
+
 export PYTHONPATH="${DISSECT}:${DISSECT}/dissect:${CODE}/methods${PYTHONPATH:+:${PYTHONPATH}}"
 export TF_CPP_MIN_LOG_LEVEL="${TF_CPP_MIN_LOG_LEVEL:-2}"
 export DISSECT_N_STEPS="${DISSECT_N_STEPS:-0}"
@@ -81,6 +95,7 @@ echo "Started:    $(date)"
 echo "DISSECT:    ${DISSECT}"
 echo "Python:     ${PYTHON}"
 echo "Modules:    ${CUDA_MODULE} ${CUDNN_MODULE}"
+echo "Library path: ${LD_LIBRARY_PATH:-unset}"
 echo "-------------------------------------------------------------------"
 
 if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
@@ -92,13 +107,18 @@ fi
 
 nvidia-smi || true
 
-"${PYTHON}" -u - <<'PY_CHECK'
+# Show CUDA loader warnings during preflight, even if benchmark logs are quiet.
+TF_CPP_MIN_LOG_LEVEL=0 "${PYTHON}" -u - <<'PY_CHECK'
 import os, sys
 import tensorflow as tf
-gpus = tf.config.list_physical_devices("GPU")
 print("TensorFlow:", tf.__version__)
+print("TensorFlow build:", tf.sysconfig.get_build_info())
+print("CUDA_VISIBLE_DEVICES:", repr(os.environ.get("CUDA_VISIBLE_DEVICES")))
+gpus = tf.config.list_physical_devices("GPU")
 print("Visible GPUs:", gpus)
 if not gpus and os.environ.get("REQUIRE_GPU", "TRUE").upper() == "TRUE":
+    if not tf.test.is_built_with_cuda():
+        sys.exit("ERROR: this TensorFlow installation was built without CUDA support; use a CUDA-enabled TensorFlow build in the DISSECT venv")
     sys.exit("ERROR: TensorFlow sees no GPU; refusing to time DISSECT on the CPU (set REQUIRE_GPU=FALSE to allow)")
 PY_CHECK
 check_code=$?

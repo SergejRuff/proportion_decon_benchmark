@@ -36,6 +36,7 @@ import argparse
 import os
 import random
 import sys
+import tempfile
 import time
 import warnings
 from pathlib import Path
@@ -73,7 +74,9 @@ warnings.filterwarnings("ignore")
 ADAPTIVE_MODE = "overall"
 
 OUT_DIR = cfg.method_out_dir("tape_overall_python")
-WORK_ROOT = Path(os.environ.get("TMPDIR", "/tmp")) / "tape_overall_time_ram"
+# Validate temporary-directory candidates, falling back if inherited TMPDIR
+# is unavailable or read-only (for example, outside a container's mounts).
+WORK_ROOT = Path(tempfile.gettempdir()) / "tape_overall_time_ram"
 
 VARIANCE_THRESHOLD = float(os.environ.get("TAPE_VARIANCE_THRESHOLD", 0.98))
 SCALER = os.environ.get("TAPE_SCALER", "mms")

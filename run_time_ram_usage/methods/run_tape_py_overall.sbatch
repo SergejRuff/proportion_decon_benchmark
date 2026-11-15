@@ -55,7 +55,18 @@ if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
   exit 1
 fi
 
+# Slurm's TMPDIR may be under /local/jobs, outside the container's mounts.
+# Expose writable host scratch at a stable path inside the container.
+HOST_SCRATCH="${TMPDIR:-/tmp}"
+if [[ ! -d "${HOST_SCRATCH}" || ! -w "${HOST_SCRATCH}" ]]; then
+  HOST_SCRATCH=/tmp
+fi
+HOST_SCRATCH=$(mktemp -d "${HOST_SCRATCH%/}/tape_overall_${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.XXXXXX") || exit 1
+echo "Scratch:    ${HOST_SCRATCH} (container: /tmp)"
+
 apptainer exec --nv \
+  --bind "${HOST_SCRATCH}:/tmp" \
+  --env TMPDIR=/tmp \
   --env "OVERWRITE=${OVERWRITE}" \
   --env "OPENBLAS_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}" \
   --bind "${PROJ}:${PROJ}" \
