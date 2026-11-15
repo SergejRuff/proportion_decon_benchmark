@@ -2,7 +2,7 @@
 #SBATCH --job-name=tape_overall_time_ram
 #SBATCH --partition=grete:shared,grete-h100:shared
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=1
+#SBATCH --cpus-per-task=4
 #SBATCH --gpus=1
 #SBATCH --exclude=ggpu[135-136]
 #SBATCH --time=24:00:00
@@ -26,12 +26,13 @@ export OVERWRITE="${OVERWRITE:-TRUE}"
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
 CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_time_ram_usage
 TAPE=${PROJ}/bulk_deconvolution/TAPE
-SIF=${PROJ}/bulk_deconvolution/code/container/deconv-gpu.sif
+ENVS=${PROJ}/bulk_deconvolution/venvs
+PYTHON=${ENVS}/pytorch/bin/python
 
 OUTPUT_ROOT="${TR_OUTPUT_ROOT:-${CODE}/output/hiv/size_scaling_v2}/tape_overall_python"
 LOG_DIR=${OUTPUT_ROOT}/slurm_logs
 
-mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}"
+mkdir -p "${OUTPUT_ROOT}" "${LOG_DIR}" || exit 1
 
 LOG_BASE=${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}
 exec > >(tee -a "${LOG_DIR}/${LOG_BASE}.out") \
@@ -44,64 +45,63 @@ echo "Adaptive:   overall"
 echo "Node:       $(hostname)"
 echo "Started:    $(date)"
 echo "Code:       ${CODE}"
-echo "Container:  ${SIF}"
+echo "Python:     ${PYTHON}"
+echo "TAPE:       ${TAPE}"
 echo "Output:     ${OUTPUT_ROOT}"
 echo "CUDA:       ${CUDA_VISIBLE_DEVICES:-not set}"
 
-module load cuda/12.6.2 apptainer
+# Use the CUDA-enabled PyTorch installation in the venv directly.
+[[ -x "${PYTHON}" ]] || { echo "ERROR: PyTorch venv not found: ${PYTHON}" >&2; exit 1; }
 
 if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
   echo "ERROR: got a MIG slice (${CUDA_VISIBLE_DEVICES}), not a full GPU; resubmit so the job lands on a full A100 or H100" >&2
   exit 1
 fi
 
-# Slurm's TMPDIR may be under /local/jobs, outside the container's mounts.
-# Expose writable host scratch at a stable path inside the container.
-HOST_SCRATCH="${TMPDIR:-/tmp}"
-if [[ ! -d "${HOST_SCRATCH}" || ! -w "${HOST_SCRATCH}" ]]; then
-  HOST_SCRATCH=/tmp
-fi
-HOST_SCRATCH=$(mktemp -d "${HOST_SCRATCH%/}/tape_overall_${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.XXXXXX") || exit 1
-echo "Scratch:    ${HOST_SCRATCH} (container: /tmp)"
+# Use project scratch rather than inheriting /local/jobs from Slurm.
+# mktemp keeps concurrent tasks and resubmissions isolated.
+SCRATCH_ROOT=${PROJ}/bulk_deconvolution/tmp
+mkdir -p "${SCRATCH_ROOT}" || exit 1
+TMPDIR=$(mktemp -d "${SCRATCH_ROOT}/tape_overall_${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.XXXXXX") || exit 1
+export TMPDIR
+echo "Scratch:    ${TMPDIR}"
 
-apptainer exec --nv \
-  --bind "${HOST_SCRATCH}:/tmp" \
-  --env TMPDIR=/tmp \
-  --env "OVERWRITE=${OVERWRITE}" \
-  --env "OPENBLAS_NUM_THREADS=${SLURM_CPUS_PER_TASK:-1}" \
-  --bind "${PROJ}:${PROJ}" \
-  --env SLURM_ARRAY_TASK_ID="${SLURM_ARRAY_TASK_ID}" \
-  --env PYTHONPATH="${TAPE}" \
-  --env MPLBACKEND=Agg \
-  --env TAPE_EPOCHS="${TAPE_EPOCHS:-128}" \
-  --env TAPE_BATCH_SIZE="${TAPE_BATCH_SIZE:-128}" \
-  --env TAPE_SCALER="${TAPE_SCALER:-mms}" \
-  --env OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" \
-  --env MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}" \
-  --pwd "${CODE}" \
-  "${SIF}" \
-  bash --noprofile --norc -c '
-        set -uo pipefail
+export PYTHONPATH="${TAPE}${PYTHONPATH:+:${PYTHONPATH}}"
+export MPLBACKEND=Agg
+export TAPE_EPOCHS="${TAPE_EPOCHS:-128}"
+export TAPE_BATCH_SIZE="${TAPE_BATCH_SIZE:-128}"
+export TAPE_SCALER="${TAPE_SCALER:-mms}"
+export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
+export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
+export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-4}"
 
-        echo "Inside container"
-        echo "Python: $(which python)"
-        python --version
+cd "${CODE}" || exit 1
 
-        python - <<PY_CHECK
+"${PYTHON}" -u - <<'PY_CHECK'
+import sys
 import torch
 print("PyTorch:", torch.__version__)
+print("PyTorch CUDA build:", torch.version.cuda)
 print("CUDA available:", torch.cuda.is_available())
-if torch.cuda.is_available():
-    print("CUDA device:", torch.cuda.get_device_name(0))
-try:
-    from TAPE.train import train_model, predict
-    print("TAPE: import ok")
-except Exception as e:
-    print("TAPE: IMPORT FAILED", repr(e))
+if not torch.cuda.is_available():
+    sys.exit("ERROR: CUDA is unavailable in the PyTorch venv; refusing to benchmark on CPU")
+print("CUDA device:", torch.cuda.get_device_name(0))
+# Exercise the CUDA runtime as well as detecting the device.
+(torch.ones(1, device="cuda") + 1).item()
+from TAPE.train import train_model, predict
+from TAPE.model import device
+print("TAPE: import ok")
+print("TAPE training device:", device)
+if torch.device(device).type != "cuda":
+    sys.exit("ERROR: TAPE selected a CPU device; refusing to benchmark on CPU")
 PY_CHECK
+check_code=$?
+if ((check_code != 0)); then
+  echo "GPU/TAPE preflight failed (exit ${check_code}); stopping." >&2
+  exit "${check_code}"
+fi
 
-        python -u methods/tape_overall_time_ram.py "${SLURM_ARRAY_TASK_ID}"
-    '
+"${PYTHON}" -u methods/tape_overall_time_ram.py "${SLURM_ARRAY_TASK_ID}"
 
 exit_code=$?
 
