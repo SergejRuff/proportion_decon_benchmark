@@ -76,7 +76,8 @@ for ((i=${#module_library_dirs[@]}-1; i>=0; i--)); do
   fi
 done
 
-export PYTHONPATH="${DISSECT}:${DISSECT}/dissect:${CODE}/methods${PYTHONPATH:+:${PYTHONPATH}}"
+# Import DISSECT through its package namespace, including dissect.configs.config.
+export PYTHONPATH="${DISSECT}:${CODE}/methods${PYTHONPATH:+:${PYTHONPATH}}"
 export TF_CPP_MIN_LOG_LEVEL="${TF_CPP_MIN_LOG_LEVEL:-2}"
 export DISSECT_N_STEPS="${DISSECT_N_STEPS:-0}"
 export DISSECT_N_MODELS="${DISSECT_N_MODELS:-0}"
@@ -120,10 +121,17 @@ if not gpus and os.environ.get("REQUIRE_GPU", "TRUE").upper() == "TRUE":
     if not tf.test.is_built_with_cuda():
         sys.exit("ERROR: this TensorFlow installation was built without CUDA support; use a CUDA-enabled TensorFlow build in the DISSECT venv")
     sys.exit("ERROR: TensorFlow sees no GPU; refusing to time DISSECT on the CPU (set REQUIRE_GPU=FALSE to allow)")
+
+# Validate the same imports the benchmark needs before preparing any datasets.
+import importlib
+config_module = importlib.import_module("dissect.configs.config")
+from dissect.dissect_frac import dissect_train, dissect_predict, load_datasets
+print("DISSECT config:", config_module.__file__)
+print("DISSECT ensemble models:", config_module.config["deconv_params"]["models"])
 PY_CHECK
 check_code=$?
 if ((check_code != 0)); then
-  echo "GPU check failed (exit ${check_code}); stopping." >&2
+  echo "GPU/DISSECT preflight failed (exit ${check_code}); stopping." >&2
   exit "${check_code}"
 fi
 

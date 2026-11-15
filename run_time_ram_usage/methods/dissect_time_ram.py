@@ -49,6 +49,7 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 
 import tensorflow as tf
 
+from dissect.configs.config import config as base_config
 from dissect.dissect_frac import dissect_train, dissect_predict, load_datasets
 
 import time_ram_config as cfg
@@ -208,8 +209,6 @@ def build_datasets(train_path, test_path, experiment_folder):
 
 def make_config(experiment_folder):
     """Take the project's config and point it at this run's scratch folder."""
-    from configs.main_config import config as base_config
-
     config = copy.deepcopy(base_config)
     config["experiment_folder"] = str(experiment_folder)
 
