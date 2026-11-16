@@ -11,11 +11,13 @@ TAGS=(
     dissect_python omicstweezer_python
     scaden_python
     tape_overall_python tape_highres_python
+    quasar
 )
 METHOD_FAMILIES=(
     bayesprism music mead rna_sieve
     dissect omicstweezer
     scaden tape tape
+    quasar
 )
 SCRIPTS=(
     run_bayes_time.sbatch music_time_ram.sbatch run_mead_time.sbatch run_rna_sieve.sbatch
@@ -24,6 +26,7 @@ SCRIPTS=(
     run_scaden_python.sbatch
     run_tape_py_overall.sbatch
     run_tape_high_res_py.sbatch
+    run_quasar_time.sbatch
 )
 
 usage() {
@@ -33,10 +36,10 @@ Usage: RUN_ALL_TIMERAM.sh [--dry-run] [exclude TAG ...]
 Submit the time/RAM method arrays. Each task is one size and repetition.
 Deep-learning arrays: 20 conditions x 3 repetitions = 60 tasks each.
 Reference-method arrays: 10 test sizes x 3 repetitions = 30 tasks each.
-Default: 8 arrays (360 tasks); TAPE high-res is off unless TAPE_HIGHRES=TRUE.
+Default: 9 arrays (420 tasks); TAPE high-res is off unless TAPE_HIGHRES=TRUE.
 
 Exclude a whole method:
-  bayesprism music mead rna_sieve dissect omics scaden tape
+  bayesprism music mead rna_sieve dissect omics scaden tape quasar
 
 Exclude an individual implementation or TAPE mode:
   dissect_python omicstweezer_python scaden_python
