@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=quasar_mrp
-#SBATCH --partition=grete:shared
-#SBATCH --gpus=A100:1
+#SBATCH --partition=grete-h100:shared
+#SBATCH --gpus=1
 #SBATCH --ntasks=1
 #SBATCH --mem=48G
 #SBATCH --cpus-per-task=4
@@ -34,7 +34,7 @@ esac
 module load cuda/12.6.2 apptainer
 
 if [[ "${CUDA_VISIBLE_DEVICES:-}" == MIG-* ]]; then
-  echo "ERROR: got a MIG slice (${CUDA_VISIBLE_DEVICES}), not a full GPU; resubmit so the job lands on a full A100" >&2
+  echo "ERROR: got a MIG slice (${CUDA_VISIBLE_DEVICES}), not a full GPU; resubmit so the job lands on a full H100" >&2
   exit 1
 fi
 
