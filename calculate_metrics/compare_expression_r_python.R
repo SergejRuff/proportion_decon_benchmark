@@ -1,3 +1,6 @@
+# Method display names (QUASAR, DISSECT, TAPE (overall), ...) shared with all other figures
+source("/home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/help_met.R")
+
 #!/usr/bin/env Rscript
 
 suppressPackageStartupMessages({
@@ -902,16 +905,17 @@ if (!is.null(variability)) {
 log_msg("CSV files written to %s", normalizePath(OUT_DIR))
 log_mem("after summaries")
 
+# Display names from help_met.R in the figures; the source labels stay the folder IDs.
 meths <- names(available)
-meths <- meths[meths %in% unique(rowwise$method)]
+meths <- method_display_name(meths[meths %in% unique(rowwise$method)])
 
-rowwise$method <- factor(rowwise$method, levels = meths)
-scatter$method <- factor(scatter$method, levels = meths)
+rowwise$method <- factor(method_display_name(as.character(rowwise$method)), levels = meths)
+scatter$method <- factor(method_display_name(as.character(scatter$method)), levels = meths)
 if (!is.null(variability)) {
-  variability$method <- factor(variability$method, levels = meths)
+  variability$method <- factor(method_display_name(as.character(variability$method)), levels = meths)
 }
 if (!is.null(gt)) {
-  gt$method <- factor(gt$method, levels = meths)
+  gt$method <- factor(method_display_name(as.character(gt$method)), levels = meths)
   gt$impl <- factor(gt$impl, levels = c("R", "Python"))
 }
 

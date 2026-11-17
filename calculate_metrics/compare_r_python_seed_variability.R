@@ -1,3 +1,6 @@
+# Method display names (QUASAR, DISSECT, TAPE (overall), ...) shared with all other figures
+source("/home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/help_met.R")
+
 ROOT <- "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/methods_r/output/cov_seed"
 PY_ROOT <- file.path(ROOT, "python")
 R_ROOT  <- file.path(ROOT, "r_impl")
@@ -205,7 +208,10 @@ qtab <- do.call(rbind, q_list)
 
 if (is.null(qtab) || nrow(qtab) == 0L) stop("No paired cells assembled.")
 
-qtab$method <- factor(qtab$method, levels = METHODS[METHODS %in% qtab$method])
+# Display names from help_met.R (TAPE (overall), DISSECT, ...) for every table
+# and figure; METHODS keeps the folder IDs used to find the files.
+display_levels <- method_display_name(METHODS[METHODS %in% qtab$method])
+qtab$method <- factor(method_display_name(qtab$method), levels = display_levels)
 
 meths <- levels(qtab$method)
 

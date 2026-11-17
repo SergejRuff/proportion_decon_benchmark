@@ -1,3 +1,6 @@
+# Method display names (QUASAR, DISSECT, TAPE (overall), ...) shared with all other figures
+source("/home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/help_met.R")
+
 ROOT <- "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/methods_r/output/cov_seed"
 PY_ROOT <- file.path(ROOT, "python")
 R_ROOT  <- file.path(ROOT, "r_impl")
@@ -310,6 +313,21 @@ cat("\n", strrep("=", 76), "\nTOST equivalence\n",
     strrep("=", 76), "\n", sep = "")
 print(level3_tost, row.names = FALSE, digits = 4)
 
+# Display names from help_met.R for every table and figure; METHODS keeps the
+# folder IDs used to find the files.
+show_names <- function(df) {
+  if (!is.null(df) && "method" %in% names(df)) df$method <- method_display_name(as.character(df$method))
+  df
+}
+level2_summary     <- show_names(level2_summary)
+level2_by_celltype <- show_names(level2_by_celltype)
+l3                 <- show_names(l3)
+level3_metrics     <- show_names(level3_metrics)
+level3_deltas      <- show_names(level3_deltas)
+level3_tost        <- show_names(level3_tost)
+per_celltype       <- show_names(per_celltype)
+elementwise        <- show_names(elementwise)
+
 write.csv(level2_summary,
           file.path(OUT_DIR, paste0(OUT_NAME, "_level2_summary.csv")),
           row.names = FALSE)
@@ -334,7 +352,8 @@ write.csv(per_celltype,
 
 message("\nCSV files written to ", normalizePath(OUT_DIR))
 
-meths <- METHODS[METHODS %in% unique(elementwise$method)]
+meths <- method_display_name(METHODS)
+meths <- meths[meths %in% unique(elementwise$method)]
 
 elementwise$method    <- factor(elementwise$method,    levels = meths)
 level3_deltas$method  <- factor(level3_deltas$method,  levels = meths)

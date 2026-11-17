@@ -1,3 +1,6 @@
+# Method display names (QUASAR, DISSECT, TAPE (overall), ...) shared with all other figures
+source("/home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/help_met.R")
+
 ## ---------------------------------------------------------------------------
 ## Poster figure: R vs Python implementation agreement
 ##
@@ -283,7 +286,11 @@ print(level3_tost, row.names = FALSE, digits = 4)
 
 ## ---- panels ----------------------------------------------------------------
 
-meths <- METHODS[METHODS %in% unique(level3_metrics$method)]
+# Display names from help_met.R in the figures; METHODS keeps the folder IDs.
+level3_metrics$method <- method_display_name(as.character(level3_metrics$method))
+level3_deltas$method  <- method_display_name(as.character(level3_deltas$method))
+meths <- method_display_name(METHODS)
+meths <- meths[meths %in% unique(level3_metrics$method)]
 
 level3_deltas$method  <- factor(level3_deltas$method,  levels = meths)
 level3_metrics$method <- factor(level3_metrics$method, levels = meths)
