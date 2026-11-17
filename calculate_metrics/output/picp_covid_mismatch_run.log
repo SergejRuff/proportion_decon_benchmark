@@ -1,0 +1,416 @@
+
+Attache Paket: ‘matrixStats’
+
+Das folgende Objekt ist maskiert ‘package:dplyr’:
+
+    count
+
+Lade nötiges Paket: coda
+Lade nötiges Paket: MASS
+
+Attache Paket: ‘MASS’
+
+Das folgende Objekt ist maskiert ‘package:patchwork’:
+
+    area
+
+Das folgende Objekt ist maskiert ‘package:dplyr’:
+
+    select
+
+##
+## Markov Chain Monte Carlo Package (MCMCpack)
+## Copyright (C) 2003-2026 Andrew D. Martin, Kevin M. Quinn, and Jong Hee Park
+##
+## Support provided by the U.S. National Science Foundation
+## (Grants SES-0350646 and SES-0350613)
+##
+[PICP] pseudobulk_run_1
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / natural killer cell MACE = 0.0229   area = 0.0231
+  QUASAR / CD8 T cell          MACE = 0.0235   area = 0.0237
+  QUASAR / CD4 T cell          MACE = 0.0270   area = 0.0273
+  QUASAR / conventional dendritic cell MACE = 0.0288   area = 0.0290
+  QUASAR / classical monocyte  MACE = 0.0342   area = 0.0345
+  QUASAR / non-classical monocyte MACE = 0.0355   area = 0.0359
+  QUASAR / plasmablast         MACE = 0.0361   area = 0.0364
+  RNA-Sieve / CD8 T cell       MACE = 0.0382   area = 0.0386
+  RNA-Sieve / natural killer cell MACE = 0.0464   area = 0.0469
+  QUASAR / B cell              MACE = 0.0583   area = 0.0588
+  QUASAR / platelet            MACE = 0.0924   area = 0.0933
+  RNA-Sieve / classical monocyte MACE = 0.0935   area = 0.0945
+  MEAD / conventional dendritic cell MACE = 0.1043   area = 0.1054   (* 1 penalized)
+  RNA-Sieve / non-classical monocyte MACE = 0.1061   area = 0.1072
+  RNA-Sieve / B cell           MACE = 0.1430   area = 0.1445
+  MEAD / natural killer cell   MACE = 0.1476   area = 0.1489   (* 34 penalized)
+  MEAD / B cell                MACE = 0.1563   area = 0.1578   (* 2 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.1813   area = 0.1831
+  MEAD / non-classical monocyte MACE = 0.1828   area = 0.1843   (* 76 penalized)
+  MEAD / classical monocyte    MACE = 0.1970   area = 0.1988   (* 26 penalized)
+  QUASAR / neutrophil          MACE = 0.1991   area = 0.2011
+  MEAD / CD4 T cell            MACE = 0.2146   area = 0.2161   (* 129 penalized)
+  MEAD / plasmablast           MACE = 0.2364   area = 0.2388
+  MEAD / CD8 T cell            MACE = 0.2533   area = 0.2548   (* 208 penalized)
+  RNA-Sieve / neutrophil       MACE = 0.2654   area = 0.2681
+  RNA-Sieve / platelet         MACE = 0.2669   area = 0.2696
+  MEAD / platelet              MACE = 0.2763   area = 0.2791
+  RNA-Sieve / plasmablast      MACE = 0.2996   area = 0.3026
+  RNA-Sieve / conventional dendritic cell MACE = 0.3095   area = 0.3126
+  MEAD / neutrophil            MACE = 0.3842   area = 0.3880   (* 22 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0268   area = 0.0271
+  RNA-Sieve                    MACE = 0.1666   area = 0.1682
+  MEAD                         MACE = 0.2153   area = 0.2172
+[PICP] pseudobulk_run_2
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / CD4 T cell          MACE = 0.0173   area = 0.0175
+  QUASAR / CD8 T cell          MACE = 0.0185   area = 0.0187
+  QUASAR / natural killer cell MACE = 0.0218   area = 0.0220
+  QUASAR / non-classical monocyte MACE = 0.0275   area = 0.0278
+  QUASAR / classical monocyte  MACE = 0.0337   area = 0.0340
+  RNA-Sieve / CD8 T cell       MACE = 0.0346   area = 0.0349
+  QUASAR / conventional dendritic cell MACE = 0.0350   area = 0.0353
+  RNA-Sieve / natural killer cell MACE = 0.0473   area = 0.0478
+  QUASAR / B cell              MACE = 0.0620   area = 0.0626
+  QUASAR / plasmablast         MACE = 0.0717   area = 0.0723
+  QUASAR / platelet            MACE = 0.1003   area = 0.1013
+  MEAD / conventional dendritic cell MACE = 0.1039   area = 0.1049
+  RNA-Sieve / classical monocyte MACE = 0.1106   area = 0.1117
+  RNA-Sieve / non-classical monocyte MACE = 0.1307   area = 0.1320
+  MEAD / natural killer cell   MACE = 0.1337   area = 0.1349   (* 28 penalized)
+  RNA-Sieve / B cell           MACE = 0.1387   area = 0.1401
+  MEAD / B cell                MACE = 0.1504   area = 0.1519   (* 4 penalized)
+  MEAD / non-classical monocyte MACE = 0.1725   area = 0.1740   (* 36 penalized)
+  MEAD / CD4 T cell            MACE = 0.1837   area = 0.1852   (* 58 penalized)
+  MEAD / classical monocyte    MACE = 0.1970   area = 0.1988   (* 32 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.1980   area = 0.2000
+  MEAD / CD8 T cell            MACE = 0.2147   area = 0.2159   (* 177 penalized)
+  MEAD / plasmablast           MACE = 0.2392   area = 0.2416   (* 6 penalized)
+  QUASAR / neutrophil          MACE = 0.2405   area = 0.2427
+  MEAD / platelet              MACE = 0.2751   area = 0.2779
+  RNA-Sieve / platelet         MACE = 0.2862   area = 0.2891
+  RNA-Sieve / neutrophil       MACE = 0.2875   area = 0.2903
+  RNA-Sieve / plasmablast      MACE = 0.2965   area = 0.2995
+  RNA-Sieve / conventional dendritic cell MACE = 0.3379   area = 0.3413
+  MEAD / neutrophil            MACE = 0.3767   area = 0.3805   (* 1 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0409   area = 0.0413
+  RNA-Sieve                    MACE = 0.1792   area = 0.1810
+  MEAD                         MACE = 0.2047   area = 0.2066
+[PICP] pseudobulk_run_3
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / non-classical monocyte MACE = 0.0154   area = 0.0155
+  QUASAR / natural killer cell MACE = 0.0181   area = 0.0183
+  QUASAR / CD8 T cell          MACE = 0.0271   area = 0.0273
+  QUASAR / conventional dendritic cell MACE = 0.0294   area = 0.0296
+  QUASAR / plasmablast         MACE = 0.0343   area = 0.0346
+  QUASAR / CD4 T cell          MACE = 0.0362   area = 0.0365
+  RNA-Sieve / CD8 T cell       MACE = 0.0364   area = 0.0368
+  QUASAR / classical monocyte  MACE = 0.0426   area = 0.0430
+  RNA-Sieve / natural killer cell MACE = 0.0466   area = 0.0471
+  QUASAR / B cell              MACE = 0.0594   area = 0.0600
+  QUASAR / platelet            MACE = 0.0875   area = 0.0883
+  RNA-Sieve / classical monocyte MACE = 0.0915   area = 0.0924
+  MEAD / conventional dendritic cell MACE = 0.1029   area = 0.1039   (* 1 penalized)
+  RNA-Sieve / non-classical monocyte MACE = 0.1047   area = 0.1057
+  MEAD / natural killer cell   MACE = 0.1400   area = 0.1413   (* 25 penalized)
+  RNA-Sieve / B cell           MACE = 0.1403   area = 0.1417
+  MEAD / B cell                MACE = 0.1477   area = 0.1491   (* 2 penalized)
+  MEAD / non-classical monocyte MACE = 0.1699   area = 0.1714   (* 49 penalized)
+  MEAD / CD4 T cell            MACE = 0.1900   area = 0.1916   (* 58 penalized)
+  MEAD / classical monocyte    MACE = 0.1923   area = 0.1941   (* 17 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.2117   area = 0.2138
+  MEAD / CD8 T cell            MACE = 0.2301   area = 0.2314   (* 204 penalized)
+  QUASAR / neutrophil          MACE = 0.2302   area = 0.2324
+  MEAD / plasmablast           MACE = 0.2330   area = 0.2354
+  RNA-Sieve / neutrophil       MACE = 0.2695   area = 0.2722
+  RNA-Sieve / platelet         MACE = 0.2695   area = 0.2722
+  MEAD / platelet              MACE = 0.2778   area = 0.2806   (* 1 penalized)
+  RNA-Sieve / plasmablast      MACE = 0.2970   area = 0.2999
+  RNA-Sieve / conventional dendritic cell MACE = 0.3208   area = 0.3240
+  MEAD / neutrophil            MACE = 0.3832   area = 0.3869   (* 17 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0305   area = 0.0308
+  RNA-Sieve                    MACE = 0.1679   area = 0.1696
+  MEAD                         MACE = 0.2067   area = 0.2086
+[PICP] pseudobulk_run_4
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / plasmablast         MACE = 0.0175   area = 0.0176
+  QUASAR / natural killer cell MACE = 0.0227   area = 0.0229
+  QUASAR / CD4 T cell          MACE = 0.0287   area = 0.0290
+  QUASAR / conventional dendritic cell MACE = 0.0323   area = 0.0325
+  QUASAR / non-classical monocyte MACE = 0.0338   area = 0.0341
+  QUASAR / CD8 T cell          MACE = 0.0388   area = 0.0391
+  QUASAR / classical monocyte  MACE = 0.0396   area = 0.0400
+  RNA-Sieve / CD8 T cell       MACE = 0.0431   area = 0.0435
+  RNA-Sieve / natural killer cell MACE = 0.0470   area = 0.0475
+  QUASAR / B cell              MACE = 0.0779   area = 0.0786
+  QUASAR / platelet            MACE = 0.0939   area = 0.0948
+  MEAD / conventional dendritic cell MACE = 0.1167   area = 0.1179   (* 1 penalized)
+  RNA-Sieve / non-classical monocyte MACE = 0.1214   area = 0.1226
+  MEAD / natural killer cell   MACE = 0.1254   area = 0.1266   (* 17 penalized)
+  RNA-Sieve / classical monocyte MACE = 0.1306   area = 0.1319
+  RNA-Sieve / B cell           MACE = 0.1625   area = 0.1642
+  MEAD / B cell                MACE = 0.1673   area = 0.1689   (* 9 penalized)
+  MEAD / CD4 T cell            MACE = 0.1746   area = 0.1761   (* 42 penalized)
+  MEAD / non-classical monocyte MACE = 0.1828   area = 0.1842   (* 67 penalized)
+  MEAD / classical monocyte    MACE = 0.2072   area = 0.2092   (* 23 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.2086   area = 0.2107
+  MEAD / CD8 T cell            MACE = 0.2298   area = 0.2311   (* 202 penalized)
+  QUASAR / neutrophil          MACE = 0.2318   area = 0.2341
+  MEAD / plasmablast           MACE = 0.2672   area = 0.2699
+  MEAD / platelet              MACE = 0.2730   area = 0.2757
+  RNA-Sieve / platelet         MACE = 0.2769   area = 0.2797
+  RNA-Sieve / neutrophil       MACE = 0.2841   area = 0.2869
+  RNA-Sieve / plasmablast      MACE = 0.3141   area = 0.3173
+  RNA-Sieve / conventional dendritic cell MACE = 0.3319   area = 0.3352
+  MEAD / neutrophil            MACE = 0.3828   area = 0.3866   (* 6 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0261   area = 0.0263
+  RNA-Sieve                    MACE = 0.1811   area = 0.1829
+  MEAD                         MACE = 0.2127   area = 0.2146
+[PICP] pseudobulk_run_5
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / CD8 T cell          MACE = 0.0160   area = 0.0162
+  QUASAR / conventional dendritic cell MACE = 0.0203   area = 0.0205
+  QUASAR / non-classical monocyte MACE = 0.0221   area = 0.0223
+  QUASAR / natural killer cell MACE = 0.0226   area = 0.0228
+  QUASAR / classical monocyte  MACE = 0.0240   area = 0.0242
+  QUASAR / plasmablast         MACE = 0.0256   area = 0.0258
+  QUASAR / CD4 T cell          MACE = 0.0266   area = 0.0269
+  RNA-Sieve / CD8 T cell       MACE = 0.0378   area = 0.0382
+  RNA-Sieve / natural killer cell MACE = 0.0418   area = 0.0422
+  QUASAR / B cell              MACE = 0.0740   area = 0.0747
+  QUASAR / platelet            MACE = 0.0886   area = 0.0894
+  MEAD / conventional dendritic cell MACE = 0.1005   area = 0.1015   (* 1 penalized)
+  RNA-Sieve / non-classical monocyte MACE = 0.1041   area = 0.1051
+  RNA-Sieve / classical monocyte MACE = 0.1156   area = 0.1168
+  RNA-Sieve / B cell           MACE = 0.1494   area = 0.1509
+  MEAD / B cell                MACE = 0.1529   area = 0.1544   (* 3 penalized)
+  MEAD / natural killer cell   MACE = 0.1590   area = 0.1605   (* 21 penalized)
+  MEAD / non-classical monocyte MACE = 0.1759   area = 0.1773   (* 81 penalized)
+  MEAD / CD4 T cell            MACE = 0.1826   area = 0.1842   (* 49 penalized)
+  MEAD / CD8 T cell            MACE = 0.1903   area = 0.1916   (* 109 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.2042   area = 0.2062
+  MEAD / classical monocyte    MACE = 0.2122   area = 0.2141   (* 52 penalized)
+  QUASAR / neutrophil          MACE = 0.2164   area = 0.2185
+  MEAD / plasmablast           MACE = 0.2521   area = 0.2545   (* 8 penalized)
+  RNA-Sieve / neutrophil       MACE = 0.2720   area = 0.2747
+  RNA-Sieve / platelet         MACE = 0.2844   area = 0.2872
+  MEAD / platelet              MACE = 0.2861   area = 0.2890
+  RNA-Sieve / plasmablast      MACE = 0.3029   area = 0.3060
+  RNA-Sieve / conventional dendritic cell MACE = 0.3297   area = 0.3330
+  MEAD / neutrophil            MACE = 0.3652   area = 0.3688   (* 6 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0272   area = 0.0275
+  RNA-Sieve                    MACE = 0.1757   area = 0.1775
+  MEAD                         MACE = 0.2077   area = 0.2096
+[PICP] pseudobulk_run_6
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / natural killer cell MACE = 0.0232   area = 0.0234
+  QUASAR / classical monocyte  MACE = 0.0266   area = 0.0269
+  QUASAR / CD4 T cell          MACE = 0.0272   area = 0.0274
+  QUASAR / non-classical monocyte MACE = 0.0278   area = 0.0280
+  QUASAR / CD8 T cell          MACE = 0.0301   area = 0.0304
+  QUASAR / conventional dendritic cell MACE = 0.0356   area = 0.0359
+  RNA-Sieve / CD8 T cell       MACE = 0.0415   area = 0.0419
+  RNA-Sieve / natural killer cell MACE = 0.0450   area = 0.0454
+  QUASAR / plasmablast         MACE = 0.0471   area = 0.0475
+  QUASAR / B cell              MACE = 0.0697   area = 0.0703
+  QUASAR / platelet            MACE = 0.1050   area = 0.1061
+  RNA-Sieve / non-classical monocyte MACE = 0.1060   area = 0.1071
+  RNA-Sieve / classical monocyte MACE = 0.1175   area = 0.1187
+  MEAD / natural killer cell   MACE = 0.1228   area = 0.1239   (* 23 penalized)
+  MEAD / conventional dendritic cell MACE = 0.1239   area = 0.1251   (* 4 penalized)
+  RNA-Sieve / B cell           MACE = 0.1503   area = 0.1518
+  MEAD / B cell                MACE = 0.1649   area = 0.1665
+  MEAD / non-classical monocyte MACE = 0.1800   area = 0.1814   (* 84 penalized)
+  MEAD / CD4 T cell            MACE = 0.2020   area = 0.2037   (* 67 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.2073   area = 0.2094
+  MEAD / CD8 T cell            MACE = 0.2170   area = 0.2184   (* 150 penalized)
+  QUASAR / neutrophil          MACE = 0.2181   area = 0.2201
+  MEAD / classical monocyte    MACE = 0.2252   area = 0.2272   (* 53 penalized)
+  MEAD / plasmablast           MACE = 0.2507   area = 0.2532   (* 2 penalized)
+  RNA-Sieve / neutrophil       MACE = 0.2652   area = 0.2678
+  RNA-Sieve / platelet         MACE = 0.2774   area = 0.2802
+  RNA-Sieve / plasmablast      MACE = 0.2956   area = 0.2986
+  MEAD / platelet              MACE = 0.3089   area = 0.3120
+  RNA-Sieve / conventional dendritic cell MACE = 0.3131   area = 0.3162
+  MEAD / neutrophil            MACE = 0.3750   area = 0.3787   (* 11 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0282   area = 0.0285
+  RNA-Sieve                    MACE = 0.1704   area = 0.1721
+  MEAD                         MACE = 0.2170   area = 0.2190
+[PICP] pseudobulk_run_7
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / conventional dendritic cell MACE = 0.0187   area = 0.0188
+  QUASAR / natural killer cell MACE = 0.0226   area = 0.0228
+  QUASAR / CD8 T cell          MACE = 0.0235   area = 0.0237
+  QUASAR / non-classical monocyte MACE = 0.0241   area = 0.0243
+  QUASAR / CD4 T cell          MACE = 0.0278   area = 0.0281
+  QUASAR / plasmablast         MACE = 0.0364   area = 0.0367
+  RNA-Sieve / CD8 T cell       MACE = 0.0380   area = 0.0384
+  QUASAR / classical monocyte  MACE = 0.0398   area = 0.0402
+  RNA-Sieve / natural killer cell MACE = 0.0561   area = 0.0567
+  QUASAR / B cell              MACE = 0.0757   area = 0.0764
+  QUASAR / platelet            MACE = 0.0886   area = 0.0894
+  RNA-Sieve / classical monocyte MACE = 0.0950   area = 0.0960
+  MEAD / conventional dendritic cell MACE = 0.1082   area = 0.1092   (* 1 penalized)
+  RNA-Sieve / non-classical monocyte MACE = 0.1225   area = 0.1237
+  RNA-Sieve / B cell           MACE = 0.1378   area = 0.1392
+  MEAD / natural killer cell   MACE = 0.1465   area = 0.1479   (* 23 penalized)
+  MEAD / B cell                MACE = 0.1778   area = 0.1795   (* 4 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.1834   area = 0.1853
+  MEAD / non-classical monocyte MACE = 0.1900   area = 0.1916   (* 63 penalized)
+  MEAD / CD4 T cell            MACE = 0.1965   area = 0.1983   (* 37 penalized)
+  QUASAR / neutrophil          MACE = 0.2062   area = 0.2081
+  MEAD / classical monocyte    MACE = 0.2252   area = 0.2271   (* 59 penalized)
+  MEAD / plasmablast           MACE = 0.2429   area = 0.2453   (* 1 penalized)
+  MEAD / CD8 T cell            MACE = 0.2485   area = 0.2500   (* 201 penalized)
+  RNA-Sieve / neutrophil       MACE = 0.2547   area = 0.2573
+  RNA-Sieve / platelet         MACE = 0.2748   area = 0.2775
+  MEAD / platelet              MACE = 0.2894   area = 0.2923
+  RNA-Sieve / plasmablast      MACE = 0.2906   area = 0.2935
+  RNA-Sieve / conventional dendritic cell MACE = 0.3051   area = 0.3081
+  MEAD / neutrophil            MACE = 0.3760   area = 0.3797   (* 2 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0314   area = 0.0317
+  RNA-Sieve                    MACE = 0.1659   area = 0.1676
+  MEAD                         MACE = 0.2201   area = 0.2221
+[PICP] pseudobulk_run_8
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / non-classical monocyte MACE = 0.0115   area = 0.0116
+  QUASAR / natural killer cell MACE = 0.0198   area = 0.0200
+  QUASAR / CD8 T cell          MACE = 0.0241   area = 0.0243
+  QUASAR / plasmablast         MACE = 0.0243   area = 0.0246
+  QUASAR / CD4 T cell          MACE = 0.0301   area = 0.0304
+  QUASAR / classical monocyte  MACE = 0.0315   area = 0.0318
+  RNA-Sieve / CD8 T cell       MACE = 0.0318   area = 0.0321
+  QUASAR / conventional dendritic cell MACE = 0.0321   area = 0.0323
+  RNA-Sieve / natural killer cell MACE = 0.0436   area = 0.0440
+  QUASAR / B cell              MACE = 0.0704   area = 0.0711
+  QUASAR / platelet            MACE = 0.0893   area = 0.0902
+  RNA-Sieve / non-classical monocyte MACE = 0.1023   area = 0.1034
+  RNA-Sieve / classical monocyte MACE = 0.1190   area = 0.1202
+  MEAD / conventional dendritic cell MACE = 0.1263   area = 0.1276
+  MEAD / natural killer cell   MACE = 0.1424   area = 0.1437   (* 25 penalized)
+  RNA-Sieve / B cell           MACE = 0.1544   area = 0.1560
+  MEAD / B cell                MACE = 0.1633   area = 0.1649   (* 2 penalized)
+  MEAD / non-classical monocyte MACE = 0.1710   area = 0.1724   (* 54 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.1940   area = 0.1959
+  MEAD / CD4 T cell            MACE = 0.1997   area = 0.2012   (* 88 penalized)
+  QUASAR / neutrophil          MACE = 0.2068   area = 0.2088
+  MEAD / classical monocyte    MACE = 0.2072   area = 0.2091   (* 21 penalized)
+  MEAD / CD8 T cell            MACE = 0.2555   area = 0.2568   (* 247 penalized)
+  MEAD / plasmablast           MACE = 0.2662   area = 0.2689
+  MEAD / platelet              MACE = 0.2685   area = 0.2712
+  RNA-Sieve / neutrophil       MACE = 0.2783   area = 0.2811
+  RNA-Sieve / platelet         MACE = 0.2924   area = 0.2953
+  RNA-Sieve / plasmablast      MACE = 0.3190   area = 0.3222
+  RNA-Sieve / conventional dendritic cell MACE = 0.3402   area = 0.3436
+  MEAD / neutrophil            MACE = 0.3725   area = 0.3760   (* 49 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0265   area = 0.0267
+  RNA-Sieve                    MACE = 0.1801   area = 0.1819
+  MEAD                         MACE = 0.2173   area = 0.2192
+[PICP] pseudobulk_run_9
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / CD8 T cell          MACE = 0.0198   area = 0.0200
+  QUASAR / non-classical monocyte MACE = 0.0229   area = 0.0231
+  QUASAR / natural killer cell MACE = 0.0241   area = 0.0243
+  QUASAR / conventional dendritic cell MACE = 0.0254   area = 0.0256
+  RNA-Sieve / CD8 T cell       MACE = 0.0262   area = 0.0265
+  QUASAR / CD4 T cell          MACE = 0.0267   area = 0.0269
+  QUASAR / classical monocyte  MACE = 0.0287   area = 0.0289
+  QUASAR / plasmablast         MACE = 0.0393   area = 0.0396
+  RNA-Sieve / natural killer cell MACE = 0.0405   area = 0.0409
+  QUASAR / platelet            MACE = 0.0781   area = 0.0789
+  QUASAR / B cell              MACE = 0.0798   area = 0.0806
+  RNA-Sieve / classical monocyte MACE = 0.1040   area = 0.1050
+  MEAD / conventional dendritic cell MACE = 0.1086   area = 0.1096   (* 1 penalized)
+  RNA-Sieve / non-classical monocyte MACE = 0.1128   area = 0.1140
+  MEAD / natural killer cell   MACE = 0.1156   area = 0.1166   (* 18 penalized)
+  RNA-Sieve / B cell           MACE = 0.1563   area = 0.1578
+  MEAD / B cell                MACE = 0.1696   area = 0.1713   (* 3 penalized)
+  MEAD / CD4 T cell            MACE = 0.1889   area = 0.1906   (* 53 penalized)
+  MEAD / non-classical monocyte MACE = 0.1932   area = 0.1947   (* 91 penalized)
+  MEAD / classical monocyte    MACE = 0.1956   area = 0.1974   (* 39 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.1957   area = 0.1976
+  QUASAR / neutrophil          MACE = 0.2011   area = 0.2030
+  MEAD / CD8 T cell            MACE = 0.2433   area = 0.2447   (* 199 penalized)
+  MEAD / plasmablast           MACE = 0.2484   area = 0.2509
+  RNA-Sieve / neutrophil       MACE = 0.2615   area = 0.2641
+  RNA-Sieve / platelet         MACE = 0.2786   area = 0.2813
+  MEAD / platelet              MACE = 0.2957   area = 0.2986
+  RNA-Sieve / plasmablast      MACE = 0.2999   area = 0.3029
+  RNA-Sieve / conventional dendritic cell MACE = 0.3126   area = 0.3158
+  MEAD / neutrophil            MACE = 0.3872   area = 0.3908   (* 38 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0243   area = 0.0245
+  RNA-Sieve                    MACE = 0.1709   area = 0.1727
+  MEAD                         MACE = 0.2146   area = 0.2165
+[PICP] pseudobulk_run_10
+Generating QUASAR predictive draws (n = 10000)
+Calibration error (lower = better):
+  QUASAR / CD8 T cell          MACE = 0.0178   area = 0.0180
+  QUASAR / plasmablast         MACE = 0.0211   area = 0.0213
+  QUASAR / CD4 T cell          MACE = 0.0221   area = 0.0223
+  QUASAR / non-classical monocyte MACE = 0.0221   area = 0.0223
+  QUASAR / natural killer cell MACE = 0.0235   area = 0.0237
+  QUASAR / conventional dendritic cell MACE = 0.0280   area = 0.0282
+  RNA-Sieve / CD8 T cell       MACE = 0.0384   area = 0.0388
+  RNA-Sieve / natural killer cell MACE = 0.0445   area = 0.0450
+  QUASAR / classical monocyte  MACE = 0.0490   area = 0.0494
+  QUASAR / B cell              MACE = 0.0603   area = 0.0609
+  QUASAR / platelet            MACE = 0.0865   area = 0.0874
+  RNA-Sieve / classical monocyte MACE = 0.0978   area = 0.0988
+  MEAD / conventional dendritic cell MACE = 0.1155   area = 0.1166
+  MEAD / natural killer cell   MACE = 0.1289   area = 0.1302   (* 10 penalized)
+  RNA-Sieve / non-classical monocyte MACE = 0.1324   area = 0.1337
+  RNA-Sieve / B cell           MACE = 0.1451   area = 0.1466
+  MEAD / B cell                MACE = 0.1483   area = 0.1497
+  MEAD / non-classical monocyte MACE = 0.1731   area = 0.1746   (* 42 penalized)
+  MEAD / CD4 T cell            MACE = 0.1833   area = 0.1849   (* 43 penalized)
+  QUASAR / neutrophil          MACE = 0.2056   area = 0.2076
+  MEAD / classical monocyte    MACE = 0.2079   area = 0.2097   (* 46 penalized)
+  RNA-Sieve / CD4 T cell       MACE = 0.2170   area = 0.2192
+  MEAD / CD8 T cell            MACE = 0.2201   area = 0.2215   (* 165 penalized)
+  MEAD / plasmablast           MACE = 0.2386   area = 0.2409   (* 4 penalized)
+  RNA-Sieve / neutrophil       MACE = 0.2646   area = 0.2672
+  MEAD / platelet              MACE = 0.2681   area = 0.2708
+  RNA-Sieve / platelet         MACE = 0.2813   area = 0.2841
+  RNA-Sieve / plasmablast      MACE = 0.2879   area = 0.2908
+  RNA-Sieve / conventional dendritic cell MACE = 0.3318   area = 0.3351
+  MEAD / neutrophil            MACE = 0.3711   area = 0.3748   (* 13 penalized)
+Calibration error (lower = better):
+  QUASAR                       MACE = 0.0289   area = 0.0291
+  RNA-Sieve                    MACE = 0.1762   area = 0.1780
+  MEAD                         MACE = 0.2055   area = 0.2074
+[DONE] /home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/output/picp_covid_mismatch/picp_covid_mismatch_overall.{pdf,png,tiff}
+[DONE] /home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/output/picp_covid_mismatch/picp_covid_mismatch_per_celltype.{pdf,png,tiff}
+[DONE] /home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/output/picp_covid_mismatch/width_covid_mismatch_per_celltype.{pdf,png,tiff}
+    method cell_type level median   q25   q75 n_datasets median_width
+    QUASAR       All  0.95  0.894 0.891 0.897         10        0.252
+      MEAD       All  0.95  0.603 0.599 0.610         10        0.135
+ RNA-Sieve       All  0.95  0.602 0.600 0.607         10        0.278
+           dataset n_clipped n_total
+  pseudobulk_run_1      1851   10000
+  pseudobulk_run_2      1728   10000
+  pseudobulk_run_3      1959   10000
+  pseudobulk_run_4      1737   10000
+  pseudobulk_run_5      1678   10000
+  pseudobulk_run_6      1777   10000
+  pseudobulk_run_7      1907   10000
+  pseudobulk_run_8      1566   10000
+  pseudobulk_run_9      1884   10000
+ pseudobulk_run_10      1683   10000
+R_exit=0
