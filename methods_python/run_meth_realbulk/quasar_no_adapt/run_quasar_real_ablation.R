@@ -4,25 +4,19 @@
 #
 # Domain-adaptation ablation of QUASAR on the 8 real bulk datasets.
 #
-#   none        no MixUp, no OT alignment
-#   mixup_only  MixUp (default lambdas), alignment = FALSE
+#   none        no domain adaptation: no MixUp, no OT alignment
 #   both        QUASAR defaults: MixUp + gated OT alignment
 #
-# Read-outs: mixup_only vs none = effect of MixUp; both vs mixup_only = what the
-# gated alignment step adds (the alignment only runs where the heterogeneity
-# gate opens, i.e. homogeneous cohorts; there it also switches the MixUp share
-# from mixup_lambda_off to mixup_lambda_on). Where the gate stays closed, both
-# and mixup_only train the same model. "Alignment only" does not exist in
-# QUASAR: the gate is decided at the first MixUp step.
+# Read-out: both vs none = effect of QUASAR's domain adaptation.
 #
 # All conditions use the same QUASAR code, reference, seed and quasar()
 # defaults otherwise (shap = FALSE; the main run in run_quasar_real.R is the
 # "both" setting with shap = TRUE, which does not change the predictions).
 #
 # Usage
-#   Rscript run_quasar_real_ablation.R <task>          task 0-23 = condition x dataset
-#       (0-7 none, 8-15 mixup_only, 16-23 both; dataset order = sorted file names)
-#   QUASAR_CONDITION=mixup_only Rscript run_quasar_real_ablation.R <0-7>
+#   Rscript run_quasar_real_ablation.R <task>          task 0-15 = condition x dataset
+#       (0-7 none, 8-15 both; dataset order = sorted file names)
+#   QUASAR_CONDITION=none Rscript run_quasar_real_ablation.R <0-7>
 #   no task: all conditions x datasets in sequence (or all datasets of QUASAR_CONDITION)
 #
 # Output: PROJ/output/quasar_real_ablation/<condition>/{quasar_predictions,predictions,logs}
@@ -52,9 +46,8 @@ set.seed(0)
 
 # Extra quasar() arguments per condition (everything else = quasar() defaults).
 CONDITIONS <- list(
-  none       = list(mixup_lambdas = c(0, 0, 0), ot_weight = 0, alignment = FALSE),
-  mixup_only = list(alignment = FALSE),
-  both       = list()
+  none = list(mixup_lambdas = c(0, 0, 0), ot_weight = 0, alignment = FALSE),
+  both = list()
 )
 
 bulk_dir <- file.path(PROJ, "data/data_derived/real_bulk/bulk")
@@ -243,8 +236,7 @@ for (j in seq_len(nrow(jobs))) {
     mix_max <- max(gate$max_mixup_loss); ot_max <- max(gate$max_ot_loss)
     if (cond == "none" && (mix_max > 0 || ot_max > 0))
       stop("none: a domain-adaptation loss was active (MixUp ", mix_max, ", OT ", ot_max, ")")
-    if (cond == "mixup_only" && ot_max > 0) stop("mixup_only: OT alignment loss was active (", ot_max, ")")
-    if (cond %in% c("mixup_only", "both") && mix_max == 0) stop(cond, ": MixUp loss never active")
+    if (cond == "both" && mix_max == 0) stop(cond, ": MixUp loss never active")
     if (cond == "both" && any(gate$gate_open %in% TRUE) && ot_max == 0)
       stop("both: gate open but OT alignment loss never active")
     log_msg("  max MixUp loss %g | max OT loss %g | gate open in %d/%d member(s)",

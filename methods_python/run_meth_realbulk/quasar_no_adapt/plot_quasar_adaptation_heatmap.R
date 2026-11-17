@@ -14,8 +14,9 @@ set.seed(1)
 
 REAL_ROOT <- "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/methods_python/run_meth_realbulk"
 GT_DIR <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/real_bulk_pbmc_8k/bulk/rds_files"
-ADAPT_DIR <- Sys.getenv("QUASAR_ADAPT_DIR", file.path(REAL_ROOT, "output", "quasar", "mean"))
-NO_ADAPT_DIR <- Sys.getenv("QUASAR_NO_ADAPT_DIR", file.path(REAL_ROOT, "quasar_no_adapt", "output", "mean"))
+# Output of run_quasar_real_ablation.R copied from the HPC: <setting>/predictions/mean/<dataset>_quasar_mean.tsv
+ABLATION_DIR <- Sys.getenv("QUASAR_ABLATION_DIR",
+                           file.path(REAL_ROOT, "quasar_no_adapt", "output", "quasar_real_ablation"))
 OUT_DIR <- Sys.getenv("QUASAR_HEATMAP_OUT", file.path(REAL_ROOT, "quasar_no_adapt", "output"))
 OUT_NAME <- "realbulk_quasar_domain_adaptation_heatmap"
 
@@ -55,9 +56,12 @@ MEAN_GAP <- 0.35
 METRICS <- c(pearson = "Pearson r", rmse = "RMSE", jsd = "JSD")
 HIGHER_IS_BETTER <- c(pearson = TRUE, rmse = FALSE, jsd = FALSE)
 
+# Rows per dataset: QUASAR with domain adaptation (MixUp + gated alignment) and without.
+# The colour of the adapted rows is the change relative to "no adapt."; bold marks the better of the two.
+abl <- function(setting) file.path(ABLATION_DIR, setting, "predictions", "mean")
 METHOD_SPEC <- list(
-  list(label = "QUASAR", adapted = TRUE, dir = ADAPT_DIR, pattern = "_quasar_mean\\.tsv$"),
-  list(label = "QUASAR (no adapt.)", adapted = FALSE, dir = NO_ADAPT_DIR, pattern = "_quasar_mean\\.tsv$")
+  list(label = "QUASAR", adapted = TRUE, dir = abl("both"), pattern = "_quasar_mean\\.tsv$"),
+  list(label = "QUASAR (no adapt.)", adapted = FALSE, dir = abl("none"), pattern = "_quasar_mean\\.tsv$")
 )
 METHOD_LEVELS <- vapply(METHOD_SPEC, `[[`, character(1), "label")
 METHOD_ADAPTED <- setNames(vapply(METHOD_SPEC, `[[`, logical(1), "adapted"), METHOD_LEVELS)
@@ -133,7 +137,9 @@ for (spec in METHOD_SPEC) {
     if (!is.null(res)) stats_l[[length(stats_l) + 1L]] <- res
   }
 }
-if (!length(stats_l)) stop("No QUASAR predictions found in ", ADAPT_DIR, " or ", NO_ADAPT_DIR)
+if (!length(stats_l)) stop("No QUASAR predictions found under ", ABLATION_DIR)
+missing_arms <- setdiff(METHOD_LEVELS, unique(vapply(stats_l, function(x) x$method[1], character(1))))
+if (length(missing_arms)) stop("No predictions for: ", paste(missing_arms, collapse = ", "), " (check ", ABLATION_DIR, ")")
 ct_stats <- do.call(rbind, stats_l)
 
 long <- do.call(rbind, lapply(names(METRICS), function(m) {
@@ -146,7 +152,7 @@ long <- long |>
   dplyr::mutate(
     score = ifelse(HIGHER_IS_BETTER[metric], value, -value),
     n_arms = sum(is.finite(score)),
-    rank = ifelse(n_arms == 2L, rank(-score, ties.method = "first", na.last = "keep"), NA_integer_)
+    rank = ifelse(n_arms == length(METHOD_LEVELS), rank(-score, ties.method = "first", na.last = "keep"), NA_integer_)
   ) |>
   dplyr::ungroup()
 
@@ -220,7 +226,7 @@ p <- ggplot2::ggplot(plot_df, ggplot2::aes(x = x, y = y)) +
   ggplot2::scale_fill_gradient2(
     low = "#D6604D", mid = "white", high = "#4393C3", midpoint = 0, limits = c(-1, 1),
     na.value = "grey93", breaks = c(-1, 0, 1), labels = c("worse", "no change", "better"),
-    name = "Effect of domain adaptation",
+    name = "Change vs. no domain adaptation",
     guide = ggplot2::guide_colourbar(title.position = "top", title.hjust = 0.5,
                                      barwidth = grid::unit(5, "cm"), barheight = grid::unit(0.3, "cm"))
   ) +
@@ -306,7 +312,7 @@ utils::write.csv(export, file.path(OUT_DIR, paste0(OUT_NAME, "_values.csv")), ro
 
 win_table <- long |>
   dplyr::filter(adapted, celltype != MEAN_KEY, is.finite(gain)) |>
-  dplyr::group_by(metric = METRICS[metric]) |>
+  dplyr::group_by(method, metric = METRICS[metric]) |>
   dplyr::summarise(better = sum(gain > 0), worse = sum(gain < 0), same = sum(gain == 0), .groups = "drop")
 print(as.data.frame(win_table), row.names = FALSE)
 

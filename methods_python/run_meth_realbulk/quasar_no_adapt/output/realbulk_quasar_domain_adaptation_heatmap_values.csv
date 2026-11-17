@@ -1,0 +1,337 @@
+"dataset","method","celltype","metric","value","rank","gain"
+"gse107011","QUASAR","bcells","pearson",0.891353204601499,2,-0.0461325525266496
+"gse107011","QUASAR (no adapt.)","bcells","pearson",0.937485757128149,1,NA
+"gse107011","QUASAR","cd4tcells","pearson",0.636587991166053,1,0.0870278257091356
+"gse107011","QUASAR (no adapt.)","cd4tcells","pearson",0.549560165456917,2,NA
+"gse107011","QUASAR","cd8tcells","pearson",0.798247982900912,1,0.120964592556609
+"gse107011","QUASAR (no adapt.)","cd8tcells","pearson",0.677283390344303,2,NA
+"gse107011","QUASAR","mean","pearson",0.739313578025083,1,0.0218032696087416
+"gse107011","QUASAR (no adapt.)","mean","pearson",0.717510308416341,2,NA
+"gse107011","QUASAR","monocytes","pearson",0.86497134917971,1,0.0288272309459974
+"gse107011","QUASAR (no adapt.)","monocytes","pearson",0.836144118233713,2,NA
+"gse107011","QUASAR","nk","pearson",0.803658660027678,2,-0.0823631240685354
+"gse107011","QUASAR (no adapt.)","nk","pearson",0.886021784096214,1,NA
+"gse107011","QUASAR","unknown","pearson",0.441062280274644,1,0.0224956450358921
+"gse107011","QUASAR (no adapt.)","unknown","pearson",0.418566635238752,2,NA
+"gse107011","QUASAR","bcells","rmse",0.0597885955501938,2,-0.0482682664144552
+"gse107011","QUASAR (no adapt.)","bcells","rmse",0.0115203291357386,1,NA
+"gse107011","QUASAR","cd4tcells","rmse",0.045296380927706,1,0.0807893664016326
+"gse107011","QUASAR (no adapt.)","cd4tcells","rmse",0.126085747329339,2,NA
+"gse107011","QUASAR","cd8tcells","rmse",0.0398210663846693,1,0.050485215560681
+"gse107011","QUASAR (no adapt.)","cd8tcells","rmse",0.0903062819453504,2,NA
+"gse107011","QUASAR","mean","rmse",0.0635263954334441,1,0.039334581783612
+"gse107011","QUASAR (no adapt.)","mean","rmse",0.102860977217056,2,NA
+"gse107011","QUASAR","monocytes","rmse",0.074211245749728,1,0.12499829324478
+"gse107011","QUASAR (no adapt.)","monocytes","rmse",0.199209538994508,2,NA
+"gse107011","QUASAR","nk","rmse",0.0294433806946451,2,-0.00254671580828106
+"gse107011","QUASAR (no adapt.)","nk","rmse",0.026896664886364,1,NA
+"gse107011","QUASAR","unknown","rmse",0.132597703293722,1,0.0305495977173143
+"gse107011","QUASAR (no adapt.)","unknown","rmse",0.163147301011037,2,NA
+"gse107011","QUASAR","bcells","jsd",0.04875155106899,2,-0.00951993017904541
+"gse107011","QUASAR (no adapt.)","bcells","jsd",0.0392316208899446,1,NA
+"gse107011","QUASAR","cd4tcells","jsd",0.0562731574582113,1,0.0193226164415693
+"gse107011","QUASAR (no adapt.)","cd4tcells","jsd",0.0755957738997806,2,NA
+"gse107011","QUASAR","cd8tcells","jsd",0.0826200970572697,1,0.00614687573367392
+"gse107011","QUASAR (no adapt.)","cd8tcells","jsd",0.0887669727909436,2,NA
+"gse107011","QUASAR","mean","jsd",0.171988058057664,1,0.098424561566105
+"gse107011","QUASAR (no adapt.)","mean","jsd",0.270412619623769,2,NA
+"gse107011","QUASAR","monocytes","jsd",0.051101410272323,2,-0.00417801898426082
+"gse107011","QUASAR (no adapt.)","monocytes","jsd",0.0469233912880622,1,NA
+"gse107011","QUASAR","nk","jsd",0.102790436448394,2,-0.00826831605604761
+"gse107011","QUASAR (no adapt.)","nk","jsd",0.0945221203923463,1,NA
+"gse107011","QUASAR","unknown","jsd",0.0969421483890453,2,-0.00179428267441301
+"gse107011","QUASAR (no adapt.)","unknown","jsd",0.0951478657146323,1,NA
+"gse107572","QUASAR","bcells","pearson",0.833039335059973,1,0.021351480172918
+"gse107572","QUASAR (no adapt.)","bcells","pearson",0.811687854887055,2,NA
+"gse107572","QUASAR","cd4tcells","pearson",0.829739793997479,1,0.0601275669247718
+"gse107572","QUASAR (no adapt.)","cd4tcells","pearson",0.769612227072708,2,NA
+"gse107572","QUASAR","cd8tcells","pearson",0.412602624369891,2,-0.221064162804294
+"gse107572","QUASAR (no adapt.)","cd8tcells","pearson",0.633666787174186,1,NA
+"gse107572","QUASAR","mean","pearson",0.671586230071111,1,0.0150967371097034
+"gse107572","QUASAR (no adapt.)","mean","pearson",0.656489492961408,2,NA
+"gse107572","QUASAR","monocytes","pearson",0.858433985384225,1,0.0103118936537669
+"gse107572","QUASAR (no adapt.)","monocytes","pearson",0.848122091730458,2,NA
+"gse107572","QUASAR","nk","pearson",0.780024068986799,2,-0.0132324801134067
+"gse107572","QUASAR (no adapt.)","nk","pearson",0.793256549100206,1,NA
+"gse107572","QUASAR","unknown","pearson",0.315677572628299,1,0.233086124824464
+"gse107572","QUASAR (no adapt.)","unknown","pearson",0.0825914478038347,2,NA
+"gse107572","QUASAR","bcells","rmse",0.0377942404348071,2,-0.0140883897380395
+"gse107572","QUASAR (no adapt.)","bcells","rmse",0.0237058506967676,1,NA
+"gse107572","QUASAR","cd4tcells","rmse",0.0719539642380131,1,0.10783647442228
+"gse107572","QUASAR (no adapt.)","cd4tcells","rmse",0.179790438660293,2,NA
+"gse107572","QUASAR","cd8tcells","rmse",0.102384102491963,1,0.0660003445526268
+"gse107572","QUASAR (no adapt.)","cd8tcells","rmse",0.16838444704459,2,NA
+"gse107572","QUASAR","mean","rmse",0.075339541190552,1,0.0221258653681932
+"gse107572","QUASAR (no adapt.)","mean","rmse",0.0974654065587452,2,NA
+"gse107572","QUASAR","monocytes","rmse",0.136759808809884,2,-0.025310526101941
+"gse107572","QUASAR (no adapt.)","monocytes","rmse",0.111449282707943,1,NA
+"gse107572","QUASAR","nk","rmse",0.0743055364991287,2,-0.0409883617524343
+"gse107572","QUASAR (no adapt.)","nk","rmse",0.0333171747466944,1,NA
+"gse107572","QUASAR","unknown","rmse",0.0288395946695162,1,0.0393056508266676
+"gse107572","QUASAR (no adapt.)","unknown","rmse",0.0681452454961838,2,NA
+"gse107572","QUASAR","bcells","jsd",0.0615898109624115,2,-0.00788102081674464
+"gse107572","QUASAR (no adapt.)","bcells","jsd",0.0537087901456668,1,NA
+"gse107572","QUASAR","cd4tcells","jsd",0.109143970568978,2,-0.00797926848913172
+"gse107572","QUASAR (no adapt.)","cd4tcells","jsd",0.101164702079847,1,NA
+"gse107572","QUASAR","cd8tcells","jsd",0.122342409069631,1,0.00303644910121102
+"gse107572","QUASAR (no adapt.)","cd8tcells","jsd",0.125378858170842,2,NA
+"gse107572","QUASAR","mean","jsd",0.156789251926179,1,0.096942106624255
+"gse107572","QUASAR (no adapt.)","mean","jsd",0.253731358550434,2,NA
+"gse107572","QUASAR","monocytes","jsd",0.0384522544527049,1,0.000824248640908722
+"gse107572","QUASAR (no adapt.)","monocytes","jsd",0.0392765030936136,2,NA
+"gse107572","QUASAR","nk","jsd",0.0869750203863935,1,0.0161998079390066
+"gse107572","QUASAR (no adapt.)","nk","jsd",0.1031748283254,2,NA
+"gse107572","QUASAR","unknown","jsd",0.080562180985061,1,0.0890596576506431
+"gse107572","QUASAR (no adapt.)","unknown","jsd",0.169621838635704,2,NA
+"gse107990","QUASAR","bcells","pearson",0.82889636488487,1,0.0430590961006287
+"gse107990","QUASAR (no adapt.)","bcells","pearson",0.785837268784241,2,NA
+"gse107990","QUASAR","cd4tcells","pearson",0.74816208126158,1,0.0361222954092424
+"gse107990","QUASAR (no adapt.)","cd4tcells","pearson",0.712039785852337,2,NA
+"gse107990","QUASAR","cd8tcells","pearson",0.740298928513983,1,0.0152020695024709
+"gse107990","QUASAR (no adapt.)","cd8tcells","pearson",0.725096859011512,2,NA
+"gse107990","QUASAR","mean","pearson",0.676196199338224,1,0.0342338333564706
+"gse107990","QUASAR (no adapt.)","mean","pearson",0.641962365981754,2,NA
+"gse107990","QUASAR","monocytes","pearson",0.906233923772784,1,0.0137319091246046
+"gse107990","QUASAR (no adapt.)","monocytes","pearson",0.892502014648179,2,NA
+"gse107990","QUASAR","nk","pearson",0.8146898631067,1,0.0455497129618666
+"gse107990","QUASAR (no adapt.)","nk","pearson",0.769140150144833,2,NA
+"gse107990","QUASAR","unknown","pearson",0.0188960344894299,1,0.0517379170400098
+"gse107990","QUASAR (no adapt.)","unknown","pearson",-0.03284188255058,2,NA
+"gse107990","QUASAR","bcells","rmse",0.0383802836870222,2,-0.0120370755959821
+"gse107990","QUASAR (no adapt.)","bcells","rmse",0.0263432080910401,1,NA
+"gse107990","QUASAR","cd4tcells","rmse",0.0964332960076135,1,0.0406741141444742
+"gse107990","QUASAR (no adapt.)","cd4tcells","rmse",0.137107410152088,2,NA
+"gse107990","QUASAR","cd8tcells","rmse",0.0496986819201947,1,0.109582565885179
+"gse107990","QUASAR (no adapt.)","cd8tcells","rmse",0.159281247805373,2,NA
+"gse107990","QUASAR","mean","rmse",0.0480707661159497,1,0.0431514921311095
+"gse107990","QUASAR (no adapt.)","mean","rmse",0.0912222582470592,2,NA
+"gse107990","QUASAR","monocytes","rmse",0.0211229813214415,1,0.090869485234005
+"gse107990","QUASAR (no adapt.)","monocytes","rmse",0.111992466555447,2,NA
+"gse107990","QUASAR","nk","rmse",0.0472265097490204,1,0.00653355954321762
+"gse107990","QUASAR (no adapt.)","nk","rmse",0.0537600692922381,2,NA
+"gse107990","QUASAR","unknown","rmse",0.0355628440104056,1,0.0232863035757638
+"gse107990","QUASAR (no adapt.)","unknown","rmse",0.0588491475861694,2,NA
+"gse107990","QUASAR","bcells","jsd",0.063157502289962,1,0.00826526390334915
+"gse107990","QUASAR (no adapt.)","bcells","jsd",0.0714227661933112,2,NA
+"gse107990","QUASAR","cd4tcells","jsd",0.0547890493252131,2,-0.00262244155611453
+"gse107990","QUASAR (no adapt.)","cd4tcells","jsd",0.0521666077690986,1,NA
+"gse107990","QUASAR","cd8tcells","jsd",0.0938004954903123,1,0.0302638087689283
+"gse107990","QUASAR (no adapt.)","cd8tcells","jsd",0.124064304259241,2,NA
+"gse107990","QUASAR","mean","jsd",0.0998328140159415,1,0.126156475775955
+"gse107990","QUASAR (no adapt.)","mean","jsd",0.225989289791897,2,NA
+"gse107990","QUASAR","monocytes","jsd",0.0462254567685263,2,-0.00185118162168103
+"gse107990","QUASAR (no adapt.)","monocytes","jsd",0.0443742751468453,1,NA
+"gse107990","QUASAR","nk","jsd",0.106129927067214,1,0.00854660202813501
+"gse107990","QUASAR (no adapt.)","nk","jsd",0.114676529095349,2,NA
+"gse107990","QUASAR","unknown","jsd",0.152911351057772,1,0.0247807840167482
+"gse107990","QUASAR (no adapt.)","unknown","jsd",0.17769213507452,2,NA
+"gse120502","QUASAR","bcells","pearson",0.737558369918758,1,0.0894273797162917
+"gse120502","QUASAR (no adapt.)","bcells","pearson",0.648130990202467,2,NA
+"gse120502","QUASAR","cd4tcells","pearson",0.620447225492898,2,-0.061909726946616
+"gse120502","QUASAR (no adapt.)","cd4tcells","pearson",0.682356952439514,1,NA
+"gse120502","QUASAR","cd8tcells","pearson",0.702316296896151,1,0.115265873682548
+"gse120502","QUASAR (no adapt.)","cd8tcells","pearson",0.587050423213603,2,NA
+"gse120502","QUASAR","mean","pearson",0.541950677743845,1,0.0174177429038199
+"gse120502","QUASAR (no adapt.)","mean","pearson",0.524532934840025,2,NA
+"gse120502","QUASAR","monocytes","pearson",0.609624398278168,2,-0.00264455038382572
+"gse120502","QUASAR (no adapt.)","monocytes","pearson",0.612268948661994,1,NA
+"gse120502","QUASAR","nk","pearson",0.690244969932152,1,0.0339719527360943
+"gse120502","QUASAR (no adapt.)","nk","pearson",0.656273017196057,2,NA
+"gse120502","QUASAR","unknown","pearson",-0.108487194055055,2,-0.0696044713815734
+"gse120502","QUASAR (no adapt.)","unknown","pearson",-0.0388827226734819,1,NA
+"gse120502","QUASAR","bcells","rmse",0.0571250857598384,2,-0.0168187850522608
+"gse120502","QUASAR (no adapt.)","bcells","rmse",0.0403063007075776,1,NA
+"gse120502","QUASAR","cd4tcells","rmse",0.125046636427202,1,0.127117307092563
+"gse120502","QUASAR (no adapt.)","cd4tcells","rmse",0.252163943519765,2,NA
+"gse120502","QUASAR","cd8tcells","rmse",0.0876649845327029,1,0.00356268140449241
+"gse120502","QUASAR (no adapt.)","cd8tcells","rmse",0.0912276659371953,2,NA
+"gse120502","QUASAR","mean","rmse",0.0740480832085483,1,0.0330205384915633
+"gse120502","QUASAR (no adapt.)","mean","rmse",0.107068621700112,2,NA
+"gse120502","QUASAR","monocytes","rmse",0.0587063530013258,1,0.0311852426586306
+"gse120502","QUASAR (no adapt.)","monocytes","rmse",0.0898915956599564,2,NA
+"gse120502","QUASAR","nk","rmse",0.0763896668489195,1,0.0239974288437959
+"gse120502","QUASAR (no adapt.)","nk","rmse",0.100387095692715,2,NA
+"gse120502","QUASAR","unknown","rmse",0.0393557726813014,1,0.0290793560021589
+"gse120502","QUASAR (no adapt.)","unknown","rmse",0.0684351286834603,2,NA
+"gse120502","QUASAR","bcells","jsd",0.119668788825828,1,0.0265508441294603
+"gse120502","QUASAR (no adapt.)","bcells","jsd",0.146219632955288,2,NA
+"gse120502","QUASAR","cd4tcells","jsd",0.0811027862831848,2,-0.0101457526805332
+"gse120502","QUASAR (no adapt.)","cd4tcells","jsd",0.0709570336026515,1,NA
+"gse120502","QUASAR","cd8tcells","jsd",0.0829398825943158,1,0.0555483257956652
+"gse120502","QUASAR (no adapt.)","cd8tcells","jsd",0.138488208389981,2,NA
+"gse120502","QUASAR","mean","jsd",0.162922372841271,1,0.0938425101036201
+"gse120502","QUASAR (no adapt.)","mean","jsd",0.256764882944891,2,NA
+"gse120502","QUASAR","monocytes","jsd",0.147534456691066,1,0.0359490983260322
+"gse120502","QUASAR (no adapt.)","monocytes","jsd",0.183483555017098,2,NA
+"gse120502","QUASAR","nk","jsd",0.242996457285743,1,0.0234211143866097
+"gse120502","QUASAR (no adapt.)","nk","jsd",0.266417571672353,2,NA
+"gse120502","QUASAR","unknown","jsd",0.14146216841258,1,0.0476701310345634
+"gse120502","QUASAR (no adapt.)","unknown","jsd",0.189132299447143,2,NA
+"gse193141","QUASAR","bcells","pearson",0.832725888204462,1,0.0280560541121835
+"gse193141","QUASAR (no adapt.)","bcells","pearson",0.804669834092279,2,NA
+"gse193141","QUASAR","cd4tcells","pearson",0.580295824289979,1,0.0491471229378805
+"gse193141","QUASAR (no adapt.)","cd4tcells","pearson",0.531148701352099,2,NA
+"gse193141","QUASAR","cd8tcells","pearson",0.533796869680147,2,-0.03537615066271
+"gse193141","QUASAR (no adapt.)","cd8tcells","pearson",0.569173020342857,1,NA
+"gse193141","QUASAR","mean","pearson",0.550723095093484,1,0.0256439635284357
+"gse193141","QUASAR (no adapt.)","mean","pearson",0.525079131565048,2,NA
+"gse193141","QUASAR","monocytes","pearson",0.741846004347122,1,0.0686225016806932
+"gse193141","QUASAR (no adapt.)","monocytes","pearson",0.673223502666429,2,NA
+"gse193141","QUASAR","nk","pearson",0.618750462494827,1,0.0188615616240947
+"gse193141","QUASAR (no adapt.)","nk","pearson",0.599888900870733,2,NA
+"gse193141","QUASAR","unknown","pearson",-0.00307647845563587,1,0.0245526914784723
+"gse193141","QUASAR (no adapt.)","unknown","pearson",-0.0276291699341081,2,NA
+"gse193141","QUASAR","bcells","rmse",0.0649478771001877,2,-0.0195729780560014
+"gse193141","QUASAR (no adapt.)","bcells","rmse",0.0453748990441863,1,NA
+"gse193141","QUASAR","cd4tcells","rmse",0.0999038483038904,1,0.116883750740375
+"gse193141","QUASAR (no adapt.)","cd4tcells","rmse",0.216787599044265,2,NA
+"gse193141","QUASAR","cd8tcells","rmse",0.0617551644418346,1,0.0199683503719707
+"gse193141","QUASAR (no adapt.)","cd8tcells","rmse",0.0817235148138052,2,NA
+"gse193141","QUASAR","mean","rmse",0.137260281402283,1,0.00974211224791724
+"gse193141","QUASAR (no adapt.)","mean","rmse",0.1470023936502,2,NA
+"gse193141","QUASAR","monocytes","rmse",0.203903248424971,2,-0.0339953867513279
+"gse193141","QUASAR (no adapt.)","monocytes","rmse",0.169907861673643,1,NA
+"gse193141","QUASAR","nk","rmse",0.0968561023649828,2,-0.0478755473600757
+"gse193141","QUASAR (no adapt.)","nk","rmse",0.0489805550049071,1,NA
+"gse193141","QUASAR","unknown","rmse",0.29619544777783,1,0.023044484542563
+"gse193141","QUASAR (no adapt.)","unknown","rmse",0.319239932320393,2,NA
+"gse193141","QUASAR","bcells","jsd",0.0856847123233541,1,0.0048262952988959
+"gse193141","QUASAR (no adapt.)","bcells","jsd",0.09051100762225,2,NA
+"gse193141","QUASAR","cd4tcells","jsd",0.143791728457232,2,-0.0402881912435041
+"gse193141","QUASAR (no adapt.)","cd4tcells","jsd",0.103503537213728,1,NA
+"gse193141","QUASAR","cd8tcells","jsd",0.159901444264404,1,0.0336070432590428
+"gse193141","QUASAR (no adapt.)","cd8tcells","jsd",0.193508487523447,2,NA
+"gse193141","QUASAR","mean","jsd",0.333986691965473,1,0.0427674550963101
+"gse193141","QUASAR (no adapt.)","mean","jsd",0.376754147061783,2,NA
+"gse193141","QUASAR","monocytes","jsd",0.0891568702456238,1,0.00996372136210785
+"gse193141","QUASAR (no adapt.)","monocytes","jsd",0.0991205916077317,2,NA
+"gse193141","QUASAR","nk","jsd",0.131051108545274,1,0.017073758413245
+"gse193141","QUASAR (no adapt.)","nk","jsd",0.148124866958519,2,NA
+"gse193141","QUASAR","unknown","jsd",0.142874226485134,1,0.060831139344976
+"gse193141","QUASAR (no adapt.)","unknown","jsd",0.20370536583011,2,NA
+"gse65133","QUASAR","bcells","pearson",0.699006921767209,1,0.191062984440401
+"gse65133","QUASAR (no adapt.)","bcells","pearson",0.507943937326808,2,NA
+"gse65133","QUASAR","cd4tcells","pearson",0.916111506080773,1,0.0697413332809985
+"gse65133","QUASAR (no adapt.)","cd4tcells","pearson",0.846370172799775,2,NA
+"gse65133","QUASAR","cd8tcells","pearson",0.809871931944973,1,0.0560438598085962
+"gse65133","QUASAR (no adapt.)","cd8tcells","pearson",0.753828072136377,2,NA
+"gse65133","QUASAR","mean","pearson",0.623753417392914,1,0.0497944654516009
+"gse65133","QUASAR (no adapt.)","mean","pearson",0.573958951941313,2,NA
+"gse65133","QUASAR","monocytes","pearson",0.788084089066312,1,0.0278498807427177
+"gse65133","QUASAR (no adapt.)","monocytes","pearson",0.760234208323594,2,NA
+"gse65133","QUASAR","nk","pearson",0.859435408757709,1,0.0504160847364605
+"gse65133","QUASAR (no adapt.)","nk","pearson",0.809019324021249,2,NA
+"gse65133","QUASAR","unknown","pearson",-0.329989353259494,2,-0.0963473502995686
+"gse65133","QUASAR (no adapt.)","unknown","pearson",-0.233642002959925,1,NA
+"gse65133","QUASAR","bcells","rmse",0.0426989211488439,1,0.0280580909747728
+"gse65133","QUASAR (no adapt.)","bcells","rmse",0.0707570121236167,2,NA
+"gse65133","QUASAR","cd4tcells","rmse",0.0616366619779756,1,0.00646486738452924
+"gse65133","QUASAR (no adapt.)","cd4tcells","rmse",0.0681015293625048,2,NA
+"gse65133","QUASAR","cd8tcells","rmse",0.0915227733575196,1,0.0234614161314213
+"gse65133","QUASAR (no adapt.)","cd8tcells","rmse",0.114984189488941,2,NA
+"gse65133","QUASAR","mean","rmse",0.0604624731991465,1,0.0226645751851548
+"gse65133","QUASAR (no adapt.)","mean","rmse",0.0831270483843013,2,NA
+"gse65133","QUASAR","monocytes","rmse",0.0658444645837842,1,0.079674207163569
+"gse65133","QUASAR (no adapt.)","monocytes","rmse",0.145518671747353,2,NA
+"gse65133","QUASAR","nk","rmse",0.0563662229456894,2,-0.00106258683584511
+"gse65133","QUASAR (no adapt.)","nk","rmse",0.0553036361098443,1,NA
+"gse65133","QUASAR","unknown","rmse",0.0447057951810663,2,-0.000608543707518637
+"gse65133","QUASAR (no adapt.)","unknown","rmse",0.0440972514735477,1,NA
+"gse65133","QUASAR","bcells","jsd",0.182194273448081,1,0.0170306597368352
+"gse65133","QUASAR (no adapt.)","bcells","jsd",0.199224933184917,2,NA
+"gse65133","QUASAR","cd4tcells","jsd",0.0658611818091656,1,0.00338543816616754
+"gse65133","QUASAR (no adapt.)","cd4tcells","jsd",0.0692466199753332,2,NA
+"gse65133","QUASAR","cd8tcells","jsd",0.122387048269331,2,-0.00687918525964631
+"gse65133","QUASAR (no adapt.)","cd8tcells","jsd",0.115507863009685,1,NA
+"gse65133","QUASAR","mean","jsd",0.139712683803971,1,0.0567207750507152
+"gse65133","QUASAR (no adapt.)","mean","jsd",0.196433458854686,2,NA
+"gse65133","QUASAR","monocytes","jsd",0.12955084682074,1,0.00250569409397328
+"gse65133","QUASAR (no adapt.)","monocytes","jsd",0.132056540914713,2,NA
+"gse65133","QUASAR","nk","jsd",0.084690438705996,1,0.0159540094412337
+"gse65133","QUASAR (no adapt.)","nk","jsd",0.10064444814723,2,NA
+"gse65133","QUASAR","unknown","jsd",0.337863196673024,2,-0.003285737270254
+"gse65133","QUASAR (no adapt.)","unknown","jsd",0.33457745940277,1,NA
+"sdy67_scaden","QUASAR","bcells","pearson",0.591773213290126,1,0.0523294400852367
+"sdy67_scaden","QUASAR (no adapt.)","bcells","pearson",0.53944377320489,2,NA
+"sdy67_scaden","QUASAR","cd4tcells","pearson",0.763522825890232,1,0.0515868568560593
+"sdy67_scaden","QUASAR (no adapt.)","cd4tcells","pearson",0.711935969034173,2,NA
+"sdy67_scaden","QUASAR","cd8tcells","pearson",0.649319327089447,1,0.253119196739172
+"sdy67_scaden","QUASAR (no adapt.)","cd8tcells","pearson",0.396200130350275,2,NA
+"sdy67_scaden","QUASAR","mean","pearson",0.618040283231518,1,0.165103819717908
+"sdy67_scaden","QUASAR (no adapt.)","mean","pearson",0.45293646351361,2,NA
+"sdy67_scaden","QUASAR","monocytes","pearson",0.643913192078599,1,0.028972509652606
+"sdy67_scaden","QUASAR (no adapt.)","monocytes","pearson",0.614940682425993,2,NA
+"sdy67_scaden","QUASAR","nk","pearson",0.494392560732689,1,0.309967292843182
+"sdy67_scaden","QUASAR (no adapt.)","nk","pearson",0.184425267889507,2,NA
+"sdy67_scaden","QUASAR","unknown","pearson",0.565320580308016,1,0.294647622131193
+"sdy67_scaden","QUASAR (no adapt.)","unknown","pearson",0.270672958176822,2,NA
+"sdy67_scaden","QUASAR","bcells","rmse",0.031324980323005,2,-0.0134142892126929
+"sdy67_scaden","QUASAR (no adapt.)","bcells","rmse",0.0179106911103121,1,NA
+"sdy67_scaden","QUASAR","cd4tcells","rmse",0.110158701828405,1,0.0893142606348405
+"sdy67_scaden","QUASAR (no adapt.)","cd4tcells","rmse",0.199472962463245,2,NA
+"sdy67_scaden","QUASAR","cd8tcells","rmse",0.117364120832958,1,0.201178086649028
+"sdy67_scaden","QUASAR (no adapt.)","cd8tcells","rmse",0.318542207481986,2,NA
+"sdy67_scaden","QUASAR","mean","rmse",0.0758197912158453,1,0.0793316918012639
+"sdy67_scaden","QUASAR (no adapt.)","mean","rmse",0.155151483017109,2,NA
+"sdy67_scaden","QUASAR","monocytes","rmse",0.115055687341162,1,0.149871801845978
+"sdy67_scaden","QUASAR (no adapt.)","monocytes","rmse",0.264927489187141,2,NA
+"sdy67_scaden","QUASAR","nk","rmse",0.0562939028236491,1,0.0204022806656909
+"sdy67_scaden","QUASAR (no adapt.)","nk","rmse",0.07669618348934,2,NA
+"sdy67_scaden","QUASAR","unknown","rmse",0.024721354145893,1,0.0286380102247379
+"sdy67_scaden","QUASAR (no adapt.)","unknown","rmse",0.053359364370631,2,NA
+"sdy67_scaden","QUASAR","bcells","jsd",0.125505173386017,1,0.00844821223429107
+"sdy67_scaden","QUASAR (no adapt.)","bcells","jsd",0.133953385620308,2,NA
+"sdy67_scaden","QUASAR","cd4tcells","jsd",0.0898321335540832,1,0.00914277554281452
+"sdy67_scaden","QUASAR (no adapt.)","cd4tcells","jsd",0.0989749090968977,2,NA
+"sdy67_scaden","QUASAR","cd8tcells","jsd",0.10289115793794,1,0.20454918276401
+"sdy67_scaden","QUASAR (no adapt.)","cd8tcells","jsd",0.307440340701949,2,NA
+"sdy67_scaden","QUASAR","mean","jsd",0.167496863433703,1,0.222064748944037
+"sdy67_scaden","QUASAR (no adapt.)","mean","jsd",0.389561612377739,2,NA
+"sdy67_scaden","QUASAR","monocytes","jsd",0.243126454311651,2,-0.0535840098370194
+"sdy67_scaden","QUASAR (no adapt.)","monocytes","jsd",0.189542444474632,1,NA
+"sdy67_scaden","QUASAR","nk","jsd",0.177855190922581,1,0.0346359198284105
+"sdy67_scaden","QUASAR (no adapt.)","nk","jsd",0.212491110750991,2,NA
+"sdy67_scaden","QUASAR","unknown","jsd",0.155318473402651,1,0.0692120154727447
+"sdy67_scaden","QUASAR (no adapt.)","unknown","jsd",0.224530488875396,2,NA
+"sdy67","QUASAR","bcells","pearson",0.597195576327929,1,0.0668244572179713
+"sdy67","QUASAR (no adapt.)","bcells","pearson",0.530371119109958,2,NA
+"sdy67","QUASAR","cd4tcells","pearson",0.57097569359897,2,-0.00901941940244722
+"sdy67","QUASAR (no adapt.)","cd4tcells","pearson",0.579995113001417,1,NA
+"sdy67","QUASAR","cd8tcells","pearson",0.494389461029698,1,0.0261565633991624
+"sdy67","QUASAR (no adapt.)","cd8tcells","pearson",0.468232897630535,2,NA
+"sdy67","QUASAR","mean","pearson",0.500377602328412,1,0.0157732356898064
+"sdy67","QUASAR (no adapt.)","mean","pearson",0.484604366638605,2,NA
+"sdy67","QUASAR","monocytes","pearson",0.71310084504643,2,-0.00104110016115921
+"sdy67","QUASAR (no adapt.)","monocytes","pearson",0.714141945207589,1,NA
+"sdy67","QUASAR","nk","pearson",0.570865219602174,1,0.0213016443777103
+"sdy67","QUASAR (no adapt.)","nk","pearson",0.549563575224464,2,NA
+"sdy67","QUASAR","unknown","pearson",0.0557388183652691,2,-0.00958273129239939
+"sdy67","QUASAR (no adapt.)","unknown","pearson",0.0653215496576685,1,NA
+"sdy67","QUASAR","bcells","rmse",0.0759381437898131,2,-0.0451334149531652
+"sdy67","QUASAR (no adapt.)","bcells","rmse",0.0308047288366479,1,NA
+"sdy67","QUASAR","cd4tcells","rmse",0.153381843793754,1,0.0781142223348187
+"sdy67","QUASAR (no adapt.)","cd4tcells","rmse",0.231496066128573,2,NA
+"sdy67","QUASAR","cd8tcells","rmse",0.0842981534562901,2,-0.0409428162462646
+"sdy67","QUASAR (no adapt.)","cd8tcells","rmse",0.0433553372100255,1,NA
+"sdy67","QUASAR","mean","rmse",0.169062692024343,1,0.00659894361141358
+"sdy67","QUASAR (no adapt.)","mean","rmse",0.175661635635756,2,NA
+"sdy67","QUASAR","monocytes","rmse",0.285519043861496,2,-0.000214210744418963
+"sdy67","QUASAR (no adapt.)","monocytes","rmse",0.285304833117077,1,NA
+"sdy67","QUASAR","nk","rmse",0.0629862411790103,1,0.0289249505666991
+"sdy67","QUASAR (no adapt.)","nk","rmse",0.0919111917457094,2,NA
+"sdy67","QUASAR","unknown","rmse",0.352252726065692,1,0.0188449307108123
+"sdy67","QUASAR (no adapt.)","unknown","rmse",0.371097656776504,2,NA
+"sdy67","QUASAR","bcells","jsd",0.131882602756799,1,0.0158452761119825
+"sdy67","QUASAR (no adapt.)","bcells","jsd",0.147727878868781,2,NA
+"sdy67","QUASAR","cd4tcells","jsd",0.161271238980918,2,-0.0632540065486303
+"sdy67","QUASAR (no adapt.)","cd4tcells","jsd",0.0980172324322875,1,NA
+"sdy67","QUASAR","cd8tcells","jsd",0.16531696780301,1,0.0605408349595538
+"sdy67","QUASAR (no adapt.)","cd8tcells","jsd",0.225857802762563,2,NA
+"sdy67","QUASAR","mean","jsd",0.420102983478819,1,0.0360312646968627
+"sdy67","QUASAR (no adapt.)","mean","jsd",0.456134248175681,2,NA
+"sdy67","QUASAR","monocytes","jsd",0.156803867648465,2,-0.00370594302228264
+"sdy67","QUASAR (no adapt.)","monocytes","jsd",0.153097924626182,1,NA
+"sdy67","QUASAR","nk","jsd",0.174537019376411,1,0.0365298632638091
+"sdy67","QUASAR (no adapt.)","nk","jsd",0.21106688264022,2,NA
+"sdy67","QUASAR","unknown","jsd",0.212529296454545,1,0.0726334964291196
+"sdy67","QUASAR (no adapt.)","unknown","jsd",0.285162792883665,2,NA

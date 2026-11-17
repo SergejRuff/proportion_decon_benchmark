@@ -1,0 +1,6 @@
+condition	dataset	member	anchor_mode	cohort_shift_similarity	gate_open	max_mixup_loss	max_ot_loss
+none	GSE193141	m512_m1	NA	NA	NA	0	0
+none	GSE193141	m512_m2	NA	NA	NA	0	0
+none	GSE193141	m512_m3	NA	NA	NA	0	0
+none	GSE193141	m512_m4	NA	NA	NA	0	0
+none	GSE193141	m512_m5	NA	NA	NA	0	0

@@ -6,12 +6,12 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=48G
 #SBATCH --time=01:30:00
-#SBATCH --array=0-23
+#SBATCH --array=0-15
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Domain-adaptation ablation: tasks 0-7 none, 8-15 mixup_only, 16-23 both (8 datasets each).
-# One condition only: QUASAR_CONDITION=mixup_only sbatch --array=0-7 run_quasar_real_ablation.sbatch
+# Domain-adaptation ablation: tasks 0-7 none, 8-15 both (8 datasets each).
+# One condition only: QUASAR_CONDITION=none sbatch --array=0-7 run_quasar_real_ablation.sbatch
 
 set -euo pipefail
 
