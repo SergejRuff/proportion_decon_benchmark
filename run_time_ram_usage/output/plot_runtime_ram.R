@@ -76,16 +76,39 @@ theme_runtime <- function(base_size) {
     )
 }
 
-curve_panel <- function(df, xlab, ylab, base_size, methods) {
+# Log-axis ticks at 1-2-5 x 10^k; narrow ranges (< 2 decades) get 1-1.5-2-3-5-7 x 10^k.
+log_ticks <- function(limits) {
+  limits <- range(limits[is.finite(limits) & limits > 0])
+  span <- log10(limits[2]) - log10(limits[1])
+  mantissa <- if (span < 2) c(1, 1.5, 2, 3, 5, 7) else c(1, 2, 5)
+  ticks <- as.vector(outer(mantissa, 10^(floor(log10(limits[1])):ceiling(log10(limits[2])))))
+  ticks[ticks >= limits[1] * 0.999 & ticks <= limits[2] * 1.001]
+}
+
+# Plain numbers with thousands separators and no padded decimals (0.005, 1.5, 10,000).
+plain_number <- function(x) {
+  vapply(x, function(v) if (is.na(v)) NA_character_ else
+    format(signif(v, 3), big.mark = ",", scientific = FALSE, drop0trailing = TRUE, trim = TRUE), character(1))
+}
+
+# x_scale = "log" (default; sizes span 10-20,000, so a linear axis squeezes the small sizes into the first few
+# percent of the panel) or "linear".
+curve_panel <- function(df, xlab, ylab, base_size, methods, x_scale = "log") {
+  x_axis <- if (identical(x_scale, "linear")) {
+    ggplot2::scale_x_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_number)
+  } else {
+    ggplot2::scale_x_log10(breaks = log_ticks, labels = plain_number)
+  }
   ggplot2::ggplot(df, ggplot2::aes(x = n, y = median, colour = method, fill = method, group = label)) +
     ggplot2::geom_ribbon(ggplot2::aes(ymin = min, ymax = max), alpha = 0.15, colour = NA) +
     ggplot2::geom_line(linewidth = 0.6) +
     ggplot2::geom_point(size = 1.2) +
     ggplot2::scale_colour_manual(values = METHOD_COLOURS[methods], limits = methods, drop = FALSE) +
     ggplot2::scale_fill_manual(values = METHOD_COLOURS[methods], limits = methods, drop = FALSE, guide = "none") +
-    ggplot2::scale_x_log10(labels = scales::label_comma()) +
-    ggplot2::scale_y_log10(labels = scales::label_comma()) +
-    ggplot2::labs(x = xlab, y = ylab) +
+    x_axis +
+    ggplot2::scale_y_log10(breaks = log_ticks, labels = plain_number) +
+    ggplot2::labs(x = if (identical(x_scale, "linear")) xlab else paste0(xlab, " (log scale)"),
+                  y = sub("\\)$", ", log scale)", ylab)) +
     theme_runtime(base_size)
 }
 
@@ -99,7 +122,7 @@ cost_panel <- function(df, xlab, base_size, sigma, breaks) {
     ggplot2::scale_x_continuous(transform = scales::pseudo_log_trans(sigma = sigma, base = 10), breaks = breaks,
                                 labels = scales::label_comma(drop0trailing = TRUE)) +
     ggplot2::facet_wrap(~series_lab, nrow = 1, scales = "free_x") +
-    ggplot2::labs(x = xlab, y = NULL) +
+    ggplot2::labs(x = sub("\\)$", ", pseudo-log scale)", xlab), y = NULL) +
     theme_runtime(base_size)
 }
 
