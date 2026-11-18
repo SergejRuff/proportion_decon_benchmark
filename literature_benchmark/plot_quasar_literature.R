@@ -1,0 +1,435 @@
+#!/usr/bin/env Rscript
+## Figures for the literature validation of QUASAR (run run_quasar_literature.R first).
+##   Figure 1 (literature_validation_grid):
+##     A  HIV: per-sample CD4/CD8 ratio vs the reported group medians (IQR), one-sample
+##        Wilcoxon signed-rank test of log ratio against the log reported median
+##     B  HIV: per-sample CD4 and CD8 estimates with 95% CI and 95% PI
+##     C  COVID: healthy vs COVID for pDC and non-classical monocytes, QUASAR vs flow,
+##        donor-level means, Wilcoxon rank-sum test
+##     D  COVID: quasar_coverage_plot (CI and PI against flow truth) for the two cell types
+##        RMSE, Pearson r and JSD against flow are written in a box under each cell type
+##   Figure 2 (literature_shap_beeswarm): SHAP beeswarm, top genes, with member SD,
+##     for CD4 and CD8 (HIV) and pDC and non-classical monocytes (COVID)
+## Usage: Rscript plot_quasar_literature.R
+## Output: <LIT_OUT_DIR>/figures/*.pdf|png|tiff and <LIT_OUT_DIR>/tables/*.csv
+
+options(stringsAsFactors = FALSE)
+suppressPackageStartupMessages({
+  library(ggplot2)
+  library(patchwork)
+})
+
+PROJ     <- Sys.getenv("LIT_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
+OUT_DIR  <- Sys.getenv("LIT_OUT_DIR", file.path(PROJ, "output/quasar_literature"))
+CODE_DIR <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/quasar_workflow/R"))
+TOP_GENES <- as.integer(Sys.getenv("TOP_GENES", "20"))
+SHOW_P    <- !identical(toupper(Sys.getenv("SHOW_P", "TRUE")), "FALSE")
+SEED      <- 20261119L
+
+FIG_DIR <- file.path(OUT_DIR, "figures")
+TAB_DIR <- file.path(OUT_DIR, "tables")
+dir.create(FIG_DIR, recursive = TRUE, showWarnings = FALSE)
+dir.create(TAB_DIR, recursive = TRUE, showWarnings = FALSE)
+
+## QUASAR helpers: sourced one by one so that a file needing an unavailable package
+## does not stop the plotting
+for (f in sort(list.files(CODE_DIR, pattern = "\\.[Rr]$", full.names = TRUE))) {
+  ok <- tryCatch({ suppressPackageStartupMessages(suppressWarnings(source(f))); TRUE }, error = function(e) FALSE)
+  if (!ok) message("Skipped ", basename(f), " (could not be sourced here)")
+}
+for (fn in c("quasar_coverage_plot", "quasar_prop_metrics"))
+  if (!exists(fn, mode = "function")) stop(fn, "() not found in ", CODE_DIR)
+if (!exists("quasar_palette")) quasar_palette <- c(positive = "#0072B2", negative = "#D55E00", spread = "#009E73",
+                                                   accent = "#CC79A7", neutral = "#F2F2F2", grid = "#DCDCDC", ink = "#1A1A1A")
+if (!exists("quasar_plot_theme", mode = "function")) {
+  quasar_plot_theme <- function(base_size = 11, base_family = "") {
+    theme_bw(base_size = base_size, base_family = base_family) +
+      theme(panel.grid.minor = element_blank(), strip.background = element_rect(fill = "grey96"))
+  }
+}
+
+CELL_LABELS <- c(CD4 = "CD4 T cells", CD8 = "CD8 T cells", pDC = "pDC", Mono_Nonclassical = "Non-classical monocytes")
+MARKERS <- list(
+  CD4 = c("CD4", "IL7R", "MAL", "CD40LG", "LEF1", "TCF7", "CCR7", "CD28", "CD3D", "CD3E", "CD3G", "TRAC"),
+  CD8 = c("CD8A", "CD8B", "LINC02446", "GZMK", "CD3D", "CD3E", "CD3G", "TRAC"),
+  pDC = c("LILRA4", "CLEC4C", "IL3RA", "IRF7", "TCF4", "PTCRA", "SERPINF1", "ITM2C", "PLD4", "GZMB"),
+  Mono_Nonclassical = c("FCGR3A", "CDKN1C", "MS4A7", "CX3CR1", "HES4", "RHOC", "LST1", "SIGLEC10")
+)
+GROUP_COLOURS  <- c(Control = "#4477AA", HIV = "#CC6677", Healthy = "#4477AA", COVID = "#CC6677")
+SOURCE_COLOURS <- c(QUASAR = "#332288", Literature = "#BBBBBB", `Flow cytometry` = "#DDCC77")
+
+## ---------------------------------------------------------------------
+## Helpers
+## ---------------------------------------------------------------------
+save_figure <- function(plot, name, width, height, dpi = 300) {
+  pdf_device <- if (isTRUE(capabilities("cairo"))) grDevices::cairo_pdf else grDevices::pdf
+  ggsave(file.path(FIG_DIR, paste0(name, ".pdf")), plot, width = width, height = height, device = pdf_device, bg = "white")
+  ggsave(file.path(FIG_DIR, paste0(name, ".png")), plot, width = width, height = height, dpi = dpi, bg = "white")
+  ggsave(file.path(FIG_DIR, paste0(name, ".tiff")), plot, width = width, height = height, dpi = dpi,
+         compression = "lzw", bg = "white")
+  message("Saved ", file.path(FIG_DIR, name), ".{pdf,png,tiff}")
+}
+
+save_table <- function(df, name) utils::write.csv(df, file.path(TAB_DIR, paste0(name, ".csv")), row.names = FALSE)
+
+fmt_p <- function(p) ifelse(is.na(p), "p = NA", ifelse(p < 0.001, "p < 0.001", sprintf("p = %.3f", p)))
+
+plain_axis <- function(x) format(x, trim = TRUE, drop0trailing = TRUE, scientific = FALSE)
+
+base_theme <- function(size = 10) {
+  quasar_plot_theme(base_size = size) +
+    theme(strip.background = element_rect(fill = "grey95", colour = NA),
+          strip.text = element_text(face = "bold"),
+          legend.position = "bottom")
+}
+
+read_result <- function(ds) {
+  path <- file.path(OUT_DIR, ds, "quasar_result.rds")
+  if (!file.exists(path)) { message("Missing ", path, "; its panels are skipped"); return(NULL) }
+  res <- readRDS(path)
+  if (length(res$non_default_settings))
+    warning(ds, " was fitted with non-default smoke-test settings: ",
+            paste(names(res$non_default_settings), res$non_default_settings, sep = "=", collapse = ", "))
+  res
+}
+
+interval_long <- function(res, cts) {
+  do.call(rbind, lapply(cts, function(ct) data.frame(
+    sample = rownames(res$cell_proportions), cell_type = ct,
+    estimate = res$cell_proportions[, ct],
+    ci_lower = res$ci_lower[, ct], ci_upper = res$ci_upper[, ct],
+    pi_lower = res$pi_lower[, ct], pi_upper = res$pi_upper[, ct])))
+}
+
+## ---------------------------------------------------------------------
+## HIV: CD4/CD8 ratio
+## ---------------------------------------------------------------------
+hiv_ratio <- function(res) {
+  p <- res$cell_proportions
+  md <- res$sample_metadata
+  group <- ifelse(md$group == "hiv", "HIV", "Control")
+  ratio <- p[, "CD4"] / p[, "CD8"]
+  d <- data.frame(sample = rownames(p), group = factor(group, levels = c("Control", "HIV")),
+                  CD4 = p[, "CD4"], CD8 = p[, "CD8"], ratio = ratio)
+  lit <- res$literature$ratio
+  lit$group <- factor(ifelse(lit$group == "hiv", "HIV", "Control"), levels = c("Control", "HIV"))
+  set.seed(SEED)
+  tests <- do.call(rbind, lapply(levels(d$group), function(g) {
+    x <- d$ratio[d$group == g & is.finite(d$ratio) & d$ratio > 0]
+    ref <- lit[lit$group == g, ]
+    wt <- stats::wilcox.test(log(x), mu = log(ref$median), exact = FALSE, conf.int = TRUE)
+    boot <- replicate(5000, stats::median(sample(x, replace = TRUE)))
+    data.frame(group = g, n = length(x), estimated_median = stats::median(x),
+               estimated_q25 = unname(stats::quantile(x, 0.25)), estimated_q75 = unname(stats::quantile(x, 0.75)),
+               median_boot_lower = unname(stats::quantile(boot, 0.025)), median_boot_upper = unname(stats::quantile(boot, 0.975)),
+               reported_median = ref$median, reported_q25 = ref$q25, reported_q75 = ref$q75,
+               ratio_of_medians = stats::median(x) / ref$median,
+               within_reported_iqr = mean(x >= ref$q25 & x <= ref$q75),
+               hodges_lehmann_fold = exp(unname(wt$estimate)),
+               wilcoxon_p_vs_reported_median = wt$p.value)
+  }))
+  between <- stats::wilcox.test(ratio ~ group, data = d, exact = FALSE)
+  tests$wilcoxon_p_between_groups <- between$p.value
+  tests$n_zero_or_undefined_CD8 <- sum(!is.finite(d$ratio))
+  list(data = d, literature = lit, tests = tests)
+}
+
+panel_hiv_ratio <- function(h) {
+  d <- h$data[is.finite(h$data$ratio) & h$data$ratio > 0, ]
+  lit <- h$literature
+  pos <- c(QUASAR = -0.2, Literature = 0.2)
+  d$x <- as.numeric(d$group) + pos[["QUASAR"]]
+  lit$x <- as.numeric(lit$group) + pos[["Literature"]]
+  ymax <- max(c(d$ratio, lit$q75)) * 1.6
+  p <- ggplot() +
+    geom_boxplot(data = d, aes(x = x, y = ratio, group = group, fill = "QUASAR"), width = 0.32,
+                 outlier.shape = NA, alpha = 0.35, colour = SOURCE_COLOURS[["QUASAR"]]) +
+    geom_point(data = d, aes(x = x, y = ratio, colour = group),
+               position = position_jitter(width = 0.07, height = 0, seed = SEED), size = 1.4, alpha = 0.8) +
+    geom_crossbar(data = lit, aes(x = x, y = median, ymin = q25, ymax = q75, fill = "Literature"),
+                  width = 0.32, colour = "grey25", linewidth = 0.4) +
+    scale_x_continuous(breaks = 1:2, labels = levels(d$group), expand = expansion(add = 0.5)) +
+    scale_y_log10(breaks = c(0.1, 0.2, 0.5, 1, 2, 5, 10), labels = plain_axis) +
+    scale_fill_manual(values = SOURCE_COLOURS[c("QUASAR", "Literature")],
+                      labels = c(QUASAR = "QUASAR estimate", Literature = "Reported median (IQR)"),
+                      breaks = c("QUASAR", "Literature"), name = NULL) +
+    scale_colour_manual(values = GROUP_COLOURS[c("Control", "HIV")], guide = "none") +
+    labs(x = NULL, y = "CD4/CD8 ratio (log scale)") +
+    base_theme()
+  if (SHOW_P) {
+    lab <- data.frame(x = 1:2, y = ymax, label = fmt_p(h$tests$wilcoxon_p_vs_reported_median))
+    p <- p + geom_text(data = lab, aes(x = x, y = y, label = label), size = 3.2)
+  }
+  p
+}
+
+panel_hiv_intervals <- function(res) {
+  d <- interval_long(res, c("CD4", "CD8"))
+  md <- res$sample_metadata
+  d$group <- factor(ifelse(md$group[match(d$sample, rownames(md))] == "hiv", "HIV", "Control"), levels = c("Control", "HIV"))
+  d$cell_label <- factor(CELL_LABELS[d$cell_type], levels = CELL_LABELS[c("CD4", "CD8")])
+  d <- do.call(rbind, lapply(split(d, list(d$cell_type, d$group), drop = TRUE), function(x) {
+    x <- x[order(x$estimate), ]
+    x$rank <- seq_len(nrow(x))
+    x
+  }))
+  ggplot(d, aes(x = rank)) +
+    geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100, colour = "95% prediction interval"), linewidth = 0.6) +
+    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = "95% confidence interval"), linewidth = 1.6) +
+    geom_point(aes(y = estimate * 100, fill = group), shape = 21, size = 1.6, colour = "black", stroke = 0.3) +
+    facet_grid(cell_label ~ group, scales = "free", space = "free_x") +
+    scale_colour_manual(values = c("95% prediction interval" = "grey75", "95% confidence interval" = "#7A68B0"),
+                        breaks = c("95% confidence interval", "95% prediction interval"), name = NULL) +
+    scale_fill_manual(values = GROUP_COLOURS[c("Control", "HIV")], name = NULL) +
+    scale_y_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis) +
+    labs(x = "Samples (ordered by estimate)", y = "Estimated proportion (%)") +
+    base_theme() +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major.x = element_blank())
+}
+
+## ---------------------------------------------------------------------
+## COVID: healthy vs COVID, coverage, metrics
+## ---------------------------------------------------------------------
+covid_groups <- function(res, cts) {
+  md <- res$sample_metadata
+  long <- do.call(rbind, lapply(cts, function(ct) rbind(
+    data.frame(sample = rownames(res$cell_proportions), cell_type = ct, source = "QUASAR",
+               value = res$cell_proportions[, ct]),
+    data.frame(sample = rownames(res$ground_truth), cell_type = ct, source = "Flow cytometry",
+               value = res$ground_truth[, ct]))))
+  idx <- match(long$sample, rownames(md))
+  long$donor <- md$donor_id[idx]
+  long$group <- ifelse(md$group[idx] == "HC", "Healthy", "COVID")
+  long$timepoint <- md$timepoint[idx]
+  long$DSM <- md$DSM[idx]
+  donor <- stats::aggregate(value ~ donor + group + cell_type + source, long, mean)
+  donor$group <- factor(donor$group, levels = c("Healthy", "COVID"))
+  donor$source <- factor(donor$source, levels = c("QUASAR", "Flow cytometry"))
+  tests <- do.call(rbind, lapply(cts, function(ct) do.call(rbind, lapply(levels(donor$source), function(s) {
+    x <- donor[donor$cell_type == ct & donor$source == s, ]
+    t0 <- long[long$cell_type == ct & long$source == s & long$timepoint %in% c("HC", "T0"), ]
+    cv <- long[long$cell_type == ct & long$source == s & long$group == "COVID" & is.finite(long$DSM), ]
+    data.frame(cell_type = ct, source = s,
+               n_healthy_donors = sum(x$group == "Healthy"), n_covid_donors = sum(x$group == "COVID"),
+               median_healthy = stats::median(x$value[x$group == "Healthy"]),
+               median_covid = stats::median(x$value[x$group == "COVID"]),
+               direction = ifelse(stats::median(x$value[x$group == "COVID"]) < stats::median(x$value[x$group == "Healthy"]), "lower in COVID", "higher in COVID"),
+               wilcoxon_p_donor_means = stats::wilcox.test(value ~ group, data = x, exact = FALSE)$p.value,
+               wilcoxon_p_T0_only = tryCatch(stats::wilcox.test(value ~ group, data = t0, exact = FALSE)$p.value, error = function(e) NA_real_),
+               spearman_rho_DSM = suppressWarnings(stats::cor(cv$value, cv$DSM, method = "spearman")),
+               spearman_p_DSM = suppressWarnings(stats::cor.test(cv$value, cv$DSM, method = "spearman", exact = FALSE)$p.value))
+  }))))
+  list(donor = donor, samples = long, tests = tests)
+}
+
+metrics_box <- function(mt, ct) {
+  r <- mt[mt$cell_type == ct, ]
+  label <- sprintf("RMSE = %s pp\nPearson r = %.2f\nJSD = %.2f",
+                   format(signif(r$RMSE * 100, 2), drop0trailing = TRUE), r[["Pearson r"]], r$JSD)
+  ggplot() +
+    annotate("label", x = 0.5, y = 0.5, label = label, size = 3.2, fill = "grey96", lineheight = 1.1,
+             label.size = 0.3, label.padding = grid::unit(0.45, "lines")) +
+    scale_x_continuous(limits = c(0, 1), expand = c(0, 0)) +
+    scale_y_continuous(limits = c(0, 1), expand = c(0, 0)) +
+    theme_void()
+}
+
+panel_covid_groups <- function(cg, mt) {
+  dodge <- position_dodge(width = 0.75)
+  cols <- lapply(c("pDC", "Mono_Nonclassical"), function(ct) {
+    d <- cg$donor[cg$donor$cell_type == ct, ]
+    d$value <- d$value * 100
+    d$cell_label <- CELL_LABELS[[ct]]
+    p <- ggplot(d, aes(x = group, y = value, fill = source)) +
+      geom_boxplot(position = dodge, width = 0.6, outlier.shape = NA, alpha = 0.55) +
+      geom_point(aes(colour = source), position = position_jitterdodge(jitter.width = 0.12, dodge.width = 0.75, seed = SEED),
+                 size = 1.5, alpha = 0.9, show.legend = FALSE) +
+      facet_wrap(~cell_label) +
+      scale_fill_manual(values = SOURCE_COLOURS[c("QUASAR", "Flow cytometry")], name = NULL) +
+      scale_colour_manual(values = c(QUASAR = "#1B1150", `Flow cytometry` = "#8A7A2A")) +
+      scale_y_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis, expand = expansion(mult = c(0.05, 0.18))) +
+      labs(x = NULL, y = if (ct == "pDC") "Proportion of PBMCs (%), donor mean" else NULL) +
+      base_theme()
+    if (SHOW_P) {
+      t <- cg$tests[cg$tests$cell_type == ct, ]
+      top <- max(d$value)
+      t$y <- top * ifelse(t$source == "QUASAR", 1.15, 1.06)
+      t$label <- paste0(ifelse(t$source == "QUASAR", "QUASAR ", "Flow "), fmt_p(t$wilcoxon_p_donor_means))
+      p <- p + geom_text(data = t, aes(x = 1.5, y = y, label = label, colour = source), inherit.aes = FALSE,
+                         size = 3, show.legend = FALSE)
+    }
+    p / metrics_box(mt, ct) + plot_layout(heights = c(1, 0.17))
+  })
+  wrap_plots(cols, nrow = 1) + plot_layout(guides = "collect") & theme(legend.position = "bottom")
+}
+
+covid_subset <- function(res, cts) {
+  pct <- function(m) { m <- m[, cts, drop = FALSE] * 100; colnames(m) <- unname(CELL_LABELS[cts]); m }
+  list(cell_proportions = pct(res$cell_proportions), ci_lower = pct(res$ci_lower), ci_upper = pct(res$ci_upper),
+       pi_lower = pct(res$pi_lower), pi_upper = pct(res$pi_upper),
+       ground_truth_proportions = pct(res$ground_truth))
+}
+
+covid_metrics <- function(res, cts) {
+  est <- res$cell_proportions[, cts, drop = FALSE]
+  gt <- res$ground_truth[rownames(est), cts, drop = FALSE]
+  m <- suppressMessages(quasar_prop_metrics(est, gt))
+  cov <- function(lo, hi) colMeans(gt >= lo[rownames(gt), cts, drop = FALSE] & gt <= hi[rownames(gt), cts, drop = FALSE])
+  data.frame(cell_type = cts,
+             RMSE = unname(m$cell_type_rmse[cts]),
+             `Pearson r` = unname(m$pearson_celltype_cor[cts]),
+             JSD = unname(m$per_celltype_jsd[cts]),
+             `95% CI coverage` = unname(cov(res$ci_lower, res$ci_upper)),
+             `95% PI coverage` = unname(cov(res$pi_lower, res$pi_upper)),
+             mean_estimate = colMeans(est), mean_flow = colMeans(gt),
+             check.names = FALSE)
+}
+
+## ---------------------------------------------------------------------
+## SHAP beeswarm with member SD
+## ---------------------------------------------------------------------
+marker_labels <- function(ct) {
+  function(x) {
+    x <- as.character(x)
+    own <- x %in% MARKERS[[ct]]
+    parse(text = ifelse(own, sprintf('bolditalic("%s")', x), sprintf('italic("%s")', x)))
+  }
+}
+
+expression_rank <- function(v) {
+  if (length(unique(v)) < 2L) return(rep(0.5, length(v)))
+  (rank(v) - 1) / (length(v) - 1)
+}
+
+van_der_corput <- function(n) vapply(seq_len(n), function(i) {
+  b <- 0; f <- 0.5
+  while (i > 0) { b <- b + f * (i %% 2); i <- i %/% 2; f <- f / 2 }
+  b
+}, numeric(1))
+
+swarm_offset <- function(x, width = 0.38) {
+  if (length(x) < 3L || stats::sd(x) == 0) return(rep(0, length(x)))
+  d <- stats::density(x, n = 512)
+  dens <- stats::approx(d$x, d$y, xout = x, rule = 2)$y
+  (van_der_corput(length(x))[rank(x, ties.method = "first")] - 0.5) * 2 * width * dens / max(dens)
+}
+
+beeswarm_data <- function(shap, ct, top) {
+  k <- match(ct, shap$cell_types)
+  if (is.na(k)) stop("Cell type ", ct, " not in the SHAP result")
+  rk <- shap$ranking[shap$ranking$cell_type == ct & shap$ranking$gene %in% shap$phi_genes, , drop = FALSE]
+  genes <- head(rk$gene[order(-rk$mean_abs_shap)], top)
+  phi <- shap$phi_mean
+  do.call(rbind, lapply(seq_along(genes), function(r) {
+    j <- match(genes[r], shap$phi_genes)
+    m <- matrix(phi[, j, k, , drop = FALSE], nrow = dim(phi)[1]) * 100
+    s <- rowMeans(m)
+    data.frame(gene = genes[r], row = r, shap = s, sd = apply(m, 1, stats::sd),
+               y = r + swarm_offset(s), expression = expression_rank(shap$expression[, j]))
+  }))
+}
+
+beeswarm_pair <- function(shap, ct, title) {
+  d <- beeswarm_data(shap, ct, TOP_GENES)
+  genes <- unique(d$gene[order(d$row)])
+  sd_sum <- do.call(rbind, lapply(split(d, d$row), function(x) data.frame(
+    row = x$row[1], median = stats::median(x$sd),
+    q25 = stats::quantile(x$sd, 0.25), q75 = stats::quantile(x$sd, 0.75),
+    q05 = stats::quantile(x$sd, 0.05), q95 = stats::quantile(x$sd, 0.95))))
+  d$header <- title
+  sd_sum$header <- "Member SD"
+  th <- base_theme(10) +
+    theme(panel.grid.major.y = element_blank(),
+          panel.grid.minor.x = element_line(colour = "grey94", linewidth = 0.2),
+          axis.text.y = element_text(size = 8.5), plot.margin = margin(2, 10, 2, 2))
+  n <- nrow(d) / length(genes)
+  left <- ggplot(d, aes(x = shap, y = y, colour = expression)) +
+    geom_vline(xintercept = 0, colour = quasar_palette[["ink"]], linewidth = 0.35) +
+    geom_point(size = if (n > 50) 0.9 else 1.5, alpha = 0.85, stroke = 0) +
+    facet_grid(. ~ header) +
+    scale_x_continuous(breaks = scales::breaks_extended(n = 7), labels = plain_axis) +
+    scale_y_reverse(breaks = seq_along(genes), labels = marker_labels(ct)(genes), expand = expansion(add = 0.6)) +
+    scale_colour_viridis_c(option = "viridis", limits = c(0, 1), breaks = c(0, 0.5, 1),
+                           labels = c("Low", "Median", "High"), name = "Expression\n(rank within gene)",
+                           guide = guide_colourbar(barwidth = grid::unit(6, "cm"), title.position = "top")) +
+    labs(x = "SHAP value\n(percentage points)", y = NULL) +
+    th
+  right <- ggplot(sd_sum, aes(y = row)) +
+    geom_linerange(aes(xmin = q05, xmax = q95, colour = "5-95% of samples"), linewidth = 0.5) +
+    geom_linerange(aes(xmin = q25, xmax = q75, colour = "Interquartile range"), linewidth = 2.4) +
+    geom_point(aes(x = median, fill = "Median"), shape = 21, size = 2, colour = quasar_palette[["ink"]], stroke = 0.4) +
+    facet_grid(. ~ header) +
+    scale_colour_manual(values = c("5-95% of samples" = "grey45", "Interquartile range" = quasar_palette[["spread"]]),
+                        breaks = c("Interquartile range", "5-95% of samples"), name = "SD across members") +
+    scale_fill_manual(values = c(Median = "white"), name = NULL) +
+    scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.06)),
+                       breaks = scales::breaks_extended(n = 4), labels = plain_axis) +
+    scale_y_reverse(breaks = seq_along(genes), expand = expansion(add = 0.6)) +
+    labs(x = "Member SD\n(percentage points)", y = NULL) +
+    th +
+    theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
+  list(plot = left + right + plot_layout(widths = c(2.3, 1)),
+       table = data.frame(cell_type = ct, rank = sd_sum$row, gene = genes, marker = genes %in% MARKERS[[ct]],
+                          median_shap_pp = tapply(d$shap, d$row, stats::median)[as.character(sd_sum$row)],
+                          median_member_sd_pp = sd_sum$median))
+}
+
+## ---------------------------------------------------------------------
+## Build the figures
+## ---------------------------------------------------------------------
+hiv <- read_result("hiv")
+covid <- read_result("covid")
+covid_cts <- c("pDC", "Mono_Nonclassical")
+panels <- list()
+
+if (!is.null(hiv)) {
+  h <- hiv_ratio(hiv)
+  save_table(h$tests, "hiv_cd4_cd8_ratio_tests")
+  save_table(h$data, "hiv_cd4_cd8_ratio_per_sample")
+  save_table(interval_long(hiv, c("CD4", "CD8")), "hiv_cd4_cd8_intervals")
+  panels$A <- panel_hiv_ratio(h)
+  panels$B <- panel_hiv_intervals(hiv)
+  print(h$tests)
+}
+
+if (!is.null(covid)) {
+  if (is.null(covid$ground_truth)) stop("COVID result carries no flow ground truth")
+  cg <- covid_groups(covid, covid_cts)
+  save_table(cg$tests, "covid_healthy_vs_covid_tests")
+  save_table(cg$donor, "covid_donor_means")
+  mt <- covid_metrics(covid, covid_cts)
+  save_table(mt, "covid_metrics_pdc_ncm")
+  save_table(interval_long(covid, covid_cts), "covid_pdc_ncm_intervals")
+  panels$C <- panel_covid_groups(cg, mt)
+  cov_in <- covid_subset(covid, covid_cts)
+  panels$D <- quasar_coverage_plot(cov_in[c("cell_proportions", "ci_lower", "ci_upper", "pi_lower", "pi_upper")],
+                                   bulk = cov_in["ground_truth_proportions"], ylab = "Proportion of PBMCs (%)") +
+    base_theme()
+  print(cg$tests)
+  print(mt)
+}
+
+if (length(panels)) {
+  layout <- list()
+  if (!is.null(panels$A)) layout$hiv <- panels$A + panels$B + plot_layout(widths = c(1, 2))
+  if (!is.null(panels$C)) layout$covid <- wrap_elements(full = panels$C) + panels$D + plot_layout(widths = c(1, 1.3))
+  fig <- wrap_plots(layout, ncol = 1) +
+    plot_annotation(tag_levels = "A") &
+    theme(plot.tag = element_text(face = "bold", size = 13))
+  save_figure(fig, "literature_validation_grid", width = 15, height = if (length(layout) == 2) 14 else 7.5)
+}
+
+shap_cells <- list()
+if (!is.null(hiv$shap)) for (ct in c("CD4", "CD8"))
+  shap_cells[[ct]] <- beeswarm_pair(hiv$shap, ct, paste("HIV cohort:", CELL_LABELS[[ct]]))
+if (!is.null(covid$shap)) for (ct in covid_cts)
+  shap_cells[[ct]] <- beeswarm_pair(covid$shap, ct, paste("COVID cohort:", CELL_LABELS[[ct]]))
+if (length(shap_cells)) {
+  save_table(do.call(rbind, lapply(shap_cells, `[[`, "table")), "shap_top_genes")
+  fig2 <- wrap_plots(lapply(shap_cells, `[[`, "plot"), ncol = 2) +
+    plot_layout(guides = "collect") &
+    theme(legend.position = "bottom", legend.direction = "horizontal", legend.box = "horizontal")
+  save_figure(fig2, "literature_shap_beeswarm", width = 15, height = 6 * ceiling(length(shap_cells) / 2) + 1.2)
+}
+
+message("Done: ", OUT_DIR)
