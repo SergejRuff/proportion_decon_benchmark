@@ -24,9 +24,12 @@ suppressPackageStartupMessages(library(ggplot2))
 
 PROJ     <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 CI_DIR   <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
-DATA_DIR <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR, "simulated_data_30rep"))
-OUT_DIR  <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, "output/quasar_30rep"))
-RES_DIR  <- Sys.getenv("CI_RESULTS_DIR", file.path(CI_DIR, "results_30rep"))
+## CI_KAPPA selects a composition-target data set (create_simulated_data_composition.R)
+KAPPA_TAG <- Sys.getenv("CI_KAPPA", "")
+SUFFIX   <- if (nzchar(KAPPA_TAG)) paste0("comp_k", KAPPA_TAG) else "30rep"
+DATA_DIR <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR, paste0("simulated_data_", SUFFIX)))
+OUT_DIR  <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, paste0("output/quasar_", SUFFIX)))
+RES_DIR  <- Sys.getenv("CI_RESULTS_DIR", file.path(CI_DIR, paste0("results_", SUFFIX)))
 LEVELS   <- seq(0.05, 0.95, by = 0.05)
 Y_SEED_OFFSET <- 7919L
 
@@ -148,7 +151,15 @@ summary_tab <- data.frame(
   mean_ci_width             = mean(unlist(Map(`-`, ci_hi, ci_lo))),
   mean_pi_width             = mean(unlist(Map(`-`, pi_hi, pi_lo))),
   rmse                      = sqrt(mean((mean_est - f0)^2)),
-  median_abs_bias_over_sd   = median(abs(bias) / pmax(sqrt(emp_var), 1e-12))
+  median_abs_bias_over_sd   = median(abs(bias) / pmax(sqrt(emp_var), 1e-12)),
+  ## targets with a nonzero true proportion (zero targets are covered almost trivially because
+  ## the bounds are clipped at 0; real compositions contain many absent cell types)
+  share_zero_targets        = mean(f0 == 0),
+  coverage_CI_f0_nonzero    = mean(cov95[["CI vs f0"]][f0 > 0]),
+  coverage_PI_y_nonzero     = mean(cov95[["PI vs y"]][f0 > 0]),
+  aleatoric_ratio_nonzero   = median((mean_ale / true_ale)[f0 > 0]),
+  ## CI coverage of the across-repetition mean estimate: checks the CI width alone (no bias)
+  coverage_CI_refit_mean    = mean(cov_tab(ci_lo, ci_hi, rep(list(mean_est), R)))
 )
 
 ## ---------------------------------------------------------------------

@@ -1,0 +1,2 @@
+"repetitions","ensemble_members","ci_level","coverage_CI_f0","coverage_PI_y","coverage_CI_y","coverage_PI_f0","epistemic_ratio_median","aleatoric_ratio_median","mean_ci_width","mean_pi_width","rmse","median_abs_bias_over_sd"
+30,5,0.95,0.57958,0.999683333333333,0.27463,1,1.03223741599348,5.10785218284454,0.0244620337412225,0.238352173606184,0.017904913411542,2.08070810412751

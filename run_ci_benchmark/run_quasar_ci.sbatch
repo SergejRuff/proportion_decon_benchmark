@@ -5,15 +5,19 @@
 # One full H100 per task (grete-h100:shared has H100 nodes only).
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=24G
+#SBATCH --mem=48G
 #SBATCH --time=02:00:00
 #SBATCH --array=0-29
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# One QUASAR fit per simulated repetition (30 repetitions -> tasks 0-29).
-# Submit from anywhere:  sbatch run_ci_benchmark/run_quasar_ci.sbatch
-# Rerun existing results: OVERWRITE=TRUE sbatch run_ci_benchmark/run_quasar_ci.sbatch
+# One QUASAR fit (defaults) per simulated repetition (30 repetitions -> tasks 0-29).
+# Composition-target data (create_simulated_data_composition.R), one array per kappa:
+#   CI_KAPPA=20  sbatch run_ci_benchmark/run_quasar_ci.sbatch
+#   CI_KAPPA=50  sbatch run_ci_benchmark/run_quasar_ci.sbatch
+#   CI_KAPPA=100 sbatch run_ci_benchmark/run_quasar_ci.sbatch
+# Without CI_KAPPA: the original teacher data (simulated_data_30rep).
+# Rerun existing results: OVERWRITE=TRUE CI_KAPPA=20 sbatch run_ci_benchmark/run_quasar_ci.sbatch
 
 set -euo pipefail
 
@@ -30,12 +34,18 @@ SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
 LOGDIR=${CODE}/slurm_logs
 
 export CI_DIR=${PROJ}/bulk_deconvolution/data/data_derived/benchmark_ci
-export CI_DATA_DIR=${CI_DIR}/simulated_data_30rep
-export CI_OUT_DIR=${CI_DIR}/output/quasar_30rep
+export CI_KAPPA="${CI_KAPPA:-}"
+if [[ -n "${CI_KAPPA}" ]]; then
+  export CI_DATA_DIR=${CI_DIR}/simulated_data_comp_k${CI_KAPPA}
+  export CI_OUT_DIR=${CI_DIR}/output/quasar_comp_k${CI_KAPPA}
+else
+  export CI_DATA_DIR=${CI_DIR}/simulated_data_30rep
+  export CI_OUT_DIR=${CI_DIR}/output/quasar_30rep
+fi
 export QUASAR_CODE_DIR=${PROJ}/bulk_deconvolution/code/quasar_method/quasar_workflow/R
 
 mkdir -p "${LOGDIR}"
-LOG=${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
+LOG=${LOGDIR}/${SLURM_JOB_NAME}${CI_KAPPA:+_k${CI_KAPPA}}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
 exec > "${LOG}" 2>&1
 
 module load cuda/12.6.2 apptainer
