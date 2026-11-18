@@ -680,6 +680,7 @@ if (!exists("ensure_dir")) {
 # Overall") and display names ("TAPE (overall)") all map to the same label.
 METHOD_DISPLAY_NAMES <- c(
   quasar             = "QUASAR",
+  quasarnoadapt      = "QUASAR (no adapt.)",
   bayesprism         = "BayesPrism",
   dissect            = "DISSECT",
   music              = "MuSiC",
@@ -703,6 +704,7 @@ method_display_name <- function(x) {
 # One colour per method, shared by all figures of the project.
 METHOD_COLOURS <- c(
   "QUASAR"            = "#332288",
+  "QUASAR (no adapt.)" = "#9C93D6",
   "BayesPrism"        = "#4477AA",
   "DISSECT"           = "#66CCEE",
   "MuSiC"             = "#228833",
@@ -719,13 +721,13 @@ METHOD_COLOURS <- c(
   method_display_name(x)
 }
 
+# QUASAR variants (QUASAR, then its ablations) first, then the other methods alphabetically.
+QUASAR_VARIANTS <- c("QUASAR", "QUASAR (no adapt.)")
+
 order_methods_common <- function(methods) {
   methods <- unique(.pretty_method(methods))
-  if ("QUASAR" %in% methods) {
-    c("QUASAR", sort(setdiff(methods, "QUASAR")))
-  } else {
-    sort(methods)
-  }
+  lead <- intersect(QUASAR_VARIANTS, methods)
+  c(lead, sort(setdiff(methods, lead)))
 }
 
 # Professional colorblind-friendly palette, consistent across RMSE and JSD.
@@ -755,11 +757,12 @@ make_method_palette <- function(methods) {
 make_heatmap_method_positions <- function(methods, gap_after_quasar = 0.45) {
   method_order <- order_methods_common(methods)
 
-  if ("QUASAR" %in% method_order && length(method_order) > 1) {
-    others <- setdiff(method_order, "QUASAR")
+  lead <- intersect(QUASAR_VARIANTS, method_order)
+  if (length(lead) && length(method_order) > length(lead)) {
+    others <- setdiff(method_order, lead)
     x_pos <- c(
-      "QUASAR" = 1,
-      stats::setNames(seq(2 + gap_after_quasar,
+      stats::setNames(seq_along(lead), lead),
+      stats::setNames(seq(length(lead) + 1 + gap_after_quasar,
                           by = 1,
                           length.out = length(others)), others)
     )

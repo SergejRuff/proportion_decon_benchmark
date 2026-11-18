@@ -55,6 +55,9 @@ set.seed(1)
 # label, so no method can appear twice in the figures.
 METHOD_SPEC <- list(
   Quasar         = list(dir = "quasar/mean",          pattern = "_quasar_mean\\.tsv$|\\.rds$"),
+  # QUASAR without domain adaptation (quasar_mismatch_noadapt.R); shown as "QUASAR (no adapt.)"
+  # right after QUASAR. Skipped with a message while the folder does not exist.
+  Quasar_noadapt = list(dir = "quasar_noadapt/mean",  pattern = "_quasar_mean\\.tsv$"),
   Bayesprism     = list(dir = "bayesprism",      pattern = "_bayesprism\\.tsv$"),
   Dissect        = list(dir = "dissect",         pattern = "_dissect_fractions\\.txt$"),
   Mead           = list(dir = "mead/mean",       pattern = "_mead_mean\\.tsv$"),
