@@ -179,10 +179,26 @@ plot_runtime_ram <- function(results_dir, out_dir = dirname(results_dir), name =
                  train_time = train_time, inference_time = infer_time))
 }
 
-if (sys.nframe() == 0L) {
-  args <- commandArgs(trailingOnly = TRUE)
-  results_dir <- if (length(args)) args[1] else
-    "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/run_time_ram_usage/output/results"
-  res <- plot_runtime_ram(results_dir)
-  print(as.data.frame(res$per_sample_cost), digits = 3, row.names = FALSE)
+# Folder containing this script, whether run with Rscript, source() or line by line in RStudio.
+this_script_dir <- function() {
+  file_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
+  if (length(file_arg)) return(dirname(normalizePath(sub("^--file=", "", file_arg[1]))))
+  for (i in rev(seq_len(sys.nframe()))) {
+    ofile <- sys.frame(i)$ofile
+    if (!is.null(ofile)) return(dirname(normalizePath(ofile)))
+  }
+  if (requireNamespace("rstudioapi", quietly = TRUE) && rstudioapi::isAvailable()) {
+    path <- rstudioapi::getSourceEditorContext()$path
+    if (nzchar(path)) return(dirname(normalizePath(path)))
+  }
+  getwd()
 }
+
+# Default: the "results" folder next to this script. Outputs are written to the script's folder.
+args <- commandArgs(trailingOnly = TRUE)
+results_dir <- if (length(args)) args[1] else file.path(this_script_dir(), "results")
+if (!file.exists(file.path(results_dir, "all_measurements.csv")))
+  stop("all_measurements.csv not found in ", normalizePath(results_dir, mustWork = FALSE),
+       " - pass the results folder as the first argument.")
+res <- plot_runtime_ram(results_dir)
+print(as.data.frame(res$per_sample_cost), digits = 3, row.names = FALSE)
