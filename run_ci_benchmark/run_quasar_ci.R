@@ -26,7 +26,7 @@ DATA_DIR  <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR,
 OUT_DIR   <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR,
   if (nzchar(KAPPA)) paste0("output/quasar_comp_k", KAPPA) else "output/quasar_30rep"))
 CODE_DIR  <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/quasar_workflow/R"))
-OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "FALSE")), "TRUE")
+OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "TRUE")), "TRUE")
 
 ## QUASAR defaults: everything not listed here is quasar()'s own default
 ## (ci = 0.95, n_sim, normalization, gene filtering, MixUp + gated OT alignment, ...).
@@ -110,9 +110,30 @@ for (i in rows) {
 
   if (file.exists(out_path) && !OVERWRITE) {
     old <- readRDS(out_path)
-    if (!identical(old$quasar_args, quasar_args) || !identical(old$source_md5, source_md5) ||
-        !identical(old$manifest_md5, manifest_md5)) {
-      stop(name, " exists with different settings, QUASAR code or data; use a new CI_OUT_DIR or OVERWRITE=TRUE")
+    why <- character()
+    if (!identical(old$quasar_args, quasar_args)) {
+      why <- c(why, sprintf("settings: old %s, now %s",
+                            deparse1(old$quasar_args), deparse1(quasar_args)))
+    }
+    if (!identical(old$source_md5, source_md5)) {
+      f_all   <- union(names(old$source_md5), names(source_md5))
+      changed <- f_all[vapply(f_all, function(f)
+        !identical(old$source_md5[f][[1]], source_md5[f][[1]]), logical(1))]
+      added   <- setdiff(names(source_md5), names(old$source_md5))
+      removed <- setdiff(names(old$source_md5), names(source_md5))
+      changed <- setdiff(changed, c(added, removed))
+      why <- c(why, paste0("QUASAR code in ", CODE_DIR, ":",
+        if (length(changed)) paste0(" changed [", paste(changed, collapse = ", "), "]"),
+        if (length(added))   paste0(" added [",   paste(added,   collapse = ", "), "]"),
+        if (length(removed)) paste0(" removed [", paste(removed, collapse = ", "), "]")))
+    }
+    if (!identical(old$manifest_md5, manifest_md5)) {
+      why <- c(why, paste0("data manifest ", manifest_path, " changed"))
+    }
+    if (length(why)) {
+      stop(name, " (", out_path, ") exists but differs from this run:\n  - ",
+           paste(why, collapse = "\n  - "),
+           "\nUse a new CI_OUT_DIR, or OVERWRITE=TRUE to refit.", call. = FALSE)
     }
     cat("Skipping existing ", name, "\n")
     next

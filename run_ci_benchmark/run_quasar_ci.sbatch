@@ -17,11 +17,11 @@
 #   CI_KAPPA=50  sbatch run_ci_benchmark/run_quasar_ci.sbatch
 #   CI_KAPPA=100 sbatch run_ci_benchmark/run_quasar_ci.sbatch
 # Without CI_KAPPA: the original teacher data (simulated_data_30rep).
-# Rerun existing results: OVERWRITE=TRUE CI_KAPPA=20 sbatch run_ci_benchmark/run_quasar_ci.sbatch
+# Existing results are refit by default; keep them with: OVERWRITE=FALSE CI_KAPPA=20 sbatch run_ci_benchmark/run_quasar_ci.sbatch
 
 set -euo pipefail
 
-export OVERWRITE="${OVERWRITE:-FALSE}"
+export OVERWRITE="${OVERWRITE:-TRUE}"
 
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
