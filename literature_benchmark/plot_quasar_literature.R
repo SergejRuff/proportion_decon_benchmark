@@ -4,10 +4,15 @@
 ##     A  HIV: per-sample CD4/CD8 ratio vs the reported group medians (IQR), one-sample
 ##        Wilcoxon signed-rank test of log ratio against the log reported median
 ##     B  HIV: per-sample CD4 and CD8 estimates with 95% CI and 95% PI
-##     C  COVID: for each of the ten flow-measured cell types, the share of flow values inside
-##        QUASAR's 95% CI and 95% PI (left) and the median width of both intervals (right)
-##     D  COVID: classical monocytes over days since symptom onset (paper, Figure 5A),
-##        QUASAR and flow per donor; dashed lines = healthy donor median
+##     C  COVID: myeloid/lymphoid ratio (classical + non-classical monocytes over CD4 + CD8 +
+##        B + NK) per sample, healthy vs COVID; QUASAR with 95% CI and 95% PI next to flow.
+##        The ratio's intervals combine the cell-type intervals on the log scale (delta
+##        method, cell types treated as independent; the bounds are converted to SEs)
+##     D  COVID: classical monocytes over days since symptom onset, split into DSM-low and
+##        DSM-high patients as in the paper's Figure 5A; QUASAR with 95% CI and 95% PI next
+##        to flow; dashed lines = healthy medians
+##   Supplementary figure (literature_covid_coverage): per flow-measured cell type, the share
+##     of flow values inside QUASAR's 95% CI and 95% PI, and the median interval widths
 ##   Supplementary figure (literature_covid_effects): COVID-vs-healthy effect (log2 fold change
 ##     of donor means) for the ten flow-measured cell types, QUASAR against flow, donor bootstrap
 ##   Supplementary figure (literature_covid_composition_check):
@@ -333,7 +338,68 @@ covid_sample_frame <- function(res) {
   data.frame(sample = s, donor = md$donor_id[i],
              group = ifelse(md$group[i] == "HC", "Healthy", "COVID"),
              days = suppressWarnings(as.numeric(md$days_since_symptom_onset[i])),
-             timepoint = md$timepoint[i])
+             timepoint = md$timepoint[i],
+             severity = ifelse(md$group[i] == "HC", "Healthy",
+                               ifelse(md$DSM_group[i] == "PC1_high", "DSM high",
+                                      ifelse(md$DSM_group[i] == "PC1_low", "DSM low", NA_character_))))
+}
+
+MYELOID  <- c("Mono_Classical", "Mono_Nonclassical")
+LYMPHOID <- c("CD4", "CD8", "B", "NK")
+
+## Myeloid/lymphoid ratio per sample. QUASAR's interval for the ratio: each cell type's
+## bound is turned into a standard error, the sums' SEs add in quadrature, and the ratio's
+## interval is formed on the log scale (delta method; cell types treated as independent).
+covid_ratio <- function(res) {
+  sf <- covid_sample_frame(res)
+  s <- sf$sample
+  sum_ct <- function(m, cts) rowSums(m[s, cts, drop = FALSE])
+  se_from <- function(lo, hi, cts, z) sqrt(rowSums(((res[[hi]][s, cts, drop = FALSE] - res[[lo]][s, cts, drop = FALSE]) / (2 * z))^2))
+  z <- stats::qnorm(0.975)
+  M <- sum_ct(res$cell_proportions, MYELOID); L <- sum_ct(res$cell_proportions, LYMPHOID)
+  r <- M / L
+  ci_se <- sqrt((se_from("ci_lower", "ci_upper", MYELOID, z) / M)^2 + (se_from("ci_lower", "ci_upper", LYMPHOID, z) / L)^2)
+  pi_se <- sqrt((se_from("pi_lower", "pi_upper", MYELOID, z) / M)^2 + (se_from("pi_lower", "pi_upper", LYMPHOID, z) / L)^2)
+  flow <- sum_ct(res$ground_truth, MYELOID) / sum_ct(res$ground_truth, LYMPHOID)
+  d <- cbind(sf, ratio_quasar = r, ci_lower = r * exp(-z * ci_se), ci_upper = r * exp(z * ci_se),
+             pi_lower = r * exp(-z * pi_se), pi_upper = r * exp(z * pi_se), ratio_flow = flow)
+  d$flow_in_ci <- d$ratio_flow >= d$ci_lower & d$ratio_flow <= d$ci_upper
+  d$flow_in_pi <- d$ratio_flow >= d$pi_lower & d$ratio_flow <= d$pi_upper
+  dm <- stats::aggregate(cbind(ratio_quasar, ratio_flow) ~ donor + group, d, mean)
+  wp <- function(v) stats::wilcox.test(v[dm$group == "COVID"], v[dm$group == "Healthy"], exact = FALSE)$p.value
+  med <- function(v, g) stats::median(v[dm$group == g])
+  summ <- data.frame(
+    source = c("QUASAR", "Flow cytometry"),
+    median_healthy_donors = c(med(dm$ratio_quasar, "Healthy"), med(dm$ratio_flow, "Healthy")),
+    median_covid_donors = c(med(dm$ratio_quasar, "COVID"), med(dm$ratio_flow, "COVID")),
+    wilcoxon_p_donor_means = c(wp(dm$ratio_quasar), wp(dm$ratio_flow)))
+  summ$log2_fold_change <- log2(summ$median_covid_donors / summ$median_healthy_donors)
+  summ$flow_in_ci <- c(mean(d$flow_in_ci), NA); summ$flow_in_pi <- c(mean(d$flow_in_pi), NA)
+  summ$spearman_quasar_vs_flow <- c(stats::cor(d$ratio_quasar, d$ratio_flow, method = "spearman"), NA)
+  list(data = d, summary = summ)
+}
+
+panel_ratio <- function(cr) {
+  d <- cr$data
+  d$group <- factor(d$group, levels = c("Healthy", "COVID"))
+  d <- do.call(rbind, lapply(split(d, d$group), function(x) { x <- x[order(x$ratio_flow), ]; x$rank <- seq_len(nrow(x)); x }))
+  rng <- range(c(d$pi_lower, d$pi_upper, d$ratio_flow), na.rm = TRUE)
+  ggplot(d, aes(x = rank)) +
+    geom_linerange(aes(ymin = pi_lower, ymax = pi_upper, linetype = "95% prediction interval"), colour = "grey70", linewidth = 0.6) +
+    geom_linerange(aes(ymin = ci_lower, ymax = ci_upper, linetype = "95% confidence interval"), colour = "#7A68B0", linewidth = 1.8) +
+    geom_point(aes(y = ratio_quasar, colour = "QUASAR"), size = 2) +
+    geom_point(aes(y = ratio_flow, colour = "Flow cytometry"), shape = 18, size = 3.2,
+               position = position_nudge(x = 0.3)) +
+    facet_grid(. ~ group, scales = "free_x", space = "free_x") +
+    scale_y_log10(breaks = c(0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5), labels = plain_axis) +
+    scale_colour_manual(values = SOURCE_COLOURS[c("QUASAR", "Flow cytometry")], breaks = c("QUASAR", "Flow cytometry"), name = NULL) +
+    scale_linetype_manual(values = c("95% confidence interval" = "solid", "95% prediction interval" = "solid"),
+                          breaks = c("95% confidence interval", "95% prediction interval"), name = NULL,
+                          guide = guide_legend(override.aes = list(colour = c("#7A68B0", "grey70"), linewidth = c(1.8, 0.6)))) +
+    labs(x = "Samples (ordered by flow ratio)", y = "Monocytes / lymphocytes (log scale)") +
+    base_theme() +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major.x = element_blank(),
+          legend.box = "vertical")
 }
 
 donor_means <- function(m, donor) {
@@ -428,11 +494,13 @@ panel_monocyte_course <- function(mc) {
   d <- mc$data
   for (f in c("value", "ci_lower", "ci_upper", "pi_lower", "pi_upper")) d[[f]] <- d[[f]] * 100
   d$source <- factor(d$source, levels = c("QUASAR", "Flow cytometry"))
-  cv <- d[d$group == "COVID" & is.finite(d$days), ]
+  cv <- d[d$group == "COVID" & is.finite(d$days) & !is.na(d$severity), ]
+  cv$severity <- factor(cv$severity, levels = c("DSM low", "DSM high"))
   cv$x <- cv$days + ifelse(cv$source == "QUASAR", -0.25, 0.25)
   q <- cv[cv$source == "QUASAR", ]
   hl <- stats::aggregate(value ~ source, d[d$group == "Healthy", ], stats::median)
   ggplot(cv, aes(x, value, colour = source)) +
+    facet_wrap(~severity, nrow = 1) +
     geom_hline(data = hl, aes(yintercept = value, colour = source), linetype = 2, linewidth = 0.5) +
     geom_smooth(aes(group = source), method = "loess", formula = y ~ x, span = 1, se = FALSE, linewidth = 1, alpha = 0.8) +
     geom_linerange(data = q, aes(ymin = pi_lower, ymax = pi_upper, linetype = "95% prediction interval"),
@@ -714,8 +782,13 @@ if (!is.null(covid)) {
   ca <- covid_coverage_all(covid)
   save_table(ca, "covid_coverage_all_celltypes")
   print(ca, digits = 3, row.names = FALSE)
-  panels$C <- panel_covid_coverage(ca)
+  cr <- covid_ratio(covid)
+  save_table(cr$data, "covid_myeloid_lymphoid_ratio_per_sample")
+  save_table(cr$summary, "covid_myeloid_lymphoid_ratio_summary")
+  print(cr$summary, digits = 3, row.names = FALSE)
+  panels$C <- panel_ratio(cr)
   panels$D <- panel_monocyte_course(mc)
+  save_figure(panel_covid_coverage(ca), "literature_covid_coverage", width = 10, height = 5)
   save_figure(panel_covid_effects(ef), "literature_covid_effects", width = 9, height = 6)
   print(ef$table[, c("label", "lfc_flow", "lfc_quasar", "same_direction", "wilcoxon_p_flow", "wilcoxon_p_quasar")], digits = 3, row.names = FALSE)
   print(ef$summary, digits = 3, row.names = FALSE)
@@ -739,7 +812,7 @@ if (!is.null(covid)) {
 if (length(panels)) {
   layout <- list()
   if (!is.null(panels$A)) layout$hiv <- panels$A + panels$B + plot_layout(widths = c(1, 2))
-  if (!is.null(panels$C)) layout$covid <- panels$C + panels$D + plot_layout(widths = c(1.3, 1))
+  if (!is.null(panels$C)) layout$covid <- panels$C + panels$D + plot_layout(widths = c(1, 1.4))
   fig <- wrap_plots(layout, ncol = 1) +
     plot_annotation(tag_levels = "A") &
     theme(plot.tag = element_text(face = "bold", size = 13))

@@ -1,2 +1,0 @@
-"cell_type","n_covid_samples","n_covid_donors","spearman_days_quasar","p_days_quasar","spearman_days_flow","p_days_flow","pearson_quasar_vs_flow_covid","healthy_median_quasar","healthy_median_flow"
-"Mono_Classical",17,9,0.240935372510848,0.351563606587123,0.1745552188599,0.502817486144745,0.38364783946678,0.0978683322668076,0.095220433
