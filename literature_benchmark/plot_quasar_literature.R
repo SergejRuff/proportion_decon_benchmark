@@ -8,6 +8,10 @@
 ##        flow-measured cell types, QUASAR against flow, with donor-bootstrap 95% intervals
 ##     D  COVID: classical monocytes over days since symptom onset (paper, Figure 5A),
 ##        QUASAR and flow per donor; dashed lines = healthy donor median
+##   Supplementary figure (literature_covid_composition_check):
+##     A  mean composition, flow vs QUASAR, healthy vs COVID; QUASAR's extra reference classes
+##        (Other_T, Ungated, rest) and flow's share outside its ten gates shown separately
+##     B  mean level per cell type, QUASAR vs flow, raw and renormalised to the ten shared types
 ##   Supplementary figure (literature_covid_rare_celltypes): the paper's two named findings,
 ##     pDC and non-classical monocytes (healthy vs COVID boxplots with RMSE / Pearson / JSD
 ##     boxes, and quasar_coverage_plot with CI and PI against flow)
@@ -166,28 +170,50 @@ panel_hiv_ratio <- function(h) {
   p
 }
 
-panel_hiv_intervals <- function(res) {
+## Per sample: does the whole interval lie on the HIV side of the control median
+## (below it for CD4, above it for CD8)? Controls are classified the same way as the baseline rate.
+hiv_signature <- function(res) {
   d <- interval_long(res, c("CD4", "CD8"))
   md <- res$sample_metadata
   d$group <- factor(ifelse(md$group[match(d$sample, rownames(md))] == "hiv", "HIV", "Control"), levels = c("Control", "HIV"))
+  ref <- tapply(d$estimate[d$group == "Control"], d$cell_type[d$group == "Control"], stats::median)
+  d$control_median <- unname(ref[d$cell_type])
+  beyond <- function(lo, hi) ifelse(d$cell_type == "CD4", hi < d$control_median, lo > d$control_median)
+  d$ci_beyond <- beyond(d$ci_lower, d$ci_upper)
+  d$pi_beyond <- beyond(d$pi_lower, d$pi_upper)
+  rates <- stats::aggregate(cbind(ci_beyond, pi_beyond) ~ cell_type + group, d, mean)
+  names(rates)[3:4] <- c("share_ci_beyond_control_median", "share_pi_beyond_control_median")
+  rates$n <- as.vector(table(d$cell_type, d$group)[cbind(rates$cell_type, as.character(rates$group))])
+  rates$control_median <- unname(ref[rates$cell_type])
+  list(data = d, rates = rates)
+}
+
+panel_hiv_intervals <- function(sig) {
+  d <- sig$data
   d$cell_label <- factor(CELL_LABELS[d$cell_type], levels = CELL_LABELS[c("CD4", "CD8")])
   d <- do.call(rbind, lapply(split(d, list(d$cell_type, d$group), drop = TRUE), function(x) {
     x <- x[order(x$estimate), ]
     x$rank <- seq_len(nrow(x))
     x
   }))
+  ci_levels <- c("Entirely on the HIV side of the control median", "Overlaps the control median")
+  d$ci_class <- factor(ifelse(d$ci_beyond, ci_levels[1], ci_levels[2]), levels = ci_levels)
+  ref <- unique(d[, c("cell_label", "control_median")])
   ggplot(d, aes(x = rank)) +
-    geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100, colour = "95% prediction interval"), linewidth = 0.6) +
-    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = "95% confidence interval"), linewidth = 1.6) +
+    geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100), colour = "grey82", linewidth = 0.6) +
+    geom_hline(data = ref, aes(yintercept = control_median * 100, linetype = "Control median"),
+               colour = "grey20", linewidth = 0.5) +
+    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1.6) +
     geom_point(aes(y = estimate * 100, fill = group), shape = 21, size = 1.6, colour = "black", stroke = 0.3) +
     facet_grid(cell_label ~ group, scales = "free", space = "free_x") +
-    scale_colour_manual(values = c("95% prediction interval" = "grey75", "95% confidence interval" = "#7A68B0"),
-                        breaks = c("95% confidence interval", "95% prediction interval"), name = NULL) +
+    scale_colour_manual(values = setNames(c("#B2182B", "#C9C2E3"), ci_levels), name = "95% CI", drop = FALSE) +
+    scale_linetype_manual(values = c("Control median" = "22"), name = NULL) +
     scale_fill_manual(values = GROUP_COLOURS[c("Control", "HIV")], name = NULL) +
     scale_y_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis) +
-    labs(x = "Samples (ordered by estimate)", y = "Estimated proportion (%)") +
+    labs(x = "Samples (ordered by estimate; grey bars: 95% prediction interval)", y = "Estimated proportion (%)") +
     base_theme() +
-    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major.x = element_blank())
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major.x = element_blank(),
+          legend.box = "vertical")
 }
 
 ## ---------------------------------------------------------------------
@@ -295,7 +321,7 @@ FLOW_LABELS <- c(B = "B cells", CD4 = "CD4 T cells", CD8 = "CD8 T cells", NK = "
                  Mono_Classical = "Classical monocytes", Mono_Nonclassical = "Non-classical monocytes",
                  mDC = "Myeloid DC", pDC = "Plasmacytoid DC", Gr = "Granulocytes", Baso = "Basophils")
 FLOW_COLOURS <- c("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#D55E00", "#56B4E9",
-                  "#882255", "#332288", "#999933", "#888888")
+                  "#882255", "#332288", "#999933", "#661100")
 LFC_PSEUDO <- 1e-4
 
 covid_sample_frame <- function(res) {
@@ -362,7 +388,7 @@ panel_covid_effects <- function(ef) {
     scale_x_continuous(limits = c(-lim, lim), breaks = scales::breaks_extended(n = 7), labels = plain_axis) +
     scale_y_continuous(limits = c(-lim, lim), breaks = scales::breaks_extended(n = 7), labels = plain_axis) +
     coord_equal() +
-    guides(colour = guide_legend(ncol = 2)) +
+    guides(colour = guide_legend(ncol = 1)) +
     labs(x = "COVID vs healthy, flow cytometry (log2 fold change)",
          y = "COVID vs healthy, QUASAR (log2 fold change)") +
     base_theme() +
@@ -435,6 +461,100 @@ covid_coverage_all <- function(res) {
                median_ci_width_pp = 100 * stats::median(res$ci_upper[sf$sample, ct] - res$ci_lower[sf$sample, ct]),
                median_pi_width_pp = 100 * stats::median(res$pi_upper[sf$sample, ct] - res$pi_lower[sf$sample, ct]))
   }))
+}
+
+## ---------------------------------------------------------------------
+## COVID: where QUASAR puts the mass, and a comparison on the ten shared cell types
+## ---------------------------------------------------------------------
+covid_composition <- function(res) {
+  sf <- covid_sample_frame(res)
+  flow_ct <- intersect(names(FLOW_LABELS), colnames(res$ground_truth))
+  est <- res$cell_proportions[sf$sample, , drop = FALSE]
+  gt  <- res$ground_truth[sf$sample, flow_ct, drop = FALSE]
+  extra <- setdiff(colnames(est), flow_ct)
+  grp <- function(x) ifelse(x %in% flow_ct, unname(FLOW_LABELS[x]),
+                            ifelse(x == "Other_T", "Other T cells (QUASAR only)",
+                                   ifelse(x == "Ungated", "Ungated (QUASAR only)", "Other reference classes (QUASAR only)")))
+  q <- do.call(rbind, lapply(c("Healthy", "COVID"), function(g) {
+    m <- colMeans(est[sf$group == g, , drop = FALSE])
+    data.frame(source = "QUASAR", group = g, class = names(m), category = grp(names(m)), mean = unname(m))
+  }))
+  f <- do.call(rbind, lapply(c("Healthy", "COVID"), function(g) {
+    m <- colMeans(gt[sf$group == g, , drop = FALSE])
+    rbind(data.frame(source = "Flow cytometry", group = g, class = names(m), category = grp(names(m)), mean = unname(m)),
+          data.frame(source = "Flow cytometry", group = g, class = "not_measured", category = "Not measured by flow",
+                     mean = 1 - sum(m)))
+  }))
+  per_class <- rbind(q, f)
+  ## renormalised to the ten shared types
+  est10 <- est[, flow_ct, drop = FALSE]; est10 <- est10 / rowSums(est10)
+  gt10  <- gt / rowSums(gt)
+  donor <- sf$donor; g <- sf$group[match(rownames(donor_means(gt10, donor)), sf$donor)]
+  dm_q <- donor_means(est10, donor); dm_f <- donor_means(gt10, donor)
+  h <- g == "Healthy"; c <- g == "COVID"
+  lfc <- function(M) log2(colMeans(M[c, , drop = FALSE]) + LFC_PSEUDO) - log2(colMeans(M[h, , drop = FALSE]) + LFC_PSEUDO)
+  cmp <- data.frame(cell_type = flow_ct, label = unname(FLOW_LABELS[flow_ct]),
+                    mean_flow_raw = colMeans(gt), mean_quasar_raw = colMeans(est[, flow_ct, drop = FALSE]),
+                    mean_flow_renorm = colMeans(gt10), mean_quasar_renorm = colMeans(est10),
+                    rmse_raw = sqrt(colMeans((est[, flow_ct, drop = FALSE] - gt)^2)),
+                    rmse_renorm = sqrt(colMeans((est10 - gt10)^2)),
+                    pearson_raw = vapply(flow_ct, function(k) suppressWarnings(stats::cor(est[, k], gt[, k])), numeric(1)),
+                    pearson_renorm = vapply(flow_ct, function(k) suppressWarnings(stats::cor(est10[, k], gt10[, k])), numeric(1)),
+                    lfc_flow_renorm = lfc(dm_f), lfc_quasar_renorm = lfc(dm_q))
+  cmp$same_direction_renorm <- sign(cmp$lfc_flow_renorm) == sign(cmp$lfc_quasar_renorm)
+  extra_tab <- stats::aggregate(mean ~ class + group, q[q$class %in% extra, ], sum)
+  summ <- data.frame(
+    quasar_share_on_flow_types = mean(rowSums(est[, flow_ct, drop = FALSE])),
+    flow_measured_fraction = mean(rowSums(gt)),
+    quasar_other_T = mean(est[, "Other_T"] %||% NA_real_),
+    quasar_ungated = mean(est[, "Ungated"] %||% NA_real_),
+    mean_abs_log2_level_ratio_raw = mean(abs(log2(cmp$mean_quasar_raw / cmp$mean_flow_raw))),
+    mean_abs_log2_level_ratio_renorm = mean(abs(log2(cmp$mean_quasar_renorm / cmp$mean_flow_renorm))),
+    mean_rmse_raw = mean(cmp$rmse_raw), mean_rmse_renorm = mean(cmp$rmse_renorm),
+    same_direction_renorm = sum(cmp$same_direction_renorm),
+    spearman_lfc_renorm = stats::cor(cmp$lfc_flow_renorm, cmp$lfc_quasar_renorm, method = "spearman"))
+  list(per_class = per_class, comparison = cmp, extra = extra_tab, summary = summ)
+}
+`%||%` <- function(a, b) if (is.null(a)) b else a
+
+panel_composition <- function(cc) {
+  d <- stats::aggregate(mean ~ source + group + category, cc$per_class, sum)
+  cats <- c(unname(FLOW_LABELS), "Other T cells (QUASAR only)", "Ungated (QUASAR only)",
+            "Other reference classes (QUASAR only)", "Not measured by flow")
+  cols <- c(setNames(FLOW_COLOURS, unname(FLOW_LABELS)),
+            "Other T cells (QUASAR only)" = "#A6A6A6", "Ungated (QUASAR only)" = "#CFCFCF",
+            "Other reference classes (QUASAR only)" = "#E6E6E6", "Not measured by flow" = "#F4F4F4")
+  d$category <- factor(d$category, levels = rev(intersect(cats, unique(d$category))))
+  d$bar <- factor(paste(d$source, d$group, sep = "\n"),
+                  levels = c("Flow cytometry\nHealthy", "Flow cytometry\nCOVID", "QUASAR\nHealthy", "QUASAR\nCOVID"))
+  ggplot(d, aes(bar, mean * 100, fill = category)) +
+    geom_col(width = 0.7, colour = "white", linewidth = 0.2) +
+    scale_fill_manual(values = cols, breaks = intersect(cats, unique(d$category)), name = NULL) +
+    scale_y_continuous(breaks = seq(0, 100, 10), expand = expansion(mult = c(0, 0.02))) +
+    labs(x = NULL, y = "Mean proportion (%)") +
+    base_theme() +
+    theme(legend.position = "right")
+}
+
+panel_renormalised <- function(cc) {
+  d <- cc$comparison
+  d$label <- factor(d$label, levels = unname(FLOW_LABELS[names(FLOW_LABELS) %in% d$cell_type]))
+  rng <- range(100 * unlist(d[, c("mean_flow_raw", "mean_quasar_raw", "mean_flow_renorm", "mean_quasar_renorm")]))
+  ggplot(d, aes(colour = label)) +
+    geom_abline(slope = 1, intercept = 0, linetype = 2, colour = "grey40") +
+    geom_segment(aes(x = 100 * mean_flow_raw, y = 100 * mean_quasar_raw,
+                     xend = 100 * mean_flow_renorm, yend = 100 * mean_quasar_renorm),
+                 arrow = grid::arrow(length = grid::unit(0.15, "cm")), linewidth = 0.4, alpha = 0.7) +
+    geom_point(aes(100 * mean_flow_raw, 100 * mean_quasar_raw, shape = "Raw"), size = 2.4, fill = "white", stroke = 0.9) +
+    geom_point(aes(100 * mean_flow_renorm, 100 * mean_quasar_renorm, shape = "Renormalised to the 10 shared types"), size = 2.6) +
+    scale_shape_manual(values = c("Raw" = 21, "Renormalised to the 10 shared types" = 16), name = NULL) +
+    scale_colour_manual(values = setNames(FLOW_COLOURS[seq_along(levels(d$label))], levels(d$label)), name = NULL) +
+    scale_x_log10(limits = rng, breaks = c(0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50), labels = plain_axis) +
+    scale_y_log10(limits = rng, breaks = c(0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50), labels = plain_axis) +
+    coord_equal() +
+    labs(x = "Flow cytometry, mean (%, log scale)", y = "QUASAR, mean (%, log scale)") +
+    base_theme() +
+    theme(legend.position = "right", legend.box = "vertical")
 }
 
 ## ---------------------------------------------------------------------
@@ -540,7 +660,11 @@ if (!is.null(hiv)) {
   save_table(h$data, "hiv_cd4_cd8_ratio_per_sample")
   save_table(interval_long(hiv, c("CD4", "CD8")), "hiv_cd4_cd8_intervals")
   panels$A <- panel_hiv_ratio(h)
-  panels$B <- panel_hiv_intervals(hiv)
+  sig <- hiv_signature(hiv)
+  save_table(sig$rates, "hiv_ci_beyond_control_median")
+  save_table(sig$data, "hiv_ci_beyond_control_median_per_sample")
+  print(sig$rates, digits = 3, row.names = FALSE)
+  panels$B <- panel_hiv_intervals(sig)
   print(h$tests)
 }
 
@@ -553,6 +677,16 @@ if (!is.null(covid)) {
   mc <- covid_monocyte_course(covid)
   save_table(mc$table, "covid_classical_monocyte_time_course")
   save_table(mc$data, "covid_classical_monocyte_per_sample")
+  cc <- covid_composition(covid)
+  save_table(cc$per_class, "covid_composition_means")
+  save_table(cc$comparison, "covid_renormalised_comparison")
+  save_table(cc$summary, "covid_composition_summary")
+  print(cc$summary, digits = 3, row.names = FALSE)
+  print(cc$comparison[, c("label", "mean_flow_raw", "mean_quasar_raw", "mean_flow_renorm", "mean_quasar_renorm",
+                          "pearson_renorm", "lfc_flow_renorm", "lfc_quasar_renorm")], digits = 2, row.names = FALSE)
+  comp_fig <- panel_composition(cc) + panel_renormalised(cc) + plot_layout(widths = c(1, 1)) +
+    plot_annotation(tag_levels = "A") & theme(plot.tag = element_text(face = "bold", size = 13))
+  save_figure(comp_fig, "literature_covid_composition_check", width = 16, height = 6.5)
   ca <- covid_coverage_all(covid)
   save_table(ca, "covid_coverage_all_celltypes")
   print(ca, digits = 3, row.names = FALSE)
