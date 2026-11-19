@@ -4,10 +4,12 @@
 ##     A  HIV: per-sample CD4/CD8 ratio vs the reported group medians (IQR), one-sample
 ##        Wilcoxon signed-rank test of log ratio against the log reported median
 ##     B  HIV: per-sample CD4 and CD8 estimates with 95% CI and 95% PI
-##     C  COVID: COVID-vs-healthy effect (log2 fold change of donor means) for all ten
-##        flow-measured cell types, QUASAR against flow, with donor-bootstrap 95% intervals
+##     C  COVID: for each of the ten flow-measured cell types, the share of flow values inside
+##        QUASAR's 95% CI and 95% PI (left) and the median width of both intervals (right)
 ##     D  COVID: classical monocytes over days since symptom onset (paper, Figure 5A),
 ##        QUASAR and flow per donor; dashed lines = healthy donor median
+##   Supplementary figure (literature_covid_effects): COVID-vs-healthy effect (log2 fold change
+##     of donor means) for the ten flow-measured cell types, QUASAR against flow, donor bootstrap
 ##   Supplementary figure (literature_covid_composition_check):
 ##     A  mean composition, flow vs QUASAR, healthy vs COVID; QUASAR's extra reference classes
 ##        (Other_T, Ungated, rest) and flow's share outside its ten gates shown separately
@@ -449,6 +451,28 @@ panel_monocyte_course <- function(mc) {
     theme(legend.box = "vertical")
 }
 
+panel_covid_coverage <- function(ca) {
+  ord <- ca$label[order(ca$mean_flow_pct)]
+  d <- rbind(
+    data.frame(label = ca$label, metric = "Flow value inside the interval", interval = "95% CI", value = ca$flow_in_ci * 100),
+    data.frame(label = ca$label, metric = "Flow value inside the interval", interval = "95% PI", value = ca$flow_in_pi * 100),
+    data.frame(label = ca$label, metric = "Median interval width", interval = "95% CI", value = ca$median_ci_width_pp),
+    data.frame(label = ca$label, metric = "Median interval width", interval = "95% PI", value = ca$median_pi_width_pp))
+  d$label <- factor(d$label, levels = ord)
+  d$metric <- factor(d$metric, levels = c("Flow value inside the interval", "Median interval width"),
+                     labels = c("Flow value inside the interval (% of samples)", "Median interval width (percentage points)"))
+  target <- data.frame(metric = factor(levels(d$metric)[1], levels = levels(d$metric)), x = 95)
+  ggplot(d, aes(value, label, colour = interval)) +
+    geom_vline(data = target, aes(xintercept = x), linetype = 2, colour = "grey40") +
+    geom_line(aes(group = label), colour = "grey80", linewidth = 0.6) +
+    geom_point(size = 2.8) +
+    facet_wrap(~metric, scales = "free_x", nrow = 1) +
+    scale_colour_manual(values = c("95% CI" = "#7A68B0", "95% PI" = "grey45"), name = NULL) +
+    scale_x_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis, expand = expansion(mult = c(0.03, 0.08))) +
+    labs(x = NULL, y = NULL) +
+    base_theme()
+}
+
 covid_coverage_all <- function(res) {
   sf <- covid_sample_frame(res)
   cts <- intersect(names(FLOW_LABELS), colnames(res$ground_truth))
@@ -690,8 +714,9 @@ if (!is.null(covid)) {
   ca <- covid_coverage_all(covid)
   save_table(ca, "covid_coverage_all_celltypes")
   print(ca, digits = 3, row.names = FALSE)
-  panels$C <- panel_covid_effects(ef)
+  panels$C <- panel_covid_coverage(ca)
   panels$D <- panel_monocyte_course(mc)
+  save_figure(panel_covid_effects(ef), "literature_covid_effects", width = 9, height = 6)
   print(ef$table[, c("label", "lfc_flow", "lfc_quasar", "same_direction", "wilcoxon_p_flow", "wilcoxon_p_quasar")], digits = 3, row.names = FALSE)
   print(ef$summary, digits = 3, row.names = FALSE)
   print(mc$table, digits = 3, row.names = FALSE)
@@ -714,7 +739,7 @@ if (!is.null(covid)) {
 if (length(panels)) {
   layout <- list()
   if (!is.null(panels$A)) layout$hiv <- panels$A + panels$B + plot_layout(widths = c(1, 2))
-  if (!is.null(panels$C)) layout$covid <- panels$C + panels$D + plot_layout(widths = c(1.15, 1))
+  if (!is.null(panels$C)) layout$covid <- panels$C + panels$D + plot_layout(widths = c(1.3, 1))
   fig <- wrap_plots(layout, ncol = 1) +
     plot_annotation(tag_levels = "A") &
     theme(plot.tag = element_text(face = "bold", size = 13))
