@@ -371,8 +371,12 @@ panel_covid_effects <- function(ef) {
 
 covid_monocyte_course <- function(res, ct = "Mono_Classical") {
   sf <- covid_sample_frame(res)
-  d <- rbind(cbind(sf, source = "QUASAR", value = res$cell_proportions[sf$sample, ct]),
-             cbind(sf, source = "Flow cytometry", value = res$ground_truth[sf$sample, ct]))
+  iv <- function(f) res[[f]][sf$sample, ct]
+  na <- rep(NA_real_, nrow(sf))
+  d <- rbind(cbind(sf, source = "QUASAR", value = res$cell_proportions[sf$sample, ct],
+                   ci_lower = iv("ci_lower"), ci_upper = iv("ci_upper"), pi_lower = iv("pi_lower"), pi_upper = iv("pi_upper")),
+             cbind(sf, source = "Flow cytometry", value = res$ground_truth[sf$sample, ct],
+                   ci_lower = na, ci_upper = na, pi_lower = na, pi_upper = na))
   cv <- d[d$group == "COVID" & is.finite(d$days), ]
   sp <- function(s) { x <- cv[cv$source == s, ]
     suppressWarnings(stats::cor.test(x$value, x$days, method = "spearman", exact = FALSE)) }
@@ -384,25 +388,53 @@ covid_monocyte_course <- function(res, ct = "Mono_Classical") {
                     pearson_quasar_vs_flow_covid = stats::cor(q$value, f$value),
                     healthy_median_quasar = stats::median(d$value[d$group == "Healthy" & d$source == "QUASAR"]),
                     healthy_median_flow = stats::median(d$value[d$group == "Healthy" & d$source == "Flow cytometry"]))
+  qa <- d[d$source == "QUASAR", ]; fl <- d$value[d$source == "Flow cytometry"][match(qa$sample, d$sample[d$source == "Flow cytometry"])]
+  tab$flow_in_ci_all <- mean(fl >= qa$ci_lower & fl <= qa$ci_upper)
+  tab$flow_in_pi_all <- mean(fl >= qa$pi_lower & fl <= qa$pi_upper)
+  tab$median_ci_width_pp <- 100 * stats::median(qa$ci_upper - qa$ci_lower)
+  tab$median_pi_width_pp <- 100 * stats::median(qa$pi_upper - qa$pi_lower)
   list(data = d, table = tab)
 }
 
 panel_monocyte_course <- function(mc) {
   d <- mc$data
-  d$value <- d$value * 100
+  for (f in c("value", "ci_lower", "ci_upper", "pi_lower", "pi_upper")) d[[f]] <- d[[f]] * 100
   d$source <- factor(d$source, levels = c("QUASAR", "Flow cytometry"))
   cv <- d[d$group == "COVID" & is.finite(d$days), ]
+  cv$x <- cv$days + ifelse(cv$source == "QUASAR", -0.25, 0.25)
+  q <- cv[cv$source == "QUASAR", ]
   hl <- stats::aggregate(value ~ source, d[d$group == "Healthy", ], stats::median)
-  ggplot(cv, aes(days, value, colour = source)) +
+  ggplot(cv, aes(x, value, colour = source)) +
     geom_hline(data = hl, aes(yintercept = value, colour = source), linetype = 2, linewidth = 0.5) +
-    geom_line(aes(group = interaction(donor, source)), alpha = 0.45, linewidth = 0.5) +
-    geom_smooth(aes(group = source), method = "loess", formula = y ~ x, span = 1, se = FALSE, linewidth = 1.1) +
-    geom_point(size = 1.8) +
+    geom_smooth(aes(group = source), method = "loess", formula = y ~ x, span = 1, se = FALSE, linewidth = 1, alpha = 0.8) +
+    geom_linerange(data = q, aes(ymin = pi_lower, ymax = pi_upper, linetype = "95% prediction interval"),
+                   colour = "grey65", linewidth = 0.6) +
+    geom_linerange(data = q, aes(ymin = ci_lower, ymax = ci_upper, linetype = "95% confidence interval"),
+                   colour = "#7A68B0", linewidth = 1.8) +
+    geom_point(size = 2) +
+    scale_linetype_manual(values = c("95% confidence interval" = "solid", "95% prediction interval" = "solid"),
+                          breaks = c("95% confidence interval", "95% prediction interval"), name = NULL,
+                          guide = guide_legend(override.aes = list(colour = c("#7A68B0", "grey65"), linewidth = c(1.8, 0.6)))) +
     scale_colour_manual(values = SOURCE_COLOURS[c("QUASAR", "Flow cytometry")], name = NULL) +
     scale_x_continuous(breaks = scales::breaks_extended(n = 7), labels = plain_axis) +
     scale_y_continuous(breaks = scales::breaks_extended(n = 7), labels = plain_axis) +
     labs(x = "Days since symptom onset", y = "Classical monocytes (% of PBMCs)") +
-    base_theme()
+    base_theme() +
+    theme(legend.box = "vertical")
+}
+
+covid_coverage_all <- function(res) {
+  sf <- covid_sample_frame(res)
+  cts <- intersect(names(FLOW_LABELS), colnames(res$ground_truth))
+  do.call(rbind, lapply(cts, function(ct) {
+    fl <- res$ground_truth[sf$sample, ct]
+    inside <- function(lo, hi) fl >= res[[lo]][sf$sample, ct] & fl <= res[[hi]][sf$sample, ct]
+    data.frame(cell_type = ct, label = unname(FLOW_LABELS[ct]), mean_flow_pct = 100 * mean(fl),
+               mean_quasar_pct = 100 * mean(res$cell_proportions[sf$sample, ct]),
+               flow_in_ci = mean(inside("ci_lower", "ci_upper")), flow_in_pi = mean(inside("pi_lower", "pi_upper")),
+               median_ci_width_pp = 100 * stats::median(res$ci_upper[sf$sample, ct] - res$ci_lower[sf$sample, ct]),
+               median_pi_width_pp = 100 * stats::median(res$pi_upper[sf$sample, ct] - res$pi_lower[sf$sample, ct]))
+  }))
 }
 
 ## ---------------------------------------------------------------------
@@ -521,6 +553,9 @@ if (!is.null(covid)) {
   mc <- covid_monocyte_course(covid)
   save_table(mc$table, "covid_classical_monocyte_time_course")
   save_table(mc$data, "covid_classical_monocyte_per_sample")
+  ca <- covid_coverage_all(covid)
+  save_table(ca, "covid_coverage_all_celltypes")
+  print(ca, digits = 3, row.names = FALSE)
   panels$C <- panel_covid_effects(ef)
   panels$D <- panel_monocyte_course(mc)
   print(ef$table[, c("label", "lfc_flow", "lfc_quasar", "same_direction", "wilcoxon_p_flow", "wilcoxon_p_quasar")], digits = 3, row.names = FALSE)
