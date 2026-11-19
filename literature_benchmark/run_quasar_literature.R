@@ -4,7 +4,12 @@
 ##   task 1 = hiv   (GSE199911; group-level CD4/CD8 ratios from the paper, no per-sample truth)
 ## Usage: Rscript run_quasar_literature.R <task id or dataset name>
 ## Output: <LIT_OUT_DIR>/<dataset>/quasar_fit.rds (full fit), quasar_result.rds (slim result
-##         for plotting) and predictions/*.tsv
+##         for plotting), quasar_shap.rds and predictions/*.tsv
+## The fit is run without SHAP and saved first; SHAP follows in the same job (quasar_add_shap,
+## QUASAR's default SHAP settings) and is added to quasar_result.rds when it finishes. Before SHAP,
+## the network outputs (mean and Beta concentration per cell type) are checked for non-finite or
+## extreme values and written to logs/shap_input_check.csv.
+## RUN_SHAP=FALSE skips SHAP; SHAP_N_SAMPLES / SHAP_N_BACKGROUND change the SHAP settings.
 
 options(stringsAsFactors = FALSE)
 suppressPackageStartupMessages(library(Matrix))
@@ -36,9 +41,18 @@ pred_dir <- file.path(out_dir, "predictions")
 dir.create(pred_dir, recursive = TRUE, showWarnings = FALSE)
 fit_path    <- file.path(out_dir, "quasar_fit.rds")
 result_path <- file.path(out_dir, "quasar_result.rds")
+shap_path <- file.path(out_dir, "quasar_shap.rds")
+log_dir   <- file.path(out_dir, "logs")
+dir.create(log_dir, recursive = TRUE, showWarnings = FALSE)
+RUN_SHAP  <- !identical(toupper(Sys.getenv("RUN_SHAP", "TRUE")), "FALSE")
 if (file.exists(result_path) && !OVERWRITE) {
-  log_msg("Result exists, skipping (set OVERWRITE=TRUE to replace): ", result_path)
-  quit(save = "no", status = 0)
+  done <- readRDS(result_path)
+  if (!RUN_SHAP || !is.null(done$shap)) {
+    log_msg("Result exists, skipping (set OVERWRITE=TRUE to replace): ", result_path)
+    quit(save = "no", status = 0)
+  }
+  log_msg("Result exists without SHAP; refitting (a saved fit's torch networks cannot be reused)")
+  rm(done)
 }
 
 src <- sort(list.files(CODE_DIR, pattern = "\\.[Rr]$", full.names = TRUE))
@@ -84,11 +98,15 @@ invisible(gc())
 log_msg("Training mixtures: ", nrow(ref$bulk_expression_profiles), " genes x ",
         ncol(ref$bulk_expression_profiles), " mixtures, ", ncol(ref$ground_truth_proportions), " cell types")
 
-## QUASAR defaults; the env overrides exist only for quick smoke tests.
-overrides <- list(n_steps = Sys.getenv("N_STEPS", ""), n_ensemble = Sys.getenv("N_ENSEMBLE", ""),
-                  shap_n_background = Sys.getenv("SHAP_N_BACKGROUND", ""), shap_n_samples = Sys.getenv("SHAP_N_SAMPLES", ""))
+## QUASAR defaults; the training overrides exist only for quick smoke tests.
+overrides <- list(n_steps = Sys.getenv("N_STEPS", ""), n_ensemble = Sys.getenv("N_ENSEMBLE", ""))
 overrides <- lapply(overrides[nzchar(unlist(overrides))], as.integer)
 if (length(overrides)) log_msg("Non-default settings (smoke test): ", paste(names(overrides), overrides, sep = "=", collapse = ", "))
+## quasar()'s own SHAP defaults unless overridden
+shap_settings <- list(explain_on = "bulk", n_explain = 1000L,
+                      n_background = as.integer(Sys.getenv("SHAP_N_BACKGROUND", "1000")),
+                      n_samples = as.integer(Sys.getenv("SHAP_N_SAMPLES", "200")),
+                      keep_genes = "top", keep_top_genes = 300L, target = "distribution")
 train_subset <- as.integer(Sys.getenv("TRAIN_SUBSET", "0"))
 if (train_subset > 0L && train_subset < ncol(ref$bulk_expression_profiles)) {
   set.seed(SEED)
@@ -99,9 +117,9 @@ if (train_subset > 0L && train_subset < ncol(ref$bulk_expression_profiles)) {
 }
 
 started <- Sys.time()
-fit <- do.call(quasar, c(list(expr, ref = ref, shap = TRUE, seed_num = SEED), overrides))
+fit <- do.call(quasar, c(list(expr, ref = ref, shap = FALSE, seed_num = SEED), overrides))
 runtime <- as.numeric(difftime(Sys.time(), started, units = "mins"))
-log_msg("QUASAR finished in ", round(runtime, 1), " min")
+log_msg("QUASAR fit finished in ", round(runtime, 1), " min")
 rm(ref)
 invisible(gc())
 
@@ -130,7 +148,8 @@ if (ds == "covid") {
 
 result <- c(mats, list(
   dataset = ds,
-  shap = fit$shap,
+  shap = NULL,
+  shap_settings = NULL,
   ci_level = if (!is.null(fit$ci)) fit$ci else 0.95,
   sample_metadata = sample_metadata,
   ground_truth = ground_truth,
@@ -147,4 +166,58 @@ result <- c(mats, list(
 save_atomic(fit, fit_path)
 save_atomic(result, result_path)
 for (f in names(mats)) write_tsv(mats[[f]], file.path(pred_dir, paste0(ds, "_quasar_", f, ".tsv")))
-log_msg("Saved ", result_path)
+log_msg("Saved proportions, CI and PI (without SHAP): ", result_path)
+
+if (!RUN_SHAP) {
+  log_msg("RUN_SHAP=FALSE: SHAP skipped")
+  quit(save = "no", status = 0)
+}
+
+## Network outputs that SHAP differentiates: mean mu and Beta concentration a0 per cell type
+shap_input_check <- function(fit, n_bg = 1000L) {
+  model <- quasar_as_model(fit)
+  x  <- t(quasar_align_genes(model, fit$bulks$target_norm))
+  bg <- t(quasar_align_genes(model, fit$bulks$pseudobulk_norm))
+  set.seed(SEED)
+  bg <- bg[sort(sample.int(nrow(bg), min(n_bg, nrow(bg)))), , drop = FALSE]
+  dev <- model$members[[1]]$net$parameters[[1]]$device
+  rows <- list()
+  for (m in seq_along(model$members)) {
+    pred <- quasar_member_predictor(model$members[[m]])
+    for (set in c("bulk", "background")) {
+      M <- if (set == "bulk") x else bg
+      out <- with_no_grad(pred(quasar_norm_per_batch(torch_tensor(M, dtype = torch_float32(), device = dev))))
+      mu <- as.array(out$mu$cpu()); a0 <- as.array(out$a0$cpu())
+      rows[[length(rows) + 1L]] <- data.frame(
+        member = m, set = set, cell_type = model$celltypes,
+        nonfinite_mu = colSums(!is.finite(mu)), nonfinite_a0 = colSums(!is.finite(a0)),
+        min_mu = apply(mu, 2, min, na.rm = TRUE), max_mu = apply(mu, 2, max, na.rm = TRUE),
+        min_a0 = apply(a0, 2, min, na.rm = TRUE), max_a0 = apply(a0, 2, max, na.rm = TRUE))
+    }
+  }
+  do.call(rbind, rows)
+}
+chk <- tryCatch(shap_input_check(fit), error = function(e) { log_msg("SHAP input check failed: ", conditionMessage(e)); NULL })
+if (!is.null(chk)) {
+  utils::write.csv(chk, file.path(log_dir, "shap_input_check.csv"), row.names = FALSE)
+  bad <- chk[chk$nonfinite_mu > 0 | chk$nonfinite_a0 > 0 | chk$max_a0 > 1e6 | chk$min_mu < 1e-7, ]
+  if (nrow(bad)) {
+    log_msg("Possibly degenerate network outputs before SHAP (non-finite, a0 > 1e6 or mu < 1e-7):")
+    print(bad, row.names = FALSE)
+  } else log_msg("SHAP input check: all network outputs finite and in range")
+}
+
+log_msg("SHAP started: ", paste(names(shap_settings), unlist(shap_settings), sep = "=", collapse = ", "))
+shap_started <- Sys.time()
+fit <- do.call(quasar_add_shap, c(list(fit), shap_settings[c("explain_on", "n_explain", "n_background", "n_samples",
+                                                             "keep_genes", "keep_top_genes", "target")],
+                                  list(seed = SEED, verbose = 1)))
+shap_runtime <- as.numeric(difftime(Sys.time(), shap_started, units = "mins"))
+log_msg("SHAP finished in ", round(shap_runtime, 1), " min")
+
+result$shap <- fit$shap
+result$shap_settings <- shap_settings
+result$shap_runtime_min <- shap_runtime
+save_atomic(fit$shap, shap_path)
+save_atomic(result, result_path)
+log_msg("Saved ", result_path, " (with SHAP)")

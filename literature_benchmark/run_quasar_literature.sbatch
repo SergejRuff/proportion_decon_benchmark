@@ -5,7 +5,7 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=128G
-#SBATCH --time=06:00:00
+#SBATCH --time=10:00:00
 #SBATCH --array=0-1
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
@@ -13,10 +13,15 @@
 # Task 0 = covid (Liu et al.), task 1 = hiv (GSE199911). QUASAR defaults with SHAP on.
 # Submit from anywhere:  sbatch run_quasar_literature.sbatch
 # Replace existing results: OVERWRITE=TRUE sbatch run_quasar_literature.sbatch
+# Proportions/CI/PI are saved before SHAP starts. Skip SHAP: RUN_SHAP=FALSE sbatch ...
+# Lighter SHAP: SHAP_N_SAMPLES=100 SHAP_N_BACKGROUND=500 sbatch --array=0 run_quasar_literature.sbatch
 
 set -euo pipefail
 
 export OVERWRITE="${OVERWRITE:-FALSE}"
+export RUN_SHAP="${RUN_SHAP:-TRUE}"
+export SHAP_N_SAMPLES="${SHAP_N_SAMPLES:-200}"
+export SHAP_N_BACKGROUND="${SHAP_N_BACKGROUND:-1000}"
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export OPENBLAS_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
@@ -46,6 +51,7 @@ echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID
 echo "Node:       $(hostname)"
 echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
 echo "Overwrite:  ${OVERWRITE}"
+echo "SHAP:       ${RUN_SHAP} (n_samples=${SHAP_N_SAMPLES}, n_background=${SHAP_N_BACKGROUND})"
 echo "Started:    $(date)"
 echo "-------------------------------------------------------------------"
 nvidia-smi || true
@@ -54,6 +60,9 @@ apptainer exec --nv \
   --bind "${PROJ}:${PROJ}" \
   --bind "${CUDA_HOME}:${CUDA_HOME}" \
   --env OVERWRITE="${OVERWRITE}" \
+  --env RUN_SHAP="${RUN_SHAP}" \
+  --env SHAP_N_SAMPLES="${SHAP_N_SAMPLES}" \
+  --env SHAP_N_BACKGROUND="${SHAP_N_BACKGROUND}" \
   --env OMP_NUM_THREADS="${OMP_NUM_THREADS}" \
   --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \
   --env OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS}" \
