@@ -2,6 +2,8 @@
 # Mismatch version of calc_picp_covid_pb.R: COVID pseudobulks deconvolved with
 # the healthy-only reference (methods_python/covid_healthy_mismatch). Identical
 # scoring and figures; only inputs, RNA-Sieve file names and outputs differ.
+# Scores QUASAR with domain adaptation (default) and QUASAR without domain adaptation
+# (quasar_mismatch_noadapt.R: no MixUp consistency, no OT alignment) next to MEAD and RNA-Sieve.
 
 suppressPackageStartupMessages({
   library(torch)
@@ -15,6 +17,8 @@ invisible(lapply(quasar_files, source))
 
 PRED_ROOT <- "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/methods_python/covid_healthy_mismatch/output"
 QUASAR_FIT_DIR <- Sys.getenv("QUASAR_FIT_DIR", "/home/sergej/Schreibtisch/quasar_mismatch/quasar_predictions")
+QUASAR_NOADAPT_FIT_DIR <- Sys.getenv("QUASAR_NOADAPT_FIT_DIR", "/home/sergej/Schreibtisch/quasar_mismatch/quasar_predictions_noadapt")
+NOADAPT_NAME <- "QUASAR (no adapt.)"
 GT_DIR <- "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/pseudo_bulk_all"
 OUT_DIR <- Sys.getenv("PICP_OUT_DIR", "/home/sergej/Schreibtisch/program/proportion_decon_benchmark/calculate_metrics/output/picp_covid_mismatch")
 DATASETS <- strsplit(Sys.getenv("PICP_DATASETS", paste0("pseudobulk_run_", 1:10, collapse = ",")), ",")[[1]]
@@ -23,7 +27,7 @@ LEVELS <- seq(0, 1, by = 0.01)
 WIDTH_STEP <- 0.05
 RNASIEVE_CI_LEVELS <- c(80, 90, 95)
 
-METHOD_COLS <- c("QUASAR" = "#332288", "MEAD" = "#44AA99", "RNA-Sieve" = "#882255")
+METHOD_COLS <- c("QUASAR" = "#332288", "QUASAR (no adapt.)" = "#9C93D6", "MEAD" = "#44AA99", "RNA-Sieve" = "#882255")
 METHOD_ORDER <- names(METHOD_COLS)
 BASE_PT <- 9
 FIG_DPI <- 300
@@ -48,15 +52,16 @@ read_truth <- function(ds) {
   as.matrix(readRDS(file.path(GT_DIR, paste0(ds, ".rds")))$ground_truth_proportions)
 }
 
-read_quasar_fit <- function(ds) {
-  fit <- readRDS(file.path(QUASAR_FIT_DIR, paste0(ds, "_quasar.rds")))
-  tsv <- read_mat(file.path(PRED_ROOT, "quasar", "mean", paste0(ds, "_quasar_mean.tsv")))
+read_quasar_fit <- function(ds, fit_dir = QUASAR_FIT_DIR, tsv_dir = "quasar") {
+  fit <- readRDS(file.path(fit_dir, paste0(ds, "_quasar.rds")))
+  tsv <- read_mat(file.path(PRED_ROOT, tsv_dir, "mean", paste0(ds, "_quasar_mean.tsv")))
   m <- as.matrix(fit$cell_proportions)
   s <- intersect(rownames(m), rownames(tsv))
   ct <- intersect(colnames(m), colnames(tsv))
   diff <- if (length(s) && length(ct)) max(abs(m[s, ct] - tsv[s, ct])) else NA_real_
   if (!is.finite(diff) || diff > 1e-5) {
-    stop(ds, ": QUASAR fit does not match ", basename(PRED_ROOT), "/quasar/mean (max difference ", signif(diff, 3), ")")
+    stop(ds, ": QUASAR fit in ", fit_dir, " does not match ", basename(PRED_ROOT), "/", tsv_dir,
+         "/mean (max difference ", signif(diff, 3), ")")
   }
   fit
 }
@@ -105,10 +110,17 @@ score_dataset <- function(ds) {
                            na_quiet = TRUE)
   rm(fit)
   invisible(gc(verbose = FALSE))
+  fit_na <- read_quasar_fit(ds, QUASAR_NOADAPT_FIT_DIR, "quasar_noadapt")
+  res_na <- quasar_picp_curve(fit_na, gt = gt, cell_type = "both", interval = "pi", levels = LEVELS,
+                              width = TRUE, width_step = WIDTH_STEP, return_data = TRUE, progress = FALSE,
+                              na_quiet = TRUE, quasar_name = NOADAPT_NAME)
+  rm(fit_na)
+  invisible(gc(verbose = FALSE))
   list(
-    curve = dplyr::bind_rows(res$all$curve, res$each$curve) |> dplyr::mutate(dataset = ds),
-    width = res$all$width_table |> dplyr::mutate(dataset = ds),
-    na = res$all$na |> dplyr::mutate(dataset = ds),
+    curve = dplyr::bind_rows(res$all$curve, res$each$curve, res_na$all$curve, res_na$each$curve) |>
+      dplyr::mutate(dataset = ds),
+    width = dplyr::bind_rows(res$all$width_table, res_na$all$width_table) |> dplyr::mutate(dataset = ds),
+    na = dplyr::bind_rows(res$all$na, res_na$all$na) |> dplyr::mutate(dataset = ds),
     rnasieve_clipped = data.frame(dataset = ds, n_clipped = rs$n_clipped, n_total = sum(is.finite(rs$mean)))
   )
 }
@@ -121,8 +133,10 @@ if (FROM_CSV) {
   na_report <- utils::read.csv(file.path(OUT_DIR, "picp_covid_mismatch_missing_values.csv"), stringsAsFactors = FALSE)
   clip_report <- utils::read.csv(file.path(OUT_DIR, "rnasieve_sd_clipped_entries.csv"), stringsAsFactors = FALSE)
 } else {
-  missing_fits <- DATASETS[!file.exists(file.path(QUASAR_FIT_DIR, paste0(DATASETS, "_quasar.rds")))]
-  if (length(missing_fits)) stop("QUASAR fit(s) not found in ", QUASAR_FIT_DIR, ": ", paste(missing_fits, collapse = ", "))
+  for (d in c(QUASAR_FIT_DIR, QUASAR_NOADAPT_FIT_DIR)) {
+    missing_fits <- DATASETS[!file.exists(file.path(d, paste0(DATASETS, "_quasar.rds")))]
+    if (length(missing_fits)) stop("QUASAR fit(s) not found in ", d, ": ", paste(missing_fits, collapse = ", "))
+  }
 
   results <- lapply(DATASETS, function(ds) {
     message("[PICP] ", ds)
@@ -137,7 +151,7 @@ if (FROM_CSV) {
 
 method_name <- function(x) {
   x <- as.character(x)
-  ifelse(grepl("^QUASAR", x), "QUASAR", x)
+  ifelse(grepl("no adapt", x, fixed = TRUE), NOADAPT_NAME, ifelse(grepl("^QUASAR", x), "QUASAR", x))
 }
 curve$method <- factor(method_name(curve$method), levels = METHOD_ORDER)
 width$method <- factor(method_name(width$method), levels = METHOD_ORDER)
@@ -247,6 +261,8 @@ if (!FROM_CSV) {
   utils::write.csv(clip_report, file.path(OUT_DIR, "rnasieve_sd_clipped_entries.csv"), row.names = FALSE)
 }
 
+at95_ct <- band[abs(band$level - 0.95) < 1e-9 & grepl("^QUASAR", band$method), c("method", "cell_type", "median")]
+print(as.data.frame(tidyr::pivot_wider(at95_ct, names_from = method, values_from = median)), digits = 3, row.names = FALSE)
 at95 <- band[abs(band$level - 0.95) < 1e-9 & band$cell_type == "All", ]
 w95 <- width[abs(width$level - 0.95) < 1e-9 & width$cell_type == "All", ] |>
   dplyr::group_by(method) |>

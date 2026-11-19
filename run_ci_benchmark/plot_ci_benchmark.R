@@ -27,9 +27,12 @@ CI_DIR   <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci
 ## CI_KAPPA selects a composition-target data set (create_simulated_data_composition.R)
 KAPPA_TAG <- Sys.getenv("CI_KAPPA", "")
 SUFFIX   <- if (nzchar(KAPPA_TAG)) paste0("comp_k", KAPPA_TAG) else "30rep"
+## CI_N_TRAIN selects a training-size run (output/quasar_comp_k<kappa>_n<N>)
+N_TRAIN  <- as.integer(Sys.getenv("CI_N_TRAIN", "0"))
+N_TAG    <- if (N_TRAIN > 0L) paste0("_n", N_TRAIN) else ""
 DATA_DIR <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR, paste0("simulated_data_", SUFFIX)))
-OUT_DIR  <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, paste0("output/quasar_", SUFFIX)))
-RES_DIR  <- Sys.getenv("CI_RESULTS_DIR", file.path(CI_DIR, paste0("results_", SUFFIX)))
+OUT_DIR  <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, paste0("output/quasar_", SUFFIX, N_TAG)))
+RES_DIR  <- Sys.getenv("CI_RESULTS_DIR", file.path(CI_DIR, paste0("results_", SUFFIX, N_TAG)))
 LEVELS   <- seq(0.05, 0.95, by = 0.05)
 Y_SEED_OFFSET <- 7919L
 
@@ -138,7 +141,10 @@ variance_check <- rbind(
   data.frame(component = "aleatoric", cell_type = rep(cts, each = length(samples)),
              truth = as.vector(true_ale), estimate = as.vector(mean_ale)))
 
+nz <- f0 > 0
 summary_tab <- data.frame(
+  kappa                     = kappa,
+  n_train                   = if (!is.null(res[[1]]$n_train)) res[[1]]$n_train else length(manifest$training_samples),
   repetitions               = R,
   ensemble_members          = df + 1L,
   ci_level                  = ci_level,
@@ -159,7 +165,13 @@ summary_tab <- data.frame(
   coverage_PI_y_nonzero     = mean(cov95[["PI vs y"]][f0 > 0]),
   aleatoric_ratio_nonzero   = median((mean_ale / true_ale)[f0 > 0]),
   ## CI coverage of the across-repetition mean estimate: checks the CI width alone (no bias)
-  coverage_CI_refit_mean    = mean(cov_tab(ci_lo, ci_hi, rep(list(mean_est), R)))
+  coverage_CI_refit_mean    = mean(cov_tab(ci_lo, ci_hi, rep(list(mean_est), R))),
+  ## variance components (medians over nonzero targets) for summarize_uncertainty_separation.R
+  median_epistemic_var      = median(mean_epi[nz]),
+  median_empirical_var      = median(emp_var[nz]),
+  median_aleatoric_var      = median(mean_ale[nz]),
+  median_true_aleatoric_var = median(true_ale[nz]),
+  implied_kappa_median      = median((f0 * (1 - f0) / pmax(mean_ale, 1e-12) - 1)[nz])
 )
 
 ## ---------------------------------------------------------------------

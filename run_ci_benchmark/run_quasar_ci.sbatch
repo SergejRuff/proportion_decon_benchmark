@@ -17,6 +17,9 @@
 #   CI_KAPPA=50  sbatch run_ci_benchmark/run_quasar_ci.sbatch
 #   CI_KAPPA=100 sbatch run_ci_benchmark/run_quasar_ci.sbatch
 # Without CI_KAPPA: the original teacher data (simulated_data_30rep).
+# Training-size sweep: add CI_N_TRAIN (fixed nested subset of the training mixtures), e.g.
+#   for n in 500 1000 2500 5000; do CI_KAPPA=50 CI_N_TRAIN=$n sbatch run_ci_benchmark/run_quasar_ci.sbatch; done
+#   output: output/quasar_comp_k50_n<N>  (all 10000 = the plain CI_KAPPA=50 run)
 # Existing results are refit by default; keep them with: OVERWRITE=FALSE CI_KAPPA=20 sbatch run_ci_benchmark/run_quasar_ci.sbatch
 
 set -euo pipefail
@@ -35,17 +38,20 @@ LOGDIR=${CODE}/slurm_logs
 
 export CI_DIR=${PROJ}/bulk_deconvolution/data/data_derived/benchmark_ci
 export CI_KAPPA="${CI_KAPPA:-}"
+export CI_N_TRAIN="${CI_N_TRAIN:-0}"
+N_TAG=""
+if [[ "${CI_N_TRAIN}" != "0" ]]; then N_TAG="_n${CI_N_TRAIN}"; fi
 if [[ -n "${CI_KAPPA}" ]]; then
   export CI_DATA_DIR=${CI_DIR}/simulated_data_comp_k${CI_KAPPA}
-  export CI_OUT_DIR=${CI_DIR}/output/quasar_comp_k${CI_KAPPA}
+  export CI_OUT_DIR=${CI_DIR}/output/quasar_comp_k${CI_KAPPA}${N_TAG}
 else
   export CI_DATA_DIR=${CI_DIR}/simulated_data_30rep
-  export CI_OUT_DIR=${CI_DIR}/output/quasar_30rep
+  export CI_OUT_DIR=${CI_DIR}/output/quasar_30rep${N_TAG}
 fi
 export QUASAR_CODE_DIR=${PROJ}/bulk_deconvolution/code/quasar_method/quasar_workflow/R
 
 mkdir -p "${LOGDIR}"
-LOG=${LOGDIR}/${SLURM_JOB_NAME}${CI_KAPPA:+_k${CI_KAPPA}}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
+LOG=${LOGDIR}/${SLURM_JOB_NAME}${CI_KAPPA:+_k${CI_KAPPA}}${N_TAG}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
 exec > "${LOG}" 2>&1
 
 module load cuda/12.6.2 apptainer
@@ -65,6 +71,7 @@ echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
 echo "Started:    $(date)"
 echo "Data:       ${CI_DATA_DIR}"
 echo "Output:     ${CI_OUT_DIR}"
+echo "Train size: ${CI_N_TRAIN} (0 = all)"
 echo "QUASAR:     ${QUASAR_CODE_DIR}"
 echo "Overwrite:  ${OVERWRITE}"
 echo "-------------------------------------------------------------------"
@@ -77,6 +84,7 @@ apptainer exec --nv \
   --env CI_DIR="${CI_DIR}" \
   --env CI_DATA_DIR="${CI_DATA_DIR}" \
   --env CI_OUT_DIR="${CI_OUT_DIR}" \
+  --env CI_N_TRAIN="${CI_N_TRAIN}" \
   --env QUASAR_CODE_DIR="${QUASAR_CODE_DIR}" \
   --env OMP_NUM_THREADS="${OMP_NUM_THREADS}" \
   --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \

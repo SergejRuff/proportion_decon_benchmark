@@ -21,10 +21,14 @@ CI_DIR    <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_c
 ## CI_KAPPA selects a composition-target data set (create_simulated_data_composition.R);
 ## without it the original teacher data set is used.
 KAPPA     <- Sys.getenv("CI_KAPPA", "")
+## CI_N_TRAIN > 0 trains on a fixed random subset of that many training mixtures (same subset
+## for every repetition; smaller subsets are nested in larger ones), for the training-size sweep.
+N_TRAIN   <- as.integer(Sys.getenv("CI_N_TRAIN", "0"))
+N_TAG     <- if (N_TRAIN > 0L) paste0("_n", N_TRAIN) else ""
 DATA_DIR  <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR,
   if (nzchar(KAPPA)) paste0("simulated_data_comp_k", KAPPA) else "simulated_data_30rep"))
 OUT_DIR   <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR,
-  if (nzchar(KAPPA)) paste0("output/quasar_comp_k", KAPPA) else "output/quasar_30rep"))
+  if (nzchar(KAPPA)) paste0("output/quasar_comp_k", KAPPA, N_TAG) else paste0("output/quasar_30rep", N_TAG)))
 CODE_DIR  <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/quasar_workflow/R"))
 OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "TRUE")), "TRUE")
 
@@ -89,6 +93,15 @@ if (nzchar(task)) {
 }
 
 train_expression <- readRDS(file.path(DATA_DIR, "training_expression.rds"))
+train_samples <- manifest$training_samples
+if (N_TRAIN > 0L) {
+  if (N_TRAIN > length(train_samples)) stop("CI_N_TRAIN = ", N_TRAIN, " exceeds the ", length(train_samples), " training mixtures")
+  set.seed((if (!is.null(manifest$config$seed)) manifest$config$seed else 1L) + 424242L)
+  order_all <- sample.int(length(train_samples))
+  train_samples <- train_samples[sort(order_all[seq_len(N_TRAIN)])]
+  if (!all(train_samples %in% colnames(train_expression))) stop("Training expression lacks manifest samples")
+  train_expression <- train_expression[, train_samples, drop = FALSE]
+}
 test_expression  <- readRDS(file.path(DATA_DIR, "test_expression.rds"))
 
 if (requireNamespace("torch", quietly = TRUE)) {
@@ -98,6 +111,7 @@ if (requireNamespace("torch", quietly = TRUE)) {
 dir.create(file.path(OUT_DIR, "rds"), recursive = TRUE, showWarnings = FALSE)
 
 cat("Data:   ", DATA_DIR, "\nOutput: ", OUT_DIR, "\nQUASAR: ", CODE_DIR,
+    "\nTraining mixtures: ", length(train_samples), if (N_TRAIN > 0L) " (subset)" else " (all)",
     "\nTasks:  ", paste(manifest$repetitions$task_id[rows], collapse = ","), "\n")
 
 ## ---------------------------------------------------------------------
@@ -130,6 +144,10 @@ for (i in rows) {
     if (!identical(old$manifest_md5, manifest_md5)) {
       why <- c(why, paste0("data manifest ", manifest_path, " changed"))
     }
+    old_n <- if (is.null(old$n_train)) length(manifest$training_samples) else old$n_train
+    if (!identical(as.integer(old_n), length(train_samples))) {
+      why <- c(why, sprintf("training size: old %d, now %d", old_n, length(train_samples)))
+    }
     if (length(why)) {
       stop(name, " (", out_path, ") exists but differs from this run:\n  - ",
            paste(why, collapse = "\n  - "),
@@ -145,6 +163,7 @@ for (i in rows) {
   if (!identical(sim$repetition, row$repetition)) stop("Repetition metadata mismatch in ", rep_path)
 
   labels <- align(sim$ground_truth_proportions, manifest$training_samples, manifest$cell_types, "Training labels")
+  labels <- labels[train_samples, , drop = FALSE]
   if (any(labels < 0) || any(abs(rowSums(labels) - 1) > 1e-6)) stop("Invalid simulated proportions")
 
   ref <- list(bulk_expression_profiles = train_expression, ground_truth_proportions = labels)
@@ -163,6 +182,8 @@ for (i in rows) {
     fit_seed        = row$fit_seed,
     simulation_seed = row$simulation_seed,
     n_members       = length(fit$pred_per_member),
+    n_train         = length(train_samples),
+    kappa           = manifest$kappa,
     ci_level        = if (!is.null(fit$ci)) fit$ci else eval(formals(quasar)$ci),
     manifest_md5    = manifest_md5,
     source_md5      = source_md5,
