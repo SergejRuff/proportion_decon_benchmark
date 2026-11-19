@@ -23,22 +23,32 @@ script_directory <- function() {
 }
 
 SCRIPT_DIR <- script_directory()
-# v2 benchmark (regenerated with the fixed quasar_sim_bulk). Copy/sync
-#   HPC output/missing_rare_permutation_v2             -> PRED_ROOT
-#   HPC .../covid_immune_atlas/missing_rare_permutation_v2 -> BENCH_DATA_ROOT
-# (only base/*.rds and rare/rds/*.rds are needed for the ground truth).
+# v2 benchmark (regenerated with the fixed quasar_sim_bulk). Defaults are the HPC paths,
+# so the script runs on the HPC directly on the benchmark output:
+#   predictions  : <PROJ>/output/missing_rare_permutation_v2               (BENCH_PRED_ROOT)
+#   ground truth : <PROJ>/data/data_derived/covid_immune_atlas/missing_rare_permutation_v2
+#                  (BENCH_DATA_ROOT; only base/*.rds and rare/rds/*.rds are read)
+#   QUASAR code  : <PROJ>/code/quasar_method/quasar_workflow/R             (QUASAR_R_DIR)
+#   plots        : <BENCH_PRED_ROOT>/metrics_plots/plots_<date>            (BENCH_EXPORT_ROOT)
+# For a local run on copied files, set these environment variables, e.g.
+#   BENCH_PRED_ROOT=output_v2 BENCH_DATA_ROOT=data_v2 QUASAR_R_DIR=~/Schreibtisch/program/quasar/R
 # Every baseline comes from the benchmark itself (benchmark "baseline"):
 #   baseline_test : base train -> unchanged base test set; 0% point of the
 #                   shift series, complete-reference counterpart of missing
 #   baseline_rare : base train -> rarity test set without a forced rare type
-PRED_ROOT <- Sys.getenv("BENCH_PRED_ROOT", file.path(SCRIPT_DIR, "output_v2"))
-BENCH_DATA_ROOT <- Sys.getenv("BENCH_DATA_ROOT", file.path(SCRIPT_DIR, "data_v2"))
+PROJ <- Sys.getenv("BENCH_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
+PRED_ROOT <- Sys.getenv("BENCH_PRED_ROOT", file.path(PROJ, "output/missing_rare_permutation_v2"))
+BENCH_DATA_ROOT <- Sys.getenv("BENCH_DATA_ROOT",
+                              file.path(PROJ, "data/data_derived/covid_immune_atlas/missing_rare_permutation_v2"))
 BENCHMARK_NAMES <- c("baseline", "missing", "rare", "shift")
-QUASAR_R_DIR <- Sys.getenv("QUASAR_R_DIR",
-                           "/home/sergej/Schreibtisch/program/quasar/R")
+QUASAR_R_DIR <- Sys.getenv("QUASAR_R_DIR", file.path(PROJ, "code/quasar_method/quasar_workflow/R"))
 EPSILON <- 1e-12
 RMSE_TICK_STEP <- 0.01
-EXPORT_ROOT <- file.path(SCRIPT_DIR, "output")
+EXPORT_ROOT <- Sys.getenv("BENCH_EXPORT_ROOT", file.path(PRED_ROOT, "metrics_plots"))
+for (p in c(PRED_ROOT, BENCH_DATA_ROOT, QUASAR_R_DIR)) if (!dir.exists(p)) stop("Directory not found: ", p)
+dir.create(EXPORT_ROOT, recursive = TRUE, showWarnings = FALSE)
+message("Predictions: ", PRED_ROOT, "\nTruth:       ", BENCH_DATA_ROOT,
+        "\nQUASAR code: ", QUASAR_R_DIR, "\nPlots:       ", EXPORT_ROOT)
 FIG_WIDTH <- 12
 FIG_HEIGHT <- 20 # Missingness, weak/medium/strong shift, and rarity; two metric columns.
 FIG_DPI <- 300
