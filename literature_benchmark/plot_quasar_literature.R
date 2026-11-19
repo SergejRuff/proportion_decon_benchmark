@@ -210,7 +210,7 @@ panel_hiv_intervals <- function(sig) {
     geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100), colour = "grey82", linewidth = 0.6) +
     geom_hline(data = ref, aes(yintercept = control_median * 100, linetype = "Control median"),
                colour = "grey20", linewidth = 0.5) +
-    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1.6) +
+    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1.6, show.legend = TRUE) +
     geom_point(aes(y = estimate * 100, fill = group), shape = 21, size = 1.6, colour = "black", stroke = 0.3) +
     facet_grid(cell_label ~ group, scales = "free", space = "free_x") +
     scale_colour_manual(values = setNames(c("#B2182B", "#C9C2E3"), ci_levels), name = "95% CI", drop = FALSE) +
@@ -376,27 +376,35 @@ covid_ratio <- function(res) {
   summ$log2_fold_change <- log2(summ$median_covid_donors / summ$median_healthy_donors)
   summ$flow_in_ci <- c(mean(d$flow_in_ci), NA); summ$flow_in_pi <- c(mean(d$flow_in_pi), NA)
   summ$spearman_quasar_vs_flow <- c(stats::cor(d$ratio_quasar, d$ratio_flow, method = "spearman"), NA)
+  ref <- stats::median(d$ratio_quasar[d$group == "Healthy"])
+  d$ci_beyond_healthy_median <- d$ci_lower > ref
+  summ$share_ci_beyond_healthy_median_covid <- c(mean(d$ci_beyond_healthy_median[d$group == "COVID"]), NA)
+  summ$share_ci_beyond_healthy_median_healthy <- c(mean(d$ci_beyond_healthy_median[d$group == "Healthy"]), NA)
   list(data = d, summary = summ)
 }
 
 panel_ratio <- function(cr) {
   d <- cr$data
   d$group <- factor(d$group, levels = c("Healthy", "COVID"))
-  d <- do.call(rbind, lapply(split(d, d$group), function(x) { x <- x[order(x$ratio_flow), ]; x$rank <- seq_len(nrow(x)); x }))
-  rng <- range(c(d$pi_lower, d$pi_upper, d$ratio_flow), na.rm = TRUE)
+  ref <- stats::median(d$ratio_quasar[d$group == "Healthy"])
+  d <- do.call(rbind, lapply(split(d, d$group), function(x) { x <- x[order(x$ratio_quasar), ]; x$rank <- seq_len(nrow(x)); x }))
+  ci_levels <- c("Entirely on the COVID side of the healthy median", "Overlaps the healthy median")
+  d$ci_class <- factor(ifelse(d$ci_lower > ref, ci_levels[1], ci_levels[2]), levels = ci_levels)
   ggplot(d, aes(x = rank)) +
-    geom_linerange(aes(ymin = pi_lower, ymax = pi_upper, linetype = "95% prediction interval"), colour = "grey70", linewidth = 0.6) +
-    geom_linerange(aes(ymin = ci_lower, ymax = ci_upper, linetype = "95% confidence interval"), colour = "#7A68B0", linewidth = 1.8) +
-    geom_point(aes(y = ratio_quasar, colour = "QUASAR"), size = 2) +
-    geom_point(aes(y = ratio_flow, colour = "Flow cytometry"), shape = 18, size = 3.2,
-               position = position_nudge(x = 0.3)) +
+    geom_linerange(aes(ymin = pi_lower, ymax = pi_upper), colour = "grey82", linewidth = 0.6) +
+    geom_hline(aes(yintercept = ref, linetype = "Healthy median"), colour = "grey20", linewidth = 0.5) +
+    geom_linerange(aes(ymin = ci_lower, ymax = ci_upper, colour = ci_class), linewidth = 1.6, show.legend = TRUE) +
+    geom_point(aes(y = ratio_flow, shape = "Flow cytometry"), colour = SOURCE_COLOURS[["Flow cytometry"]], size = 2.6,
+               position = position_nudge(x = 0.32)) +
+    geom_point(aes(y = ratio_quasar, fill = group), shape = 21, size = 1.8, colour = "black", stroke = 0.3) +
     facet_grid(. ~ group, scales = "free_x", space = "free_x") +
+    scale_colour_manual(values = setNames(c("#B2182B", "#C9C2E3"), ci_levels), name = "95% CI", drop = FALSE) +
+    scale_linetype_manual(values = c("Healthy median" = "22"), name = NULL) +
+    scale_shape_manual(values = c("Flow cytometry" = 18), name = NULL) +
+    scale_fill_manual(values = GROUP_COLOURS[c("Healthy", "COVID")], name = NULL) +
     scale_y_log10(breaks = c(0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5), labels = plain_axis) +
-    scale_colour_manual(values = SOURCE_COLOURS[c("QUASAR", "Flow cytometry")], breaks = c("QUASAR", "Flow cytometry"), name = NULL) +
-    scale_linetype_manual(values = c("95% confidence interval" = "solid", "95% prediction interval" = "solid"),
-                          breaks = c("95% confidence interval", "95% prediction interval"), name = NULL,
-                          guide = guide_legend(override.aes = list(colour = c("#7A68B0", "grey70"), linewidth = c(1.8, 0.6)))) +
-    labs(x = "Samples (ordered by flow ratio)", y = "Monocytes / lymphocytes (log scale)") +
+    labs(x = "Samples (ordered by estimate; grey bars: 95% prediction interval)",
+         y = "Monocytes / lymphocytes (log scale)") +
     base_theme() +
     theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major.x = element_blank(),
           legend.box = "vertical")
