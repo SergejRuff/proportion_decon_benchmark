@@ -2,6 +2,9 @@
 ## QUASAR with SHAP on the two literature cohorts.
 ##   task 0 = covid (Liu et al. 2021, GSE161918; flow ground truth for 10 cell types)
 ##   task 1 = hiv   (GSE199911; group-level CD4/CD8 ratios from the paper, no per-sample truth)
+##   task 2 = covid_atlas (Liu test bulk as in task 0, but trained on the benchmark's COVID
+##            immune atlas pseudobulks: matched COVID train_bulk.rds + healthy train_healthy_pb.RDS,
+##            concatenated on shared genes; atlas classes renamed to Liu's names, see ATLAS_TO_LIU)
 ## Usage: Rscript run_quasar_literature.R <task id or dataset name>
 ## Output: <LIT_OUT_DIR>/<dataset>/quasar_fit.rds (full fit), quasar_result.rds (slim result
 ##         for plotting), quasar_shap.rds and predictions/*.tsv
@@ -21,12 +24,23 @@ CODE_DIR  <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/q
 OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "FALSE")), "TRUE")
 SEED      <- 20261119L
 
+ATLAS_DIR <- Sys.getenv("LIT_ATLAS_DIR", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles"))
+
 DATASETS <- list(
   covid = list(train = file.path("covid", "liu_training_bulk.rds"),
                test  = file.path("covid", "liu_test_data.rds")),
   hiv   = list(train = file.path("hiv", "hiv_training_bulk.rds"),
-               test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds"))
+               test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds")),
+  covid_atlas = list(train = c(covid   = file.path(ATLAS_DIR, "train_bulk.rds"),
+                               healthy = file.path(ATLAS_DIR, "train_healthy_pb.RDS")),
+                     test  = file.path("covid", "liu_test_data.rds"))
 )
+
+## Atlas class names -> Liu flow names (Plasmablast and Platelets have no flow gate)
+ATLAS_TO_LIU <- c("B cell" = "B", "CD4 T cell" = "CD4", "CD8 T cell" = "CD8", "natural killer cell" = "NK",
+                  "classical monocyte" = "Mono_Classical", "non-classical monocyte" = "Mono_Nonclassical",
+                  "conventional dendritic cell" = "mDC", "neutrophil" = "Gr",
+                  "plasmablast" = "Plasmablast", "platelet" = "Platelets")
 
 log_msg <- function(...) message("[", format(Sys.time(), "%H:%M:%S"), "] ", ...)
 
@@ -80,8 +94,9 @@ write_tsv <- function(m, path) {
 }
 
 log_msg("Dataset: ", ds)
-train_path <- file.path(DATA_DIR, DATASETS[[ds]]$train)
-test_path  <- file.path(DATA_DIR, DATASETS[[ds]]$test)
+resolve <- function(p) { out <- ifelse(startsWith(p, "/"), p, file.path(DATA_DIR, p)); names(out) <- names(p); out }
+train_path <- resolve(DATASETS[[ds]]$train)
+test_path  <- resolve(DATASETS[[ds]]$test)
 for (p in c(train_path, test_path)) if (!file.exists(p)) stop("Missing input: ", p)
 
 test <- readRDS(test_path)
@@ -90,10 +105,35 @@ storage.mode(expr) <- "double"
 samples <- colnames(expr)
 log_msg("Test bulk: ", nrow(expr), " genes x ", ncol(expr), " samples")
 
-train <- readRDS(train_path)
-ref <- list(bulk_expression_profiles = train$bulk_expression_profiles,
-            ground_truth_proportions = train$ground_truth_proportions)
-rm(train)
+read_train <- function(path, tag) {
+  tr <- readRDS(path)
+  x <- tr$bulk_expression_profiles
+  p <- as.matrix(tr$ground_truth_proportions)
+  if (nrow(p) != ncol(x) && ncol(p) == ncol(x)) p <- t(p)
+  colnames(x) <- rownames(p) <- paste0(tag, "_", seq_len(ncol(x)))
+  log_msg("  ", tag, ": ", nrow(x), " genes x ", ncol(x), " mixtures (", basename(path), ")")
+  list(x = x, p = p)
+}
+if (length(train_path) == 1L) {
+  train <- readRDS(train_path)
+  ref <- list(bulk_expression_profiles = train$bulk_expression_profiles,
+              ground_truth_proportions = train$ground_truth_proportions)
+} else {
+  parts <- Map(read_train, train_path, names(train_path))
+  genes <- Reduce(intersect, lapply(parts, function(t) rownames(t$x)))
+  cts <- colnames(parts[[1]]$p)
+  for (t in parts) if (!setequal(colnames(t$p), cts)) stop("Training sets have different cell types")
+  ref <- list(bulk_expression_profiles = do.call(cbind, lapply(parts, function(t) t$x[genes, , drop = FALSE])),
+              ground_truth_proportions = do.call(rbind, lapply(parts, function(t) t$p[, cts, drop = FALSE])))
+  log_msg("Concatenated ", length(parts), " training sets on ", length(genes), " shared genes")
+  rm(parts)
+}
+if (ds == "covid_atlas") {
+  miss <- setdiff(colnames(ref$ground_truth_proportions), names(ATLAS_TO_LIU))
+  if (length(miss)) stop("No Liu name for atlas classes: ", paste(miss, collapse = ", "))
+  colnames(ref$ground_truth_proportions) <- unname(ATLAS_TO_LIU[colnames(ref$ground_truth_proportions)])
+}
+if (exists("train")) rm(train)
 invisible(gc())
 log_msg("Training mixtures: ", nrow(ref$bulk_expression_profiles), " genes x ",
         ncol(ref$bulk_expression_profiles), " mixtures, ", ncol(ref$ground_truth_proportions), " cell types")
@@ -130,7 +170,7 @@ needed <- c("cell_proportions", "ci_lower", "ci_upper", "pi_lower", "pi_upper")
 if (length(setdiff(needed, fields))) stop("QUASAR result lacks: ", paste(setdiff(needed, fields), collapse = ", "))
 mats <- lapply(fit[fields], as_samples_by_celltypes, samples = samples)
 
-if (ds == "covid") {
+if (ds %in% c("covid", "covid_atlas")) {
   le <- test$literature_expectations
   sample_metadata <- le$sample_metadata[samples, , drop = FALSE]
   ground_truth <- as.matrix(test$ground_truth_proportions)[samples, , drop = FALSE]

@@ -25,6 +25,8 @@
 ##   Figure 2 (literature_shap_beeswarm): SHAP beeswarm, top genes, with member SD,
 ##     for CD4 and CD8 (HIV) and pDC and non-classical monocytes (COVID)
 ## Usage: Rscript plot_quasar_literature.R
+##        COVID_RUN=covid_atlas Rscript plot_quasar_literature.R   (COVID panels from the run trained on
+##        the benchmark's COVID atlas; written to figures_covid_atlas/ and tables_covid_atlas/)
 ## Output: <LIT_OUT_DIR>/figures/*.pdf|png|tiff and <LIT_OUT_DIR>/tables/*.csv
 
 options(stringsAsFactors = FALSE)
@@ -40,8 +42,10 @@ TOP_GENES <- as.integer(Sys.getenv("TOP_GENES", "20"))
 SHOW_P    <- !identical(toupper(Sys.getenv("SHOW_P", "TRUE")), "FALSE")
 SEED      <- 20261119L
 
-FIG_DIR <- file.path(OUT_DIR, "figures")
-TAB_DIR <- file.path(OUT_DIR, "tables")
+COVID_RUN <- Sys.getenv("COVID_RUN", "covid")
+RUN_TAG <- if (COVID_RUN == "covid") "" else paste0("_", COVID_RUN)
+FIG_DIR <- file.path(OUT_DIR, paste0("figures", RUN_TAG))
+TAB_DIR <- file.path(OUT_DIR, paste0("tables", RUN_TAG))
 dir.create(FIG_DIR, recursive = TRUE, showWarnings = FALSE)
 dir.create(TAB_DIR, recursive = TRUE, showWarnings = FALSE)
 
@@ -177,6 +181,17 @@ panel_hiv_ratio <- function(h) {
   p
 }
 
+## A level absent from the data gets no legend key in ggplot2 >= 4; one placeholder row
+## without y values per missing level keeps every key drawn.
+with_all_levels <- function(d, col, cols_na) {
+  miss <- setdiff(levels(d[[col]]), unique(as.character(d[[col]])))
+  if (!length(miss)) return(d)
+  extra <- d[rep(1L, length(miss)), , drop = FALSE]
+  extra[[col]] <- factor(miss, levels = levels(d[[col]]))
+  for (f in cols_na) extra[[f]] <- NA_real_
+  rbind(d, extra)
+}
+
 ## Per sample: does the whole interval lie on the HIV side of the control median
 ## (below it for CD4, above it for CD8)? Controls are classified the same way as the baseline rate.
 hiv_signature <- function(res) {
@@ -205,12 +220,13 @@ panel_hiv_intervals <- function(sig) {
   }))
   ci_levels <- c("Entirely on the HIV side of the control median", "Overlaps the control median")
   d$ci_class <- factor(ifelse(d$ci_beyond, ci_levels[1], ci_levels[2]), levels = ci_levels)
+  d <- with_all_levels(d, "ci_class", c("ci_lower", "ci_upper"))
   ref <- unique(d[, c("cell_label", "control_median")])
   ggplot(d, aes(x = rank)) +
     geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100), colour = "grey82", linewidth = 0.6) +
     geom_hline(data = ref, aes(yintercept = control_median * 100, linetype = "Control median"),
                colour = "grey20", linewidth = 0.5) +
-    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1.6, show.legend = TRUE) +
+    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1.6, na.rm = TRUE) +
     geom_point(aes(y = estimate * 100, fill = group), shape = 21, size = 1.6, colour = "black", stroke = 0.3) +
     facet_grid(cell_label ~ group, scales = "free", space = "free_x") +
     scale_colour_manual(values = setNames(c("#B2182B", "#C9C2E3"), ci_levels), name = "95% CI", drop = FALSE) +
@@ -272,7 +288,8 @@ metrics_box <- function(mt, ct) {
 
 panel_covid_groups <- function(cg, mt) {
   dodge <- position_dodge(width = 0.75)
-  cols <- lapply(c("pDC", "Mono_Nonclassical"), function(ct) {
+  shown <- intersect(c("pDC", "Mono_Nonclassical"), unique(cg$donor$cell_type))
+  cols <- lapply(shown, function(ct) {
     d <- cg$donor[cg$donor$cell_type == ct, ]
     d$value <- d$value * 100
     d$cell_label <- CELL_LABELS[[ct]]
@@ -284,7 +301,7 @@ panel_covid_groups <- function(cg, mt) {
       scale_fill_manual(values = SOURCE_COLOURS[c("QUASAR", "Flow cytometry")], name = NULL) +
       scale_colour_manual(values = c(QUASAR = "#1B1150", `Flow cytometry` = "#8A7A2A")) +
       scale_y_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis, expand = expansion(mult = c(0.05, 0.18))) +
-      labs(x = NULL, y = if (ct == "pDC") "Proportion of PBMCs (%), donor mean" else NULL) +
+      labs(x = NULL, y = if (ct == shown[1]) "Proportion of PBMCs (%), donor mean" else NULL) +
       base_theme()
     if (SHOW_P) {
       t <- cg$tests[cg$tests$cell_type == ct, ]
@@ -390,10 +407,11 @@ panel_ratio <- function(cr) {
   d <- do.call(rbind, lapply(split(d, d$group), function(x) { x <- x[order(x$ratio_quasar), ]; x$rank <- seq_len(nrow(x)); x }))
   ci_levels <- c("Entirely on the COVID side of the healthy median", "Overlaps the healthy median")
   d$ci_class <- factor(ifelse(d$ci_lower > ref, ci_levels[1], ci_levels[2]), levels = ci_levels)
+  d <- with_all_levels(d, "ci_class", c("ci_lower", "ci_upper"))
   ggplot(d, aes(x = rank)) +
     geom_linerange(aes(ymin = pi_lower, ymax = pi_upper), colour = "grey82", linewidth = 0.6) +
     geom_hline(aes(yintercept = ref, linetype = "Healthy median"), colour = "grey20", linewidth = 0.5) +
-    geom_linerange(aes(ymin = ci_lower, ymax = ci_upper, colour = ci_class), linewidth = 1.6, show.legend = TRUE) +
+    geom_linerange(aes(ymin = ci_lower, ymax = ci_upper, colour = ci_class), linewidth = 1.6, na.rm = TRUE) +
     geom_point(aes(y = ratio_flow, shape = "Flow cytometry"), colour = SOURCE_COLOURS[["Flow cytometry"]], size = 2.6,
                position = position_nudge(x = 0.32)) +
     geom_point(aes(y = ratio_quasar, fill = group), shape = 21, size = 1.8, colour = "black", stroke = 0.3) +
@@ -606,8 +624,8 @@ covid_composition <- function(res) {
   summ <- data.frame(
     quasar_share_on_flow_types = mean(rowSums(est[, flow_ct, drop = FALSE])),
     flow_measured_fraction = mean(rowSums(gt)),
-    quasar_other_T = mean(est[, "Other_T"] %||% NA_real_),
-    quasar_ungated = mean(est[, "Ungated"] %||% NA_real_),
+    quasar_other_T = if ("Other_T" %in% colnames(est)) mean(est[, "Other_T"]) else NA_real_,
+    quasar_ungated = if ("Ungated" %in% colnames(est)) mean(est[, "Ungated"]) else NA_real_,
     mean_abs_log2_level_ratio_raw = mean(abs(log2(cmp$mean_quasar_raw / cmp$mean_flow_raw))),
     mean_abs_log2_level_ratio_renorm = mean(abs(log2(cmp$mean_quasar_renorm / cmp$mean_flow_renorm))),
     mean_rmse_raw = mean(cmp$rmse_raw), mean_rmse_renorm = mean(cmp$rmse_renorm),
@@ -640,14 +658,15 @@ panel_renormalised <- function(cc) {
   d <- cc$comparison
   d$label <- factor(d$label, levels = unname(FLOW_LABELS[names(FLOW_LABELS) %in% d$cell_type]))
   rng <- range(100 * unlist(d[, c("mean_flow_raw", "mean_quasar_raw", "mean_flow_renorm", "mean_quasar_renorm")]))
+  renorm <- paste0("Renormalised to the ", nrow(d), " shared types")
   ggplot(d, aes(colour = label)) +
     geom_abline(slope = 1, intercept = 0, linetype = 2, colour = "grey40") +
     geom_segment(aes(x = 100 * mean_flow_raw, y = 100 * mean_quasar_raw,
                      xend = 100 * mean_flow_renorm, yend = 100 * mean_quasar_renorm),
                  arrow = grid::arrow(length = grid::unit(0.15, "cm")), linewidth = 0.4, alpha = 0.7) +
     geom_point(aes(100 * mean_flow_raw, 100 * mean_quasar_raw, shape = "Raw"), size = 2.4, fill = "white", stroke = 0.9) +
-    geom_point(aes(100 * mean_flow_renorm, 100 * mean_quasar_renorm, shape = "Renormalised to the 10 shared types"), size = 2.6) +
-    scale_shape_manual(values = c("Raw" = 21, "Renormalised to the 10 shared types" = 16), name = NULL) +
+    geom_point(aes(100 * mean_flow_renorm, 100 * mean_quasar_renorm, shape = renorm), size = 2.6) +
+    scale_shape_manual(values = setNames(c(21, 16), c("Raw", renorm)), name = NULL) +
     scale_colour_manual(values = setNames(FLOW_COLOURS[seq_along(levels(d$label))], levels(d$label)), name = NULL) +
     scale_x_log10(limits = rng, breaks = c(0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50), labels = plain_axis) +
     scale_y_log10(limits = rng, breaks = c(0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50), labels = plain_axis) +
@@ -750,8 +769,15 @@ beeswarm_pair <- function(shap, ct, title) {
 ## Build the figures
 ## ---------------------------------------------------------------------
 hiv <- read_result("hiv")
-covid <- read_result("covid")
-covid_cts <- c("pDC", "Mono_Nonclassical")
+covid <- read_result(COVID_RUN)
+## Flow types without a reference class (pDC, Baso in the atlas run) are dropped from the comparison
+if (!is.null(covid) && !is.null(covid$ground_truth)) {
+  shared <- intersect(colnames(covid$ground_truth), colnames(covid$cell_proportions))
+  dropped <- setdiff(colnames(covid$ground_truth), shared)
+  if (length(dropped)) message("Flow types without a QUASAR class in ", COVID_RUN, ": ", paste(dropped, collapse = ", "))
+  covid$ground_truth <- covid$ground_truth[, shared, drop = FALSE]
+}
+covid_cts <- intersect(c("pDC", "Mono_Nonclassical"), colnames(covid$ground_truth))
 panels <- list()
 
 if (!is.null(hiv)) {
