@@ -7,24 +7,21 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=48G
 #SBATCH --time=02:00:00
-#SBATCH --array=0-9
+#SBATCH --array=0-29
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# One QUASAR fit (defaults) per simulated repetition (30 repetitions -> tasks 0-29).
-# Composition-target data (create_simulated_data_composition.R), one array per kappa:
-#   CI_KAPPA=20  sbatch run_ci_benchmark/run_quasar_ci.sbatch
-#   CI_KAPPA=50  sbatch run_ci_benchmark/run_quasar_ci.sbatch
-#   CI_KAPPA=100 sbatch run_ci_benchmark/run_quasar_ci.sbatch
-# Without CI_KAPPA: the original teacher data (simulated_data_30rep).
-# Training-size sweep: add CI_N_TRAIN (fixed nested subset of the training mixtures), e.g.
-#   for n in 500 1000 2500 5000; do CI_KAPPA=50 CI_N_TRAIN=$n sbatch run_ci_benchmark/run_quasar_ci.sbatch; done
-#   output: output/quasar_comp_k50_n<N>  (all 10000 = the plain CI_KAPPA=50 run)
-# Existing results are refit by default; keep them with: OVERWRITE=FALSE CI_KAPPA=20 sbatch run_ci_benchmark/run_quasar_ci.sbatch
+# Default: exact-label suite, 3 functions x 10 refits = global tasks 0-29.
+# Generate data first. For a custom suite, set --array from exact_tasks.csv.
+# CI_N_TRAIN optionally selects a nested subset within each independent refit.
+# CI_SCENARIO selects one function; then task IDs are local repetitions 0..R-1.
+# Legacy noisy-label runs: set CI_DESIGN=lin/comp and CI_KAPPA explicitly,
+# and override --array to the old experiment's repetition count.
+# Existing matching results are skipped; OVERWRITE=TRUE explicitly refits them.
 
 set -euo pipefail
 
-export OVERWRITE="${OVERWRITE:-TRUE}"
+export OVERWRITE="${OVERWRITE:-FALSE}"
 
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
 export MKL_NUM_THREADS="${SLURM_CPUS_PER_TASK:-1}"
@@ -36,26 +33,34 @@ CODE=${PROJ}/bulk_deconvolution/proportion_decon_benchmark/run_ci_benchmark
 SIF=${PROJ}/bulk_deconvolution/code/container/r-torch.sif
 LOGDIR=${CODE}/slurm_logs
 
-export CI_DIR=${PROJ}/bulk_deconvolution/data/data_derived/benchmark_ci
+export CI_DIR="${CI_DIR:-${PROJ}/bulk_deconvolution/data/data_derived/benchmark_ci}"
 export CI_KAPPA="${CI_KAPPA:-}"
-export CI_DESIGN="${CI_DESIGN:-comp}"
+export CI_DESIGN="${CI_DESIGN:-exact}"
+export CI_SCENARIO="${CI_SCENARIO:-}"
 export CI_N_TRAIN="${CI_N_TRAIN:-0}"
 N_TAG=""
 if [[ "${CI_N_TRAIN}" != "0" ]]; then N_TAG="_n${CI_N_TRAIN}"; fi
-if [[ -n "${CI_OUT_TAG:-}" ]]; then N_TAG="${N_TAG}_${CI_OUT_TAG}"; fi
 EXTRA_ENV=()
 if [[ -n "${N_STEPS:-}" ]]; then EXTRA_ENV+=(--env "N_STEPS=${N_STEPS}"); fi
-if [[ -n "${CI_KAPPA}" ]]; then
+if [[ -n "${N_ENSEMBLE:-}" ]]; then EXTRA_ENV+=(--env "N_ENSEMBLE=${N_ENSEMBLE}"); fi
+if [[ "${CI_DESIGN}" == "exact" ]]; then
+  # R resolves each global task to its own scenario data and output directories.
+  if [[ -n "${CI_DATA_DIR:-}" ]]; then EXTRA_ENV+=(--env "CI_DATA_DIR=${CI_DATA_DIR}"); fi
+  if [[ -n "${CI_OUT_DIR:-}" ]]; then EXTRA_ENV+=(--env "CI_OUT_DIR=${CI_OUT_DIR}"); fi
+elif [[ -n "${CI_KAPPA}" ]]; then
   export CI_DATA_DIR=${CI_DIR}/simulated_data_${CI_DESIGN}_k${CI_KAPPA}
   export CI_OUT_DIR=${CI_DIR}/output/quasar_${CI_DESIGN}_k${CI_KAPPA}${N_TAG}
 else
   export CI_DATA_DIR=${CI_DIR}/simulated_data_30rep
   export CI_OUT_DIR=${CI_DIR}/output/quasar_30rep${N_TAG}
 fi
-export QUASAR_CODE_DIR=${PROJ}/bulk_deconvolution/code/quasar_method/quasar_workflow/R
+if [[ "${CI_DESIGN}" != "exact" ]]; then
+  EXTRA_ENV+=(--env "CI_DATA_DIR=${CI_DATA_DIR}" --env "CI_OUT_DIR=${CI_OUT_DIR}")
+fi
+export QUASAR_CODE_DIR="${QUASAR_CODE_DIR:-${PROJ}/bulk_deconvolution/code/quasar_method/quasar_workflow/R}"
 
 mkdir -p "${LOGDIR}"
-LOG=${LOGDIR}/${SLURM_JOB_NAME}${CI_KAPPA:+_${CI_DESIGN}_k${CI_KAPPA}}${N_TAG}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
+LOG=${LOGDIR}/${SLURM_JOB_NAME}_${CI_DESIGN}${CI_KAPPA:+_k${CI_KAPPA}}${N_TAG}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
 exec > "${LOG}" 2>&1
 
 module load cuda/12.6.2 apptainer
@@ -73,8 +78,8 @@ echo "Job:        ${SLURM_JOB_NAME} (${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID
 echo "Node:       $(hostname)"
 echo "GPU(s):     ${CUDA_VISIBLE_DEVICES:-none}"
 echo "Started:    $(date)"
-echo "Data:       ${CI_DATA_DIR}"
-echo "Output:     ${CI_OUT_DIR}"
+echo "Data:       ${CI_DATA_DIR:-resolved from exact_tasks.csv}"
+echo "Output:     ${CI_OUT_DIR:-resolved per scenario}"
 echo "Train size: ${CI_N_TRAIN} (0 = all)"
 echo "QUASAR:     ${QUASAR_CODE_DIR}"
 echo "Overwrite:  ${OVERWRITE}"
@@ -86,10 +91,11 @@ apptainer exec --nv \
   --bind "${CUDA_HOME}:${CUDA_HOME}" \
   --env OVERWRITE="${OVERWRITE}" \
   --env CI_DIR="${CI_DIR}" \
-  --env CI_DATA_DIR="${CI_DATA_DIR}" \
-  --env CI_OUT_DIR="${CI_OUT_DIR}" \
+  --env CI_DESIGN="${CI_DESIGN}" \
+  --env CI_SCENARIO="${CI_SCENARIO}" \
+  --env CI_KAPPA="${CI_KAPPA}" \
   --env CI_N_TRAIN="${CI_N_TRAIN}" \
-  ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
+  "${EXTRA_ENV[@]}" \
   --env QUASAR_CODE_DIR="${QUASAR_CODE_DIR}" \
   --env OMP_NUM_THREADS="${OMP_NUM_THREADS}" \
   --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \

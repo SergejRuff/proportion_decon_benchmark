@@ -1,6 +1,8 @@
 #!/usr/bin/env Rscript
 ## =====================================================================
-## Evaluate and plot the QUASAR CI/PI benchmark.
+## Default: exact-label known-function benchmark; see plot_exact_ci.R.
+## The implementation below the routing block is retained for legacy runs.
+## Legacy CI_KAPPA experiment:
 ##
 ## Truths (known by construction of the simulation):
 ##   CI target: f0(x), the frozen teacher mean (test_function_values.rds)
@@ -19,6 +21,13 @@
 ##   CI_DIR=/home/sergej/Schreibtisch/benchmark_ci Rscript plot_ci_benchmark.R
 ## Works with a partial set of repetitions (>= 2) and reports how many.
 ## =====================================================================
+## Default route: exact-label known-function experiment (no kappa).
+if (Sys.getenv("CI_DESIGN", if (nzchar(Sys.getenv("CI_KAPPA"))) "comp" else "exact") == "exact") {
+  script <- sub("^--file=", "", commandArgs()[grepl("^--file=", commandArgs())][1])
+  source(file.path(dirname(normalizePath(script)), "plot_exact_ci.R"))
+  quit(save = "no")
+}
+
 options(stringsAsFactors = FALSE)
 suppressPackageStartupMessages(library(ggplot2))
 

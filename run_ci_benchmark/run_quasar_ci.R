@@ -1,13 +1,14 @@
 #!/usr/bin/env Rscript
 ## =====================================================================
-## QUASAR CI/PI benchmark: fit QUASAR on one simulated repetition.
+## QUASAR CI/PI benchmark: fit one independent training-data repetition.
+## Default: exact-label suite created by create_simulated_data_linear.R.
+## Task IDs index exact_tasks.csv across all functions. Legacy noisy-label
+## data remain available with explicit CI_DESIGN=lin/comp and CI_KAPPA.
 ##
-## Data (from benchmark_ci/create_simulated_data.R):
-##   training expression (fixed) + repetition-specific noisy labels
-##   Dir(kappa * f0(x)), test expression (fixed), f0 = frozen teacher mean.
-##
-## Usage:  Rscript run_quasar_ci.R <task_id>     (zero-based, = Slurm array id)
-##         Rscript run_quasar_ci.R               (all repetitions in sequence)
+## Exact data: independent training compositions and paired expression x = S p;
+## fixed test expression with known f(x) = p, no added label noise.
+## Usage: Rscript run_quasar_ci.R <global_task_id>
+##        CI_SCENARIO=exact_mix0 Rscript run_quasar_ci.R  (all local repetitions)
 ##
 ## Output: <CI_OUT_DIR>/rds/rep_XXX.rds with point estimates, epistemic,
 ##         classical, model and Dirichlet (aleatoric) variance, CI and PI
@@ -18,22 +19,35 @@ suppressPackageStartupMessages(library(Matrix))
 
 PROJ      <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 CI_DIR    <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
-## CI_KAPPA selects a composition-target data set (create_simulated_data_composition.R);
-## without it the original teacher data set is used.
+## Explicit CI_KAPPA and CI_DESIGN=comp/lin select existing legacy data.
 KAPPA     <- Sys.getenv("CI_KAPPA", "")
-## CI_DESIGN: comp = true pseudobulk composition (create_simulated_data_composition.R),
-##            lin  = linear mixing of fixed signatures (create_simulated_data_linear.R)
-DESIGN    <- Sys.getenv("CI_DESIGN", "comp")
-## CI_N_TRAIN > 0 trains on a fixed random subset of that many training mixtures (same subset
-## for every repetition; smaller subsets are nested in larger ones), for the training-size sweep.
+DESIGN    <- Sys.getenv("CI_DESIGN", if (nzchar(KAPPA)) "comp" else "exact")
+## Subsets use the same nested row IDs, but compositions differ across refits.
 N_TRAIN   <- as.integer(Sys.getenv("CI_N_TRAIN", "0"))
+stopifnot(!is.na(N_TRAIN), N_TRAIN >= 0L)
 N_TAG     <- if (N_TRAIN > 0L) paste0("_n", N_TRAIN) else ""
-DATA_DIR  <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR,
-  if (nzchar(KAPPA)) paste0("simulated_data_", DESIGN, "_k", KAPPA) else "simulated_data_30rep"))
-OUT_DIR   <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR,
-  if (nzchar(KAPPA)) paste0("output/quasar_", DESIGN, "_k", KAPPA, N_TAG) else paste0("output/quasar_30rep", N_TAG)))
+args <- commandArgs(TRUE)
+task <- if (length(args)) args[[1]] else Sys.getenv("SLURM_ARRAY_TASK_ID", "")
+if (DESIGN == "exact") {
+  if (nzchar(KAPPA)) stop("Exact-label experiment does not use CI_KAPPA")
+  suite <- readRDS(file.path(CI_DIR, "exact_suite.rds"))
+  scenario <- Sys.getenv("CI_SCENARIO", "")
+  if (!nzchar(scenario)) {
+    if (!nzchar(task)) stop("Supply a global task ID from exact_tasks.csv, or set CI_SCENARIO to fit all its repetitions")
+    job <- suite$jobs[suite$jobs$task_id == as.integer(task), , drop = FALSE]
+    if (nrow(job) != 1L || anyNA(job)) stop("Invalid suite task ID: ", task)
+    scenario <- job$scenario
+    task <- as.character(job$repetition_task_id)
+  }
+  if (!scenario %in% suite$scenarios) stop("Unknown CI_SCENARIO: ", scenario)
+  suffix <- scenario
+} else {
+  suffix <- if (nzchar(KAPPA)) paste0(DESIGN, "_k", KAPPA) else "30rep"
+}
+DATA_DIR <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR, paste0("simulated_data_", suffix)))
+OUT_DIR <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, "output", paste0("quasar_", suffix, N_TAG)))
 CODE_DIR  <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/quasar_workflow/R"))
-OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "TRUE")), "TRUE")
+OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "FALSE")), "TRUE")
 
 ## QUASAR defaults: everything not listed here is quasar()'s own default
 ## (ci = 0.95, n_sim, normalization, gene filtering, MixUp + gated OT alignment, ...).
@@ -73,6 +87,9 @@ align <- function(x, rows, cols, label) {
 manifest_path <- file.path(DATA_DIR, "manifest.rds")
 if (!file.exists(manifest_path)) stop("Manifest not found: ", manifest_path)
 manifest     <- readRDS(manifest_path)
+exact <- identical(manifest$design, "exact_linear")
+if ((DESIGN == "exact") != exact) stop("Selected design does not match data manifest")
+if (exact && !identical(manifest$scenario, scenario)) stop("Selected scenario does not match data manifest")
 manifest_md5 <- md5(manifest_path)
 
 for (f in names(manifest$shared_md5)) {
@@ -86,8 +103,6 @@ invisible(lapply(src_files, function(f) suppressPackageStartupMessages(sys.sourc
 if (!exists("quasar", mode = "function")) stop("QUASAR code does not define quasar()")
 source_md5 <- setNames(md5(src_files), basename(src_files))
 
-args <- commandArgs(TRUE)
-task <- if (length(args)) args[[1]] else Sys.getenv("SLURM_ARRAY_TASK_ID", "")
 rows <- seq_len(nrow(manifest$repetitions))
 if (nzchar(task)) {
   task_id <- suppressWarnings(as.integer(task))
@@ -95,17 +110,20 @@ if (nzchar(task)) {
   rows <- which(manifest$repetitions$task_id == task_id)
 }
 
-train_expression <- readRDS(file.path(DATA_DIR, "training_expression.rds"))
+if (!exact) train_expression <- readRDS(file.path(DATA_DIR, "training_expression.rds"))
 train_samples <- manifest$training_samples
 if (N_TRAIN > 0L) {
   if (N_TRAIN > length(train_samples)) stop("CI_N_TRAIN = ", N_TRAIN, " exceeds the ", length(train_samples), " training mixtures")
   set.seed((if (!is.null(manifest$config$seed)) manifest$config$seed else 1L) + 424242L)
   order_all <- sample.int(length(train_samples))
   train_samples <- train_samples[sort(order_all[seq_len(N_TRAIN)])]
-  if (!all(train_samples %in% colnames(train_expression))) stop("Training expression lacks manifest samples")
-  train_expression <- train_expression[, train_samples, drop = FALSE]
+  if (!exact) {
+    if (!all(train_samples %in% colnames(train_expression))) stop("Training expression lacks manifest samples")
+    train_expression <- train_expression[, train_samples, drop = FALSE]
+  }
 }
 test_expression  <- readRDS(file.path(DATA_DIR, "test_expression.rds"))
+if (exact) signatures <- readRDS(file.path(DATA_DIR, "signatures.rds"))
 
 if (requireNamespace("torch", quietly = TRUE)) {
   torch::torch_set_num_threads(max(1L, as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "1"))))
@@ -135,7 +153,7 @@ for (i in rows) {
     if (!identical(old$source_md5, source_md5)) {
       f_all   <- union(names(old$source_md5), names(source_md5))
       changed <- f_all[vapply(f_all, function(f)
-        !identical(old$source_md5[f][[1]], source_md5[f][[1]]), logical(1))]
+        !identical(old$source_md5[f], source_md5[f]), logical(1))]
       added   <- setdiff(names(source_md5), names(old$source_md5))
       removed <- setdiff(names(old$source_md5), names(source_md5))
       changed <- setdiff(changed, c(added, removed))
@@ -169,6 +187,12 @@ for (i in rows) {
   labels <- labels[train_samples, , drop = FALSE]
   if (any(labels < 0) || any(abs(rowSums(labels) - 1) > 1e-6)) stop("Invalid simulated proportions")
 
+  if (exact) {
+    train_expression <- signatures %*% t(labels) * manifest$config$cells
+    if (!identical(colnames(train_expression), train_samples) ||
+        !identical(rownames(train_expression), manifest$genes)) stop("Training expression names differ from manifest")
+    if (any(!is.finite(train_expression)) || any(train_expression < 0)) stop("Invalid training expression")
+  }
   ref <- list(bulk_expression_profiles = train_expression, ground_truth_proportions = labels)
 
   cat("Fitting ", name, " (seed ", row$fit_seed, ") at ", format(Sys.time()), "\n", sep = "")
@@ -186,7 +210,10 @@ for (i in rows) {
     simulation_seed = row$simulation_seed,
     n_members       = length(fit$pred_per_member),
     n_train         = length(train_samples),
-    kappa           = manifest$kappa,
+    kappa           = if (exact) NA_real_ else manifest$kappa,
+    design          = manifest$design,
+    scenario        = manifest$scenario,
+    signature_mix   = manifest$signature_mix,
     ci_level        = if (!is.null(fit$ci)) fit$ci else eval(formals(quasar)$ci),
     manifest_md5    = manifest_md5,
     source_md5      = source_md5,
