@@ -3,19 +3,17 @@
 ##   Figure 1 (literature_validation_grid):
 ##     A  HIV: per-sample CD4/CD8 ratio vs the reported group medians (IQR), one-sample
 ##        Wilcoxon signed-rank test of log ratio against the log reported median
-##     B  HIV estimation plot: per-sample CD4 and CD8 estimates with 95% CI (coloured below / overlapping /
-##        above the control median), and the HIV-minus-control difference of medians as a bootstrap
-##        distribution with 95% interval (donors resampled, samples drawn from their CI)
+##     B  HIV forest plot: per-sample CD4 and CD8 estimates with 95% CI as difference to the control
+##        median (percentage points); CI blue / grey / red = below / overlapping / above the control median
 ##     C  COVID-19, two PBMC bulk cohorts (GSE152418, GSE161918): NK cells and lymphocytes
 ##        (CD4 + CD8 + NK + B; lymphopenia) as log2 ratio to the healthy median of the same cohort, by
 ##        severity (healthy, moderate, severe, critical = ICU); all pairwise comparisons, one-sided van
 ##        Elteren tests (Wilcoxon stratified by cohort x sequencing batch) in the reported direction
 ##        (lower with higher severity) on donor means; * p < 0.05, ** p < 0.01, *** p < 0.001 (bold:
 ##        p < 0.05); Holm-adjusted p-values in the table
-##     D  COVID-19 estimation plot in percentage points relative to each cohort's healthy median: NK cells and
-##        lymphocytes per sample with 95% CI by severity, and the moderate / severe / critical minus
-##        healthy differences of medians as bootstrap distributions with 95% intervals. Lymphocyte CIs
-##        combine the CD4, CD8, NK and B intervals (normal approximation, cell types treated as independent)
+##     D  COVID-19 forest plot: NK cells and lymphocytes per sample with 95% CI as difference to the
+##        healthy median of the same cohort (percentage points), by severity; CI colours as in B.
+##        Lymphocyte CIs combine the CD4, CD8, NK and B intervals (normal approximation, independent)
 ##   Figure 2 (literature_shap_beeswarm): SHAP beeswarm, top genes, with member SD,
 ##     for CD4 and CD8 (HIV) and NK cells (first COVID-19 cohort with SHAP)
 ## Usage: Rscript plot_quasar_literature.R
@@ -201,84 +199,33 @@ hiv_signature <- function(res) {
   list(data = d, rates = rates)
 }
 
-## Estimation plot (B, D). Left: every sample with its 95% CI, groups side by side on a shared axis,
-## samples ordered by estimate within a group; the CI is coloured by its position relative to the
-## reference (below / overlaps / above). Right: the group difference to the reference group as a
-## bootstrap distribution with median and 95% interval. Each bootstrap replicate resamples donors within
-## each group and draws every sample from N(estimate, SE of its 95% CI), so the effect carries both the
-## spread between donors and the per-sample model uncertainty.
-CALL_LEVELS <- c("CI below reference", "CI overlaps reference", "CI above reference")
-CALL_COLOURS <- c("CI below reference" = "#2166AC", "CI overlaps reference" = "grey78", "CI above reference" = "#B2182B")
+## Forest plot (B, D): one row per sample, x = difference of the estimate to the reference median in
+## percentage points with the 95% CI; samples sorted by estimate within each group, groups stacked
+## vertically with equal row height. CI colour: whole CI below the reference (blue), overlapping it
+## (grey), whole CI above it (red); point fill = group. No legend (described in the figure legend).
+CALL_COLOURS <- c(below = "#2166AC", overlaps = "grey75", above = "#B2182B")
 
-estimation_panel <- function(d, group_levels, ref_group, fill_values, y_label, effect_label, n_boot = 4000L) {
-  z <- stats::qnorm(0.975)
+forest_panel <- function(d, group_levels, fill_values, x_label) {
   d$group <- factor(d$group, levels = group_levels)
-  d$se <- (d$hi - d$lo) / (2 * z)
-  d$call <- factor(ifelse(d$hi < d$ref, CALL_LEVELS[1], ifelse(d$lo > d$ref, CALL_LEVELS[3], CALL_LEVELS[2])), levels = CALL_LEVELS)
-  d <- do.call(rbind, lapply(split(d, list(d$panel, d$group), drop = TRUE), function(x) {
-    x$x <- as.numeric(x$group[1]) + (rank(x$estimate, ties.method = "first") - (nrow(x) + 1) / 2) / nrow(x) * 0.72
-    x
-  }))
-  d <- with_all_levels(d, "call", c("lo", "hi", "estimate"))
-  ref <- unique(d[!is.na(d$ref), c("panel", "ref")])
-  left <- ggplot(d, aes(x = x)) +
-    geom_hline(data = ref, aes(yintercept = ref, linetype = "Reference median"), colour = "grey20", linewidth = 0.5) +
-    geom_linerange(aes(ymin = lo, ymax = hi, colour = call), linewidth = 0.6, na.rm = TRUE) +
-    geom_point(aes(y = estimate, fill = group), shape = 21, size = 1.3, stroke = 0.2, colour = "black", na.rm = TRUE) +
-    facet_wrap(~panel, nrow = 1, scales = "free_y") +
-    scale_x_continuous(breaks = seq_along(group_levels), labels = group_levels, expand = expansion(add = 0.45)) +
-    scale_colour_manual(values = CALL_COLOURS, breaks = CALL_LEVELS, name = "95% CI", drop = FALSE) +
-    scale_fill_manual(values = fill_values, guide = "none") +
-    scale_linetype_manual(values = c("Reference median" = "22"), labels = paste0(ref_group, " median"), name = NULL) +
-    scale_y_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis) +
-    labs(x = NULL, y = y_label) +
-    guides(colour = guide_legend(order = 1, nrow = 1), linetype = guide_legend(order = 2)) +
-    base_theme() +
-    theme(panel.grid.major.x = element_blank(), panel.grid.minor.x = element_blank(), axis.ticks.x = element_blank())
   d <- d[!is.na(d$estimate), , drop = FALSE]
-  set.seed(SEED)
-  boot <- do.call(rbind, lapply(split(d, d$panel, drop = TRUE), function(x) {
-    ## n_boot replicates of the group median: sample-level draws from N(estimate, se), averaged per
-    ## donor, donors resampled with replacement
-    draw <- function(g) {
-      xg <- x[x$group == g, , drop = FALSE]
-      donor <- as.integer(factor(xg$donor))
-      w <- outer(donor, seq_len(max(donor)), "==") * 1
-      w <- sweep(w, 2, colSums(w), "/")
-      noise <- matrix(stats::rnorm(n_boot * nrow(xg), rep(xg$estimate, each = n_boot), rep(xg$se, each = n_boot)), n_boot)
-      means <- noise %*% w
-      pick <- matrix(sample.int(ncol(means), n_boot * ncol(means), replace = TRUE), n_boot)
-      apply(matrix(means[cbind(rep(seq_len(n_boot), ncol(pick)), c(pick))], n_boot), 1, stats::median)
-    }
-    others <- setdiff(group_levels, ref_group)
-    do.call(rbind, lapply(others, function(g) {
-      v <- draw(g) - draw(ref_group)
-      data.frame(panel = x$panel[1], comparison = paste(g, "vs", ref_group), diff = v)
-    }))
-  }))
-  boot$comparison <- factor(boot$comparison, levels = rev(paste(setdiff(group_levels, ref_group), "vs", ref_group)))
-  summ <- do.call(rbind, lapply(split(boot, list(boot$panel, boot$comparison), drop = TRUE), function(b)
-    data.frame(panel = b$panel[1], comparison = b$comparison[1], median = stats::median(b$diff),
-               lower = unname(stats::quantile(b$diff, 0.025)), upper = unname(stats::quantile(b$diff, 0.975)),
-               share_same_sign = mean(sign(b$diff) == sign(stats::median(b$diff))))))
-  summ$excludes_zero <- factor(summ$lower > 0 | summ$upper < 0, levels = c(TRUE, FALSE))
-  summ_plot <- with_all_levels(summ, "excludes_zero", c("median", "lower", "upper"))
-  right <- ggplot(boot, aes(x = diff, y = comparison)) +
-    geom_vline(xintercept = 0, linetype = 2, colour = "grey30") +
-    geom_violin(aes(fill = comparison), scale = "width", width = 0.85, colour = NA, alpha = 0.35, orientation = "y") +
-    geom_errorbar(data = summ, aes(xmin = lower, xmax = upper, y = comparison), inherit.aes = FALSE,
-                  width = 0, linewidth = 1.1, orientation = "y") +
-    geom_point(data = summ_plot, aes(x = median, y = comparison, shape = excludes_zero), inherit.aes = FALSE, size = 2.4, na.rm = TRUE) +
-    facet_wrap(~panel, ncol = 1, scales = "free_x") +
-    scale_fill_manual(values = stats::setNames(rep_len(fill_values[setdiff(group_levels, ref_group)], nlevels(boot$comparison)),
-                                               paste(setdiff(group_levels, ref_group), "vs", ref_group)), guide = "none") +
-    scale_shape_manual(values = c(`TRUE` = 16, `FALSE` = 1), breaks = c("TRUE", "FALSE"),
-                       labels = c("excludes 0", "includes 0"), name = "Effect 95%\ninterval", drop = FALSE) +
-    scale_x_continuous(breaks = scales::breaks_extended(n = 5), labels = plain_axis) +
-    labs(x = effect_label, y = NULL) +
+  d$est_d <- d$estimate - d$ref; d$lo_d <- d$lo - d$ref; d$hi_d <- d$hi - d$ref
+  d$call <- factor(ifelse(d$hi_d < 0, "below", ifelse(d$lo_d > 0, "above", "overlaps")), levels = names(CALL_COLOURS))
+  d <- d[order(d$panel, d$group, d$est_d), , drop = FALSE]
+  d$row <- ave(seq_len(nrow(d)), d$panel, d$group, FUN = seq_along)
+  ggplot(d, aes(y = row)) +
+    geom_vline(xintercept = 0, linetype = 2, colour = "grey20", linewidth = 0.4) +
+    geom_linerange(aes(xmin = lo_d, xmax = hi_d, colour = call), linewidth = 0.45) +
+    geom_point(aes(x = est_d, fill = group), shape = 21, size = 1.2, stroke = 0.2, colour = "black") +
+    facet_grid(group ~ panel, scales = "free", space = "free_y", switch = "y") +
+    scale_colour_manual(values = CALL_COLOURS) +
+    scale_fill_manual(values = fill_values) +
+    scale_x_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis) +
+    scale_y_continuous(expand = expansion(add = 0.8)) +
+    labs(x = x_label, y = NULL) +
     base_theme() +
-    theme(panel.grid.major.y = element_blank())
-  list(plot = wrap_elements(full = left + right + plot_layout(widths = c(2.2, 1))), effects = summ)
+    theme(legend.position = "none", axis.text.y = element_blank(), axis.ticks.y = element_blank(),
+          panel.grid.major.y = element_blank(), panel.grid.minor = element_blank(),
+          strip.placement = "outside", panel.spacing.y = unit(3, "pt"))
 }
 
 panel_hiv_intervals <- function(sig) {
@@ -286,8 +233,8 @@ panel_hiv_intervals <- function(sig) {
   d <- data.frame(panel = factor(CELL_LABELS[x$cell_type], levels = CELL_LABELS[c("CD4", "CD8")]),
                   group = as.character(x$group), donor = x$sample,
                   estimate = 100 * x$estimate, lo = 100 * x$ci_lower, hi = 100 * x$ci_upper, ref = 100 * x$control_median)
-  estimation_panel(d, c("Control", "HIV"), "Control", GROUP_COLOURS[c("Control", "HIV")],
-                   y_label = "Estimated proportion (%)", effect_label = "HIV minus control\n(percentage points)")
+  forest_panel(d, c("Control", "HIV"), GROUP_COLOURS[c("Control", "HIV")],
+               x_label = "Difference to the control median (percentage points)")
 }
 
 ## ---------------------------------------------------------------------
@@ -479,9 +426,8 @@ panel_covid_intervals <- function(d) {
   dd <- data.frame(panel = factor(CELL_LABELS[x$cell_type], levels = CELL_LABELS[COVID_SHOW]),
                    group = as.character(x$severity), donor = x$donor,
                    estimate = pp(x$estimate), lo = pp(x$ci_lower), hi = pp(x$ci_upper), ref = 0)
-  estimation_panel(dd, SEVERITY_LEVELS, "Healthy", SEVERITY_COLOURS,
-                   y_label = "Difference to the healthy median of the cohort (percentage points)",
-                   effect_label = "Difference to healthy\n(percentage points)")
+  forest_panel(dd, SEVERITY_LEVELS, SEVERITY_COLOURS,
+               x_label = "Difference to the healthy median of the cohort (percentage points)")
 }
 
 ## ---------------------------------------------------------------------
@@ -589,10 +535,7 @@ if (!is.null(hiv)) {
   save_table(sig$rates, "hiv_ci_beyond_control_median")
   save_table(sig$data, "hiv_ci_beyond_control_median_per_sample")
   print(sig$rates, digits = 3, row.names = FALSE)
-  hiv_est <- panel_hiv_intervals(sig)
-  save_table(hiv_est$effects, "hiv_effect_bootstrap")
-  print(hiv_est$effects, digits = 3, row.names = FALSE)
-  panels$B <- hiv_est$plot
+  panels$B <- panel_hiv_intervals(sig)
   print(h$tests)
 }
 
@@ -616,20 +559,17 @@ if (length(covid_res)) {
   print(ct_tests[, c("cohort", "cell_type", "n_healthy_donors", "n_severe_critical_donors",
                      "median_log2_vs_healthy_severe_critical", "p_severe_critical", "p_all_covid")], digits = 3, row.names = FALSE)
   panels$C <- panel_covid_severity(cd, pw)
-  covid_est <- panel_covid_intervals(cd)
-  save_table(covid_est$effects, "covid_effect_bootstrap")
-  print(covid_est$effects, digits = 3, row.names = FALSE)
-  panels$D <- covid_est$plot
+  panels$D <- panel_covid_intervals(cd)
 }
 
 if (length(panels)) {
   layout <- list()
-  if (!is.null(panels$A)) layout$hiv <- panels$A + panels$B + plot_layout(widths = c(1, 2))
-  if (!is.null(panels$C)) layout$covid <- panels$C + panels$D + plot_layout(widths = c(1, 1.5))
+  if (!is.null(panels$A)) layout$hiv <- panels$A + panels$B + plot_layout(widths = c(1, 1.6))
+  if (!is.null(panels$C)) layout$covid <- panels$C + panels$D + plot_layout(widths = c(1, 1.3))
   fig <- wrap_plots(layout, ncol = 1, heights = if (length(layout) == 2) c(1, 1) else 1) +
     plot_annotation(tag_levels = "A") &
     theme(plot.tag = element_text(face = "bold", size = 13))
-  save_figure(fig, "literature_validation_grid", width = 16, height = if (length(layout) == 2) 13 else 6.5)
+  save_figure(fig, "literature_validation_grid", width = 16, height = if (length(layout) == 2) 16 else 8)
 }
 
 shap_cells <- list()
