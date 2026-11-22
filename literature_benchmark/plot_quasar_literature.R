@@ -586,7 +586,7 @@ if (length(shap_cells)) {
   n_sc <- length(shap_cells)
   design <- do.call(c, lapply(seq_len(n_sc), function(k) {
     l <- if (k == n_sc && n_sc %% 2 == 1) 2 else if (k %% 2 == 1) 1 else 3
-    area(t = ceiling(k / 2), l = l, b = ceiling(k / 2), r = l + 1)
+    patchwork::area(t = ceiling(k / 2), l = l, b = ceiling(k / 2), r = l + 1)
   }))
   fig2 <- wrap_plots(lapply(shap_cells, `[[`, "plot")) +
     plot_layout(design = design, guides = "collect") &
