@@ -25,8 +25,6 @@
 ##   Figure 2 (literature_shap_beeswarm): SHAP beeswarm, top genes, with member SD,
 ##     for CD4 and CD8 (HIV) and pDC and non-classical monocytes (COVID)
 ## Usage: Rscript plot_quasar_literature.R
-##        COVID_RUN=covid_atlas Rscript plot_quasar_literature.R   (COVID panels from the run trained on
-##        the benchmark's COVID atlas; written to figures_covid_atlas/ and tables_covid_atlas/)
 ## Output: <LIT_OUT_DIR>/figures/*.pdf|png|tiff and <LIT_OUT_DIR>/tables/*.csv
 
 options(stringsAsFactors = FALSE)
@@ -42,10 +40,9 @@ TOP_GENES <- as.integer(Sys.getenv("TOP_GENES", "20"))
 SHOW_P    <- !identical(toupper(Sys.getenv("SHOW_P", "TRUE")), "FALSE")
 SEED      <- 20261119L
 
-COVID_RUN <- Sys.getenv("COVID_RUN", "covid")
-RUN_TAG <- if (COVID_RUN == "covid") "" else paste0("_", COVID_RUN)
-FIG_DIR <- file.path(OUT_DIR, paste0("figures", RUN_TAG))
-TAB_DIR <- file.path(OUT_DIR, paste0("tables", RUN_TAG))
+COVID_RUN <- "covid_atlas"
+FIG_DIR <- file.path(OUT_DIR, "figures")
+TAB_DIR <- file.path(OUT_DIR, "tables")
 dir.create(FIG_DIR, recursive = TRUE, showWarnings = FALSE)
 dir.create(TAB_DIR, recursive = TRUE, showWarnings = FALSE)
 

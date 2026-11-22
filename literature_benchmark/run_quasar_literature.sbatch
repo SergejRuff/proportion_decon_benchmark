@@ -6,13 +6,13 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=128G
 #SBATCH --time=10:00:00
-#SBATCH --array=0-2
+#SBATCH --array=0-1
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Task 0 = covid (Liu et al., Liu CITE-seq reference), task 1 = hiv (GSE199911),
-# task 2 = covid_atlas (Liu test bulk, benchmark COVID atlas matched + healthy pseudobulks). QUASAR defaults with SHAP on.
-# Only the atlas run:  sbatch --array=2 run_quasar_literature.sbatch
+# Task 0 = covid_atlas (Liu et al. bulk, COVID immune atlas reference, MT/RPL/RPS genes removed),
+# task 1 = hiv (GSE199911). QUASAR defaults with SHAP on.
+# Only COVID:  sbatch --array=0 run_quasar_literature.sbatch
 # Submit from anywhere:  sbatch run_quasar_literature.sbatch
 # Replace existing results: OVERWRITE=TRUE sbatch run_quasar_literature.sbatch
 # Proportions/CI/PI are saved before SHAP starts. Skip SHAP: RUN_SHAP=FALSE sbatch ...

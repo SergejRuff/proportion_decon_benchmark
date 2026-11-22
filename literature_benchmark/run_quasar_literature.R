@@ -1,10 +1,11 @@
 #!/usr/bin/env Rscript
 ## QUASAR with SHAP on the two literature cohorts.
-##   task 0 = covid (Liu et al. 2021, GSE161918; flow ground truth for 10 cell types)
+##   task 0 = covid_atlas (Liu et al. 2021, GSE161918: 21 bulk samples with flow ground truth for
+##            10 cell types; trained on the benchmark's COVID immune atlas pseudobulks, matched COVID
+##            train_bulk.rds + healthy train_healthy_pb.RDS concatenated on shared genes; atlas classes
+##            renamed to Liu's names, see ATLAS_TO_LIU; mitochondrial (MT-) and ribosomal (RPL/RPS)
+##            genes removed via QUASAR's remove_gene_groups)
 ##   task 1 = hiv   (GSE199911; group-level CD4/CD8 ratios from the paper, no per-sample truth)
-##   task 2 = covid_atlas (Liu test bulk as in task 0, but trained on the benchmark's COVID
-##            immune atlas pseudobulks: matched COVID train_bulk.rds + healthy train_healthy_pb.RDS,
-##            concatenated on shared genes; atlas classes renamed to Liu's names, see ATLAS_TO_LIU)
 ## Usage: Rscript run_quasar_literature.R <task id or dataset name>
 ## Output: <LIT_OUT_DIR>/<dataset>/quasar_fit.rds (full fit), quasar_result.rds (slim result
 ##         for plotting), quasar_shap.rds and predictions/*.tsv
@@ -27,13 +28,12 @@ SEED      <- 20261119L
 ATLAS_DIR <- Sys.getenv("LIT_ATLAS_DIR", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles"))
 
 DATASETS <- list(
-  covid = list(train = file.path("covid", "liu_training_bulk.rds"),
-               test  = file.path("covid", "liu_test_data.rds")),
-  hiv   = list(train = file.path("hiv", "hiv_training_bulk.rds"),
-               test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds")),
   covid_atlas = list(train = c(covid   = file.path(ATLAS_DIR, "train_bulk.rds"),
                                healthy = file.path(ATLAS_DIR, "train_healthy_pb.RDS")),
-                     test  = file.path("covid", "liu_test_data.rds"))
+                     test  = file.path("covid", "liu_test_data.rds"),
+                     remove_gene_groups = list(mt = "^MT-", rib = c("^RPL", "^RPS"))),
+  hiv   = list(train = file.path("hiv", "hiv_training_bulk.rds"),
+               test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds"))
 )
 
 ## Atlas class names -> Liu flow names (Plasmablast and Platelets have no flow gate)
@@ -46,7 +46,7 @@ log_msg <- function(...) message("[", format(Sys.time(), "%H:%M:%S"), "] ", ...)
 
 args <- commandArgs(trailingOnly = TRUE)
 task <- if (length(args)) args[[1]] else Sys.getenv("SLURM_ARRAY_TASK_ID", "")
-if (!nzchar(task)) stop("Give a task id (0 = covid, 1 = hiv) or a dataset name")
+if (!nzchar(task)) stop("Give a task id (0 = covid_atlas, 1 = hiv) or a dataset name")
 ds <- if (task %in% names(DATASETS)) task else names(DATASETS)[as.integer(task) + 1L]
 if (is.na(ds)) stop("Invalid task: ", task)
 
@@ -98,6 +98,7 @@ resolve <- function(p) { out <- ifelse(startsWith(p, "/"), p, file.path(DATA_DIR
 train_path <- resolve(DATASETS[[ds]]$train)
 test_path  <- resolve(DATASETS[[ds]]$test)
 for (p in c(train_path, test_path)) if (!file.exists(p)) stop("Missing input: ", p)
+remove_gene_groups <- DATASETS[[ds]]$remove_gene_groups
 
 test <- readRDS(test_path)
 expr <- as.matrix(test$bulk_expression_profiles)
@@ -128,7 +129,7 @@ if (length(train_path) == 1L) {
   log_msg("Concatenated ", length(parts), " training sets on ", length(genes), " shared genes")
   rm(parts)
 }
-if (ds == "covid_atlas") {
+if (startsWith(ds, "covid_atlas")) {
   miss <- setdiff(colnames(ref$ground_truth_proportions), names(ATLAS_TO_LIU))
   if (length(miss)) stop("No Liu name for atlas classes: ", paste(miss, collapse = ", "))
   colnames(ref$ground_truth_proportions) <- unname(ATLAS_TO_LIU[colnames(ref$ground_truth_proportions)])
@@ -157,7 +158,9 @@ if (train_subset > 0L && train_subset < ncol(ref$bulk_expression_profiles)) {
 }
 
 started <- Sys.time()
-fit <- do.call(quasar, c(list(expr, ref = ref, shap = FALSE, seed_num = SEED), overrides))
+if (!is.null(remove_gene_groups))
+  log_msg("Removing gene groups: ", paste(names(remove_gene_groups), sapply(remove_gene_groups, paste, collapse = "|"), sep = " = ", collapse = "; "))
+fit <- do.call(quasar, c(list(expr, ref = ref, shap = FALSE, seed_num = SEED, remove_gene_groups = remove_gene_groups), overrides))
 runtime <- as.numeric(difftime(Sys.time(), started, units = "mins"))
 log_msg("QUASAR fit finished in ", round(runtime, 1), " min")
 rm(ref)
@@ -170,7 +173,7 @@ needed <- c("cell_proportions", "ci_lower", "ci_upper", "pi_lower", "pi_upper")
 if (length(setdiff(needed, fields))) stop("QUASAR result lacks: ", paste(setdiff(needed, fields), collapse = ", "))
 mats <- lapply(fit[fields], as_samples_by_celltypes, samples = samples)
 
-if (ds %in% c("covid", "covid_atlas")) {
+if (startsWith(ds, "covid")) {
   le <- test$literature_expectations
   sample_metadata <- le$sample_metadata[samples, , drop = FALSE]
   ground_truth <- as.matrix(test$ground_truth_proportions)[samples, , drop = FALSE]
@@ -199,6 +202,7 @@ result <- c(mats, list(
   runtime_min = runtime,
   inputs = c(train = train_path, test = test_path),
   input_md5 = unname(tools::md5sum(c(train_path, test_path))),
+  remove_gene_groups = remove_gene_groups,
   quasar_source_md5 = setNames(unname(tools::md5sum(src)), basename(src)),
   session = utils::capture.output(sessionInfo())
 ))
