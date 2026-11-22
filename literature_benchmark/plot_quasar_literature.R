@@ -582,8 +582,14 @@ if (length(covid_shap)) for (ct in "NK")
 if (length(shap_cells)) {
   tab <- do.call(rbind, Map(function(k, x) cbind(cohort = sub("_.*$", "", k), x$table), names(shap_cells), shap_cells))
   save_table(tab, "shap_top_genes")
-  fig2 <- wrap_plots(lapply(shap_cells, `[[`, "plot"), ncol = 2) +
-    plot_layout(guides = "collect") &
+  ## two plots per row on a 4-column grid (each spans 2 columns); an unpaired last plot is centred
+  n_sc <- length(shap_cells)
+  design <- do.call(c, lapply(seq_len(n_sc), function(k) {
+    l <- if (k == n_sc && n_sc %% 2 == 1) 2 else if (k %% 2 == 1) 1 else 3
+    area(t = ceiling(k / 2), l = l, b = ceiling(k / 2), r = l + 1)
+  }))
+  fig2 <- wrap_plots(lapply(shap_cells, `[[`, "plot")) +
+    plot_layout(design = design, guides = "collect") &
     theme(legend.position = "bottom", legend.direction = "horizontal", legend.box = "horizontal")
   save_figure(fig2, "literature_shap_beeswarm", width = 15, height = 6 * ceiling(length(shap_cells) / 2) + 1.2)
 }
