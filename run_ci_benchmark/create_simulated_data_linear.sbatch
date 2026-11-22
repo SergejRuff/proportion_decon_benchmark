@@ -8,9 +8,9 @@
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Exact-label known-function simulation; default 3 signature settings x 10 refits.
+# Exact-label known-function simulation; three distinct functions, 10 refits total (4/3/3).
 # Submit from run_ci_benchmark/: sbatch create_simulated_data_linear.sbatch
-# The simulator writes exact_tasks.csv; default fitting array is 0-29.
+# The simulator writes exact_tasks.csv; default fitting array is 0-9.
 
 set -euo pipefail
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
@@ -21,18 +21,17 @@ mkdir -p "${LOGDIR}"
 exec > "${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_JOB_ID}.log" 2>&1
 
 export CI_DIR="${CI_DIR:-${PROJ}/bulk_deconvolution/data/data_derived/benchmark_ci}"
-export CI_SIGNATURE_MIXES="${CI_SIGNATURE_MIXES:-0,0.5,0.9}"
-export CI_N_REPETITIONS="${CI_N_REPETITIONS:-10}"
+export CI_N_RUNS="${CI_N_RUNS:-10}"
 export CI_N_TRAIN_SIM="${CI_N_TRAIN_SIM:-10000}"
 export CI_N_TEST_SIM="${CI_N_TEST_SIM:-1000}"
 export CI_SIM_SEED="${CI_SIM_SEED:-20261122}"
 EXTRA_ENV=()
 if [[ -n "${COVID_TRAIN_FILE:-}" ]]; then EXTRA_ENV+=(--env "COVID_TRAIN_FILE=${COVID_TRAIN_FILE}"); fi
-echo "Started: $(date)  signature mixes=${CI_SIGNATURE_MIXES}  repetitions=${CI_N_REPETITIONS}"
+echo "Started: $(date)  functions=3  total runs=${CI_N_RUNS}"
 module load apptainer
 apptainer exec --bind "${PROJ}:${PROJ}" \
   --env CI_DIR="${CI_DIR}" \
-  --env CI_SIGNATURE_MIXES="${CI_SIGNATURE_MIXES}" --env CI_N_REPETITIONS="${CI_N_REPETITIONS}" \
+  --env CI_N_RUNS="${CI_N_RUNS}" \
   --env CI_N_TRAIN_SIM="${CI_N_TRAIN_SIM}" --env CI_N_TEST_SIM="${CI_N_TEST_SIM}" \
   --env CI_SIM_SEED="${CI_SIM_SEED}" \
   "${EXTRA_ENV[@]}" \

@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 ## Console-only comparison of two QUASAR output folders on the same CI simulation data.
 ## Prints numbers only; writes no files.
-## Usage: CI_SCENARIO=exact_mix0 Rscript compare_runs.R <output folder A> <output folder B>
+## Usage: CI_SCENARIO=exact_f1 Rscript compare_runs.R <output folder A> <output folder B>
 ## Legacy data: explicitly set CI_DESIGN=lin/comp and CI_KAPPA.
 options(stringsAsFactors = FALSE)
 PROJ   <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")

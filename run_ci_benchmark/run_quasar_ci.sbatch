@@ -7,11 +7,11 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=48G
 #SBATCH --time=02:00:00
-#SBATCH --array=0-29
+#SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Default: exact-label suite, 3 functions x 10 refits = global tasks 0-29.
+# Default: exact-label suite, three functions, 10 refits total (4/3/3), global tasks 0-9.
 # Generate data first. For a custom suite, set --array from exact_tasks.csv.
 # CI_N_TRAIN optionally selects a nested subset within each independent refit.
 # CI_SCENARIO selects one function; then task IDs are local repetitions 0..R-1.

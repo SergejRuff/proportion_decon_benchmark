@@ -8,7 +8,7 @@
 ## Exact data: independent training compositions and paired expression x = S p;
 ## fixed test expression with known f(x) = p, no added label noise.
 ## Usage: Rscript run_quasar_ci.R <global_task_id>
-##        CI_SCENARIO=exact_mix0 Rscript run_quasar_ci.R  (all local repetitions)
+##        CI_SCENARIO=exact_f1 Rscript run_quasar_ci.R  (all local repetitions)
 ##
 ## Output: <CI_OUT_DIR>/rds/rep_XXX.rds with point estimates, epistemic,
 ##         classical, model and Dirichlet (aleatoric) variance, CI and PI
@@ -31,6 +31,7 @@ task <- if (length(args)) args[[1]] else Sys.getenv("SLURM_ARRAY_TASK_ID", "")
 if (DESIGN == "exact") {
   if (nzchar(KAPPA)) stop("Exact-label experiment does not use CI_KAPPA")
   suite <- readRDS(file.path(CI_DIR, "exact_suite.rds"))
+  if (!identical(suite$version, 2L)) stop("Old simulation design: generate the three-function experiment in a new CI_DIR")
   scenario <- Sys.getenv("CI_SCENARIO", "")
   if (!nzchar(scenario)) {
     if (!nzchar(task)) stop("Supply a global task ID from exact_tasks.csv, or set CI_SCENARIO to fit all its repetitions")
@@ -213,7 +214,8 @@ for (i in rows) {
     kappa           = if (exact) NA_real_ else manifest$kappa,
     design          = manifest$design,
     scenario        = manifest$scenario,
-    signature_mix   = manifest$signature_mix,
+    function_id     = manifest$function_id,
+    function_seed   = manifest$function_seed,
     ci_level        = if (!is.null(fit$ci)) fit$ci else eval(formals(quasar)$ci),
     manifest_md5    = manifest_md5,
     source_md5      = source_md5,

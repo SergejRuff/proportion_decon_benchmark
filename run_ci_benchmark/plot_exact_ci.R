@@ -9,6 +9,7 @@ CI_DIR <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci")
 N_TRAIN <- as.integer(Sys.getenv("CI_N_TRAIN", "0"))
 N_TAG <- if (N_TRAIN > 0L) paste0("_n", N_TRAIN) else ""
 suite <- readRDS(file.path(CI_DIR, "exact_suite.rds"))
+if (!identical(suite$version, 2L)) stop("Old simulation design: select the new three-function experiment with CI_DIR")
 scenarios <- suite$scenarios
 selected <- Sys.getenv("CI_SCENARIO", "")
 if (nzchar(selected)) {
@@ -74,7 +75,7 @@ for (scenario in scenarios) {
   mean_epi <- Reduce(`+`, epi) / R
   mean_ale <- Reduce(`+`, ale) / R
   target_rows[[length(target_rows) + 1L]] <- data.frame(scenario = scenario,
-    signature_mix = manifest$signature_mix, n_train = expected_n, repetitions = R,
+    function_id = manifest$function_id, n_train = expected_n, repetitions = R,
     sample = rep(samples, times = length(cts)), cell_type = rep(cts, each = length(samples)),
     f0 = as.vector(f0), mean_estimate = as.vector(mean_est),
     sd_estimate = as.vector(sqrt(empirical_var)), bias = as.vector(mean_est - f0),
@@ -89,7 +90,7 @@ for (scenario in scenarios) {
       for (ct in c("all", cts)) {
         ix <- if (ct == "all") seq_along(cts) else match(ct, cts)
         fit_rows[[length(fit_rows) + 1L]] <- data.frame(scenario = scenario,
-          signature_mix = manifest$signature_mix, n_train = expected_n,
+          function_id = manifest$function_id, n_train = expected_n,
           repetition = res[[i]]$repetition, cell_type = ct, interval = interval,
           target = "f(x)", nominal = res[[i]]$ci_level,
           picp = mean(covered[, ix, drop = FALSE]),
@@ -115,7 +116,7 @@ targets <- do.call(rbind, target_rows)
 curves <- do.call(rbind, curve_rows)
 groups <- split(fits, interaction(fits$scenario, fits$cell_type, fits$interval, drop = TRUE))
 summary <- do.call(rbind, lapply(groups, function(d) {
-  cbind(d[1, c("scenario", "signature_mix", "n_train", "cell_type", "interval", "target", "nominal")],
+  cbind(d[1, c("scenario", "function_id", "n_train", "cell_type", "interval", "target", "nominal")],
     repetitions = nrow(d), picp_mean = mean(d$picp), picp_sd = sd(d$picp),
     mean_width = mean(d$mean_width), width_sd = sd(d$mean_width),
     rmse_mean = mean(d$rmse), rmse_sd = sd(d$rmse))
@@ -128,7 +129,7 @@ write.csv(curves, file.path(RES_DIR, "ci_calibration_per_fit.csv"), row.names = 
 base <- theme_classic(base_size = 11) + theme(legend.position = "bottom")
 pal <- c(CI = "#1b6ca8", PI = "#c0392b")
 overall <- summary[summary$cell_type == "all", ]
-scenario_labels <- setNames(paste0("Mix = ", overall$signature_mix[overall$interval == "CI"],
+scenario_labels <- setNames(paste0(overall$function_id[overall$interval == "CI"],
   "\nn = ", overall$n_train[overall$interval == "CI"],
   "; fits = ", overall$repetitions[overall$interval == "CI"]), overall$scenario[overall$interval == "CI"])
 coverage_panel <- function(interval) {
@@ -139,14 +140,14 @@ coverage_panel <- function(interval) {
     geom_point(size = 2.5, colour = pal[[interval]]) +
     scale_x_discrete(labels = scenario_labels) +
     scale_y_continuous(breaks = seq(0, 1, 0.2)) + coord_cartesian(ylim = c(0, 1)) +
-    labs(x = "Signature mixing fraction", y = paste(interval, "coverage of f(x)")) + base
+    labs(x = "Known function", y = paste(interval, "coverage of f(x)")) + base
 }
 p_width <- ggplot(overall, aes(scenario, mean_width, colour = interval, group = interval)) +
   geom_errorbar(aes(ymin = mean_width - width_sd, ymax = mean_width + width_sd),
                 position = position_dodge(width = 0.4), width = 0.15) +
   geom_point(position = position_dodge(width = 0.4), size = 2.5) +
   scale_x_discrete(labels = scenario_labels) + scale_colour_manual(values = pal, name = NULL) +
-  labs(x = "Signature mixing fraction", y = "Mean interval width (proportion)") + base
+  labs(x = "Known function", y = "Mean interval width (proportion)") + base
 fig <- (coverage_panel("CI") | coverage_panel("PI") | p_width) +
   plot_annotation(caption = paste0("Points: mean across independent training-set refits; bars: ±1 SD. Dashed lines: nominal coverage.\n",
     "Exact labels, x = S p. Both interval types target f(x) = p; PI coverage here does not validate observation-noise calibration."),
