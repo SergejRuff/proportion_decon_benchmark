@@ -1,10 +1,9 @@
 #!/usr/bin/env Rscript
 ## QUASAR with SHAP on the two literature cohorts.
 ##   task 0 = covid_atlas (Liu et al. 2021, GSE161918: 21 bulk samples with flow ground truth for
-##            10 cell types; trained on COVID immune atlas pseudobulks with flow-matched classes,
-##            lit_training_bulk.rds from covid/simulate_lit_training_bulk.R: COVID + healthy donors,
-##            immature neutrophils merged into neutrophils, pDC kept; atlas classes renamed to Liu's
-##            names, see ATLAS_TO_LIU)
+##            10 cell types; trained on the benchmark's COVID immune atlas pseudobulks, matched COVID
+##            train_bulk.rds + healthy train_healthy_pb.RDS concatenated on shared genes; atlas classes
+##            renamed to Liu's names, see ATLAS_TO_LIU)
 ##   task 1 = hiv   (GSE199911; group-level CD4/CD8 ratios from the paper, no per-sample truth)
 ## Usage: Rscript run_quasar_literature.R <task id or dataset name>
 ## Output: <LIT_OUT_DIR>/<dataset>/quasar_fit.rds (full fit), quasar_result.rds (slim result
@@ -25,10 +24,11 @@ CODE_DIR  <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/q
 OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "FALSE")), "TRUE")
 SEED      <- 20261119L
 
-ATLAS_DIR <- Sys.getenv("LIT_ATLAS_DIR", file.path(PROJ, "data/data_derived/covid_immune_atlas/lit_training_bulk"))
+ATLAS_DIR <- Sys.getenv("LIT_ATLAS_DIR", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles"))
 
 DATASETS <- list(
-  covid_atlas = list(train = file.path(ATLAS_DIR, "lit_training_bulk.rds"),
+  covid_atlas = list(train = c(covid   = file.path(ATLAS_DIR, "train_bulk.rds"),
+                               healthy = file.path(ATLAS_DIR, "train_healthy_pb.RDS")),
                      test  = file.path("covid", "liu_test_data.rds")),
   hiv   = list(train = file.path("hiv", "hiv_training_bulk.rds"),
                test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds"))
@@ -138,8 +138,11 @@ invisible(gc())
 log_msg("Training mixtures: ", nrow(ref$bulk_expression_profiles), " genes x ",
         ncol(ref$bulk_expression_profiles), " mixtures, ", ncol(ref$ground_truth_proportions), " cell types")
 
-## QUASAR defaults; the training overrides exist only for quick smoke tests.
-overrides <- list(n_steps = Sys.getenv("N_STEPS", ""), n_ensemble = Sys.getenv("N_ENSEMBLE", ""))
+## Training steps: N_STEPS (set from the sbatch script, default 5000 = QUASAR default).
+## N_ENSEMBLE exists only for quick smoke tests.
+n_steps <- as.integer(Sys.getenv("N_STEPS", "5000"))
+if (is.na(n_steps) || n_steps < 1L) stop("N_STEPS must be a positive integer")
+overrides <- list(n_ensemble = Sys.getenv("N_ENSEMBLE", ""))
 overrides <- lapply(overrides[nzchar(unlist(overrides))], as.integer)
 if (length(overrides)) log_msg("Non-default settings (smoke test): ", paste(names(overrides), overrides, sep = "=", collapse = ", "))
 ## quasar()'s own SHAP defaults unless overridden
@@ -159,7 +162,8 @@ if (train_subset > 0L && train_subset < ncol(ref$bulk_expression_profiles)) {
 started <- Sys.time()
 if (!is.null(remove_gene_groups))
   log_msg("Removing gene groups: ", paste(names(remove_gene_groups), sapply(remove_gene_groups, paste, collapse = "|"), sep = " = ", collapse = "; "))
-fit <- do.call(quasar, c(list(expr, ref = ref, shap = FALSE, seed_num = SEED, remove_gene_groups = remove_gene_groups), overrides))
+fit <- do.call(quasar, c(list(expr, ref = ref, shap = FALSE, seed_num = SEED, n_steps = n_steps,
+                             remove_gene_groups = remove_gene_groups), overrides))
 runtime <- as.numeric(difftime(Sys.time(), started, units = "mins"))
 log_msg("QUASAR fit finished in ", round(runtime, 1), " min")
 rm(ref)
@@ -198,6 +202,7 @@ result <- c(mats, list(
   literature = literature,
   seed = SEED,
   non_default_settings = c(overrides, if (train_subset > 0L) list(train_subset = train_subset)),
+  n_steps = n_steps,
   runtime_min = runtime,
   inputs = c(train = train_path, test = test_path),
   input_md5 = unname(tools::md5sum(c(train_path, test_path))),

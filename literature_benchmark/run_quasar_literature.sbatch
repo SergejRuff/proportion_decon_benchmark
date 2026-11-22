@@ -10,8 +10,9 @@
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Task 0 = covid_atlas (Liu et al. bulk, atlas pseudobulks with flow-matched classes: lit_training_bulk.rds),
+# Task 0 = covid_atlas (Liu et al. bulk, benchmark COVID atlas reference: train_bulk.rds + train_healthy_pb.RDS),
 # task 1 = hiv (GSE199911). QUASAR defaults with SHAP on.
+# Training steps: first argument, default 5000:  sbatch --array=0 run_quasar_literature.sbatch 10000
 # Only COVID:  sbatch --array=0 run_quasar_literature.sbatch
 # Submit from anywhere:  sbatch run_quasar_literature.sbatch
 # Replace existing results: OVERWRITE=TRUE sbatch run_quasar_literature.sbatch
@@ -20,6 +21,7 @@
 
 set -euo pipefail
 
+export N_STEPS="${1:-${N_STEPS:-5000}}"
 export OVERWRITE="${OVERWRITE:-FALSE}"
 export RUN_SHAP="${RUN_SHAP:-TRUE}"
 export SHAP_N_SAMPLES="${SHAP_N_SAMPLES:-200}"
@@ -37,6 +39,7 @@ mkdir -p "${LOGDIR}"
 
 LOG=${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
 exec > "${LOG}" 2>&1
+if ! [[ "${N_STEPS}" =~ ^[0-9]+$ ]]; then echo "ERROR: training steps must be a positive integer (got ${N_STEPS})" >&2; exit 1; fi
 
 module load cuda/12.6.2 apptainer
 
@@ -62,6 +65,7 @@ apptainer exec --nv \
   --bind "${PROJ}:${PROJ}" \
   --bind "${CUDA_HOME}:${CUDA_HOME}" \
   --env OVERWRITE="${OVERWRITE}" \
+  --env N_STEPS="${N_STEPS}" \
   --env RUN_SHAP="${RUN_SHAP}" \
   --env SHAP_N_SAMPLES="${SHAP_N_SAMPLES}" \
   --env SHAP_N_BACKGROUND="${SHAP_N_BACKGROUND}" \
