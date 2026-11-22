@@ -40,11 +40,11 @@ export CI_DIR=${PROJ}/bulk_deconvolution/data/data_derived/benchmark_ci
 export CI_KAPPA="${CI_KAPPA:-}"
 export CI_DESIGN="${CI_DESIGN:-comp}"
 export CI_N_TRAIN="${CI_N_TRAIN:-0}"
-export N_STEPS="${N_STEPS:-5000}"
 N_TAG=""
 if [[ "${CI_N_TRAIN}" != "0" ]]; then N_TAG="_n${CI_N_TRAIN}"; fi
-# non-default training length (QUASAR default 5000 steps) gets its own output folder
-if [[ "${N_STEPS}" != "5000" ]]; then N_TAG="${N_TAG}_s${N_STEPS}"; fi
+if [[ -n "${CI_OUT_TAG:-}" ]]; then N_TAG="${N_TAG}_${CI_OUT_TAG}"; fi
+EXTRA_ENV=()
+if [[ -n "${N_STEPS:-}" ]]; then EXTRA_ENV+=(--env "N_STEPS=${N_STEPS}"); fi
 if [[ -n "${CI_KAPPA}" ]]; then
   export CI_DATA_DIR=${CI_DIR}/simulated_data_${CI_DESIGN}_k${CI_KAPPA}
   export CI_OUT_DIR=${CI_DIR}/output/quasar_${CI_DESIGN}_k${CI_KAPPA}${N_TAG}
@@ -76,7 +76,6 @@ echo "Started:    $(date)"
 echo "Data:       ${CI_DATA_DIR}"
 echo "Output:     ${CI_OUT_DIR}"
 echo "Train size: ${CI_N_TRAIN} (0 = all)"
-echo "Steps:      ${N_STEPS}"
 echo "QUASAR:     ${QUASAR_CODE_DIR}"
 echo "Overwrite:  ${OVERWRITE}"
 echo "-------------------------------------------------------------------"
@@ -90,7 +89,7 @@ apptainer exec --nv \
   --env CI_DATA_DIR="${CI_DATA_DIR}" \
   --env CI_OUT_DIR="${CI_OUT_DIR}" \
   --env CI_N_TRAIN="${CI_N_TRAIN}" \
-  --env N_STEPS="${N_STEPS}" \
+  ${EXTRA_ENV[@]+"${EXTRA_ENV[@]}"} \
   --env QUASAR_CODE_DIR="${QUASAR_CODE_DIR}" \
   --env OMP_NUM_THREADS="${OMP_NUM_THREADS}" \
   --env MKL_NUM_THREADS="${MKL_NUM_THREADS}" \
