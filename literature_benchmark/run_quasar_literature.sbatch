@@ -10,7 +10,7 @@
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Task 0 = covid_atlas (Liu et al. bulk, COVID immune atlas reference, MT/RPL/RPS genes removed),
+# Task 0 = covid_atlas (Liu et al. bulk, atlas pseudobulks with flow-matched classes: lit_training_bulk.rds),
 # task 1 = hiv (GSE199911). QUASAR defaults with SHAP on.
 # Only COVID:  sbatch --array=0 run_quasar_literature.sbatch
 # Submit from anywhere:  sbatch run_quasar_literature.sbatch

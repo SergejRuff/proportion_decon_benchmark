@@ -21,20 +21,21 @@
 ## Env (defaults in brackets):
 ##   CI_PROJ           HPC project folder                   [/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution]
 ##   CI_DIR            output base folder                   [<CI_PROJ>/data/data_derived/benchmark_ci]
-##   CI_KAPPAS         kappa levels                         [20,50,100]
+##   CI_KAPPAS         kappa levels                         [20]
 ##   CI_N_REPETITIONS  repetitions per kappa                [10]
+##   at most 10 data sets in total (kappa levels x repetitions)
 ##   CI_N_TRAIN_SIM    training points                      [10000]
 ##   CI_N_TEST_SIM     test points                          [1000]
 ##   COVID_TRAIN_FILE  atlas training pseudobulks (to estimate S)
 ##                     [<CI_PROJ>/data/data_derived/covid_immune_atlas/rdsfiles/train_bulk.rds]
 ## On the HPC: sbatch create_simulated_data_linear.sbatch
-## Output: <CI_DIR>/simulated_data_lin_k<kappa>/
+## Output: <CI_DIR>/simulated_data_lin_k<kappa>/   (default: simulated_data_lin_k20, 10 repetitions)
 ## =====================================================================
 options(stringsAsFactors = FALSE)
 
 PROJ    <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 CI_DIR  <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
-KAPPAS  <- as.numeric(strsplit(Sys.getenv("CI_KAPPAS", "20,50,100"), ",")[[1]])
+KAPPAS  <- as.numeric(strsplit(Sys.getenv("CI_KAPPAS", "20"), ",")[[1]])
 N_REP   <- as.integer(Sys.getenv("CI_N_REPETITIONS", "10"))
 N_TRAIN <- as.integer(Sys.getenv("CI_N_TRAIN_SIM", "10000"))
 N_TEST  <- as.integer(Sys.getenv("CI_N_TEST_SIM", "1000"))
@@ -46,6 +47,7 @@ A_FLOOR <- 1
 SEED    <- 20261122L
 
 stopifnot(length(KAPPAS) >= 1L, all(KAPPAS > 0), N_REP >= 2L, N_TRAIN > 100L, N_TEST > 10L)
+if (length(KAPPAS) * N_REP > 10L) stop(length(KAPPAS), " kappa level(s) x ", N_REP, " repetitions: at most 10 data sets in total")
 
 md5 <- function(path) unname(tools::md5sum(path))
 save_rds <- function(x, path) {

@@ -1,10 +1,10 @@
 #!/usr/bin/env Rscript
 ## QUASAR with SHAP on the two literature cohorts.
 ##   task 0 = covid_atlas (Liu et al. 2021, GSE161918: 21 bulk samples with flow ground truth for
-##            10 cell types; trained on the benchmark's COVID immune atlas pseudobulks, matched COVID
-##            train_bulk.rds + healthy train_healthy_pb.RDS concatenated on shared genes; atlas classes
-##            renamed to Liu's names, see ATLAS_TO_LIU; mitochondrial (MT-) and ribosomal (RPL/RPS)
-##            genes removed via QUASAR's remove_gene_groups)
+##            10 cell types; trained on COVID immune atlas pseudobulks with flow-matched classes,
+##            lit_training_bulk.rds from covid/simulate_lit_training_bulk.R: COVID + healthy donors,
+##            immature neutrophils merged into neutrophils, pDC kept; atlas classes renamed to Liu's
+##            names, see ATLAS_TO_LIU)
 ##   task 1 = hiv   (GSE199911; group-level CD4/CD8 ratios from the paper, no per-sample truth)
 ## Usage: Rscript run_quasar_literature.R <task id or dataset name>
 ## Output: <LIT_OUT_DIR>/<dataset>/quasar_fit.rds (full fit), quasar_result.rds (slim result
@@ -25,21 +25,20 @@ CODE_DIR  <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/q
 OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "FALSE")), "TRUE")
 SEED      <- 20261119L
 
-ATLAS_DIR <- Sys.getenv("LIT_ATLAS_DIR", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles"))
+ATLAS_DIR <- Sys.getenv("LIT_ATLAS_DIR", file.path(PROJ, "data/data_derived/covid_immune_atlas/lit_training_bulk"))
 
 DATASETS <- list(
-  covid_atlas = list(train = c(covid   = file.path(ATLAS_DIR, "train_bulk.rds"),
-                               healthy = file.path(ATLAS_DIR, "train_healthy_pb.RDS")),
-                     test  = file.path("covid", "liu_test_data.rds"),
-                     remove_gene_groups = list(mt = "^MT-", rib = c("^RPL", "^RPS"))),
+  covid_atlas = list(train = file.path(ATLAS_DIR, "lit_training_bulk.rds"),
+                     test  = file.path("covid", "liu_test_data.rds")),
   hiv   = list(train = file.path("hiv", "hiv_training_bulk.rds"),
                test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds"))
 )
 
-## Atlas class names -> Liu flow names (Plasmablast and Platelets have no flow gate)
+## Atlas class names -> Liu flow names (Plasmablast and Platelets have no flow gate; no basophil class)
 ATLAS_TO_LIU <- c("B cell" = "B", "CD4 T cell" = "CD4", "CD8 T cell" = "CD8", "natural killer cell" = "NK",
                   "classical monocyte" = "Mono_Classical", "non-classical monocyte" = "Mono_Nonclassical",
-                  "conventional dendritic cell" = "mDC", "neutrophil" = "Gr",
+                  "conventional dendritic cell" = "mDC", "plasmacytoid dendritic cell" = "pDC",
+                  "neutrophil" = "Gr",
                   "plasmablast" = "Plasmablast", "platelet" = "Platelets")
 
 log_msg <- function(...) message("[", format(Sys.time(), "%H:%M:%S"), "] ", ...)

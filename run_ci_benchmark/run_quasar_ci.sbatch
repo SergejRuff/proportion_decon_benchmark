@@ -7,7 +7,7 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=48G
 #SBATCH --time=02:00:00
-#SBATCH --array=0-29
+#SBATCH --array=0-9
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 

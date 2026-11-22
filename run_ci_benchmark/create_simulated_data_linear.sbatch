@@ -9,9 +9,9 @@
 #SBATCH --error=/dev/null
 
 # Builds the linear-mixing CI/PI simulation (create_simulated_data_linear.R) on the HPC:
-#   <PROJ>/data/data_derived/benchmark_ci/simulated_data_lin_k{20,50,100}/
+#   <PROJ>/data/data_derived/benchmark_ci/simulated_data_lin_k20/  (kappa 20, 10 repetitions = 10 data sets)
 # Submit from run_ci_benchmark/:  sbatch create_simulated_data_linear.sbatch
-# Other kappas / repetitions:      sbatch --export=ALL,CI_KAPPAS=20,CI_N_REPETITIONS=3 create_simulated_data_linear.sbatch
+# At most 10 data sets in total (kappa levels x repetitions).
 
 set -euo pipefail
 PROJ=/mnt/ceph-hdd/cold/nhr_ni_starter_26854
@@ -21,7 +21,7 @@ LOGDIR=${CODE}/slurm_logs
 mkdir -p "${LOGDIR}"
 exec > "${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_JOB_ID}.log" 2>&1
 
-export CI_KAPPAS="${CI_KAPPAS:-20,50,100}"
+export CI_KAPPAS="${CI_KAPPAS:-20}"
 export CI_N_REPETITIONS="${CI_N_REPETITIONS:-10}"
 echo "Started: $(date)  kappas=${CI_KAPPAS}  repetitions=${CI_N_REPETITIONS}"
 module load apptainer

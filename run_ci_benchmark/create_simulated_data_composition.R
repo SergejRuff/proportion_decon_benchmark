@@ -23,7 +23,7 @@
 ## Environment (defaults in brackets):
 ##   CI_DIR            base folder                           [<CI_PROJ>/data/data_derived/benchmark_ci]
 ##   CI_KAPPAS         comma-separated kappa levels          [20,50,100]
-##   CI_N_REPETITIONS  repetitions per kappa                 [30]
+##   CI_N_REPETITIONS  repetitions per kappa, at most 10     [10]
 ##   COVID_TRAIN_FILE  training pseudobulks (expression + true proportions)
 ##   COVID_TEST_FILE   test pseudobulks
 ## Output: <CI_DIR>/simulated_data_comp_k<kappa>/
@@ -33,13 +33,14 @@ options(stringsAsFactors = FALSE)
 PROJ   <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 CI_DIR <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
 KAPPAS <- as.numeric(strsplit(Sys.getenv("CI_KAPPAS", "20,50,100"), ",")[[1]])
-N_REP  <- as.integer(Sys.getenv("CI_N_REPETITIONS", "30"))
+N_REP  <- as.integer(Sys.getenv("CI_N_REPETITIONS", "10"))
 TRAIN_FILE <- Sys.getenv("COVID_TRAIN_FILE", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles/train_bulk.rds"))
 TEST_FILE  <- Sys.getenv("COVID_TEST_FILE", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles/test/pseudobulk_run_1.rds"))
 for (f in c(TRAIN_FILE, TEST_FILE)) if (!file.exists(f)) stop("Input not found: ", f)
 SEED <- 20261101L
 
 stopifnot(length(KAPPAS) >= 1L, all(is.finite(KAPPAS)), all(KAPPAS > 0), N_REP >= 2L)
+if (N_REP > 10L) stop("CI_N_REPETITIONS = ", N_REP, ": at most 10 repetitions per kappa")
 
 md5 <- function(path) unname(tools::md5sum(path))
 
