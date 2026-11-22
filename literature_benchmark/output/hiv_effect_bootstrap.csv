@@ -1,0 +1,3 @@
+"panel","comparison","median","lower","upper","share_same_sign","excludes_zero"
+"CD4 T cells","HIV vs Control",-5.92147649693147,-9.6008072320733,-2.20285227174385,0.99925,"TRUE"
+"CD8 T cells","HIV vs Control",7.70678224405523,2.93883788885979,13.3103128165387,0.99925,"TRUE"
