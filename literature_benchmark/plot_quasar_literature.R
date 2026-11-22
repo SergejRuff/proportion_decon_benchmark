@@ -4,16 +4,17 @@
 ##     A  HIV: per-sample CD4/CD8 ratio vs the reported group medians (IQR), one-sample
 ##        Wilcoxon signed-rank test of log ratio against the log reported median
 ##     B  HIV: per-sample CD4 and CD8 estimates with 95% CI and 95% PI
-##     C  COVID-19 (GSE152418, PBMC bulk): CD4 T, CD8 T, NK cells and classical monocytes by
-##        severity (healthy, moderate, severe, ICU), plus the two clinical composites lymphocytes
-##        (CD4 + CD8 + NK + B; lymphopenia) and the monocyte/lymphocyte ratio; one-sided Wilcoxon test
-##        in the reported direction, healthy vs severe + ICU donor means (the reported changes concern
-##        severe disease); healthy vs all COVID-19 in the table
-##     D  COVID-19: the same four cell types per sample with 95% CI and 95% PI; CI coloured when it
-##        lies entirely on the reported side of the healthy median (below for CD4, CD8, NK; above
-##        for classical monocytes)
+##     C  COVID-19, two PBMC bulk cohorts (GSE152418, GSE161918): CD4 T, CD8 T, NK cells, classical
+##        monocytes and the clinical composites lymphocytes (CD4 + CD8 + NK + B; lymphopenia) and
+##        monocyte/lymphocyte ratio, as log2 ratio to the healthy median of the same cohort, by severity
+##        (healthy, moderate, severe, critical = ICU); pooled one-sided van Elteren test (Wilcoxon
+##        stratified by cohort x sequencing batch) of healthy vs severe + critical donor means in the
+##        reported direction;
+##        per-cohort tests and healthy vs all COVID-19 in the table
+##     D  COVID-19: the four cell types per sample and cohort with 95% CI and 95% PI; CI coloured when
+##        it lies entirely on the reported side of the cohort's healthy median
 ##   Figure 2 (literature_shap_beeswarm): SHAP beeswarm, top genes, with member SD,
-##     for CD4 and CD8 (HIV) and CD8 T cells and classical monocytes (COVID-19)
+##     for CD4 and CD8 (HIV) and CD8 T cells and classical monocytes (first COVID-19 cohort with SHAP)
 ## Usage: Rscript plot_quasar_literature.R
 ## Output: <LIT_OUT_DIR>/figures/*.pdf|png|tiff and <LIT_OUT_DIR>/tables/*.csv
 
@@ -227,41 +228,51 @@ panel_hiv_intervals <- function(sig) {
 }
 
 ## ---------------------------------------------------------------------
-## COVID-19 (GSE152418): reported composition changes
+## COVID-19 (GSE152418, GSE161918): reported composition changes
 ## ---------------------------------------------------------------------
+COHORTS <- c(covid = "GSE152418", covid_gse161918 = "GSE161918")
 COVID_CTS <- c("CD4", "CD8", "NK", "Mono_Classical")
 ## Clinical composites: lymphopenia and the monocyte/lymphocyte ratio (both reported in severe COVID-19)
 LYMPHOCYTES <- c("CD4", "CD8", "NK", "B")
 MONOCYTES   <- c("Mono_Classical", "Mono_Nonclassical")
 COMPOSITE_DIRECTION <- c(Lymphocytes = -1, MLR = 1)
 COVID_ALL <- c(COVID_CTS, names(COMPOSITE_DIRECTION))
-SEVERITY_LEVELS <- c("Healthy", "Moderate", "Severe", "ICU")
-SEVERITY_COLOURS <- c(Healthy = "#4477AA", Moderate = "#E7B4BC", Severe = "#CC6677", ICU = "#882255")
+## ICU (GSE152418) and Critical (GSE161918) are the same WHO category
+SEVERITY_LEVELS <- c("Healthy", "Moderate", "Severe", "Critical")
+SEVERE <- c("Severe", "Critical")
+SEVERITY_COLOURS <- c(Healthy = "#4477AA", Moderate = "#E7B4BC", Severe = "#CC6677", Critical = "#882255")
+COHORT_SHAPES <- c(GSE152418 = 16, GSE161918 = 17)
 
 covid_expected <- function(res) {
   ec <- res$literature$expected_changes
   c(stats::setNames(ifelse(ec$expected_direction == "increase", 1, -1), ec$cell_type)[COVID_CTS], COMPOSITE_DIRECTION)
 }
 
-## Long table of the four cell types for healthy and active COVID-19 samples (convalescent excluded)
-covid_long <- function(res) {
+## Long table of the four cell types and the two composites for healthy and active COVID-19 samples
+## (convalescent excluded) of one cohort; healthy medians and CI calls are within the cohort
+covid_long <- function(res, cohort) {
   md <- res$sample_metadata
-  keep <- rownames(md)[as.character(md$severity) %in% SEVERITY_LEVELS]
+  sev <- as.character(md$severity)
+  sev[sev == "ICU"] <- "Critical"
+  keep <- rownames(md)[sev %in% SEVERITY_LEVELS]
   d <- interval_long(res, COVID_CTS)
   p <- res$cell_proportions
   lymph <- rowSums(p[, LYMPHOCYTES, drop = FALSE]); mono <- rowSums(p[, MONOCYTES, drop = FALSE])
   comp <- function(ct, v) data.frame(sample = rownames(p), cell_type = ct, estimate = v, ci_lower = NA_real_,
                                      ci_upper = NA_real_, pi_lower = NA_real_, pi_upper = NA_real_)
   d <- rbind(d, comp("Lymphocytes", lymph), comp("MLR", mono / lymph))
-  d$scale <- ifelse(d$cell_type == "MLR", 1, 100)
   d <- d[d$sample %in% keep, , drop = FALSE]
   i <- match(d$sample, rownames(md))
-  d$donor <- md$donor_id[i]
-  d$severity <- factor(as.character(md$severity[i]), levels = SEVERITY_LEVELS)
+  d$cohort <- cohort
+  ## test strata: cohort, split by sequencing batch where the cohort has several
+  d$stratum <- if (!is.null(md$batch)) paste(cohort, md$batch[i], sep = ":") else cohort
+  d$donor <- paste(cohort, md$donor_id[i], sep = ":")
+  d$severity <- factor(sev[i], levels = SEVERITY_LEVELS)
   d$group <- factor(ifelse(d$severity == "Healthy", "Healthy", "COVID"), levels = c("Healthy", "COVID"))
   d$cell_label <- factor(CELL_LABELS[d$cell_type], levels = CELL_LABELS[COVID_ALL])
   ref <- tapply(d$estimate[d$group == "Healthy"], d$cell_type[d$group == "Healthy"], stats::median)
   d$healthy_median <- unname(ref[d$cell_type])
+  d$log2_vs_healthy <- log2(d$estimate / d$healthy_median)
   dir <- covid_expected(res)[d$cell_type]
   beyond <- function(lo, hi) ifelse(dir < 0, hi < d$healthy_median, lo > d$healthy_median)
   d$ci_beyond <- beyond(d$ci_lower, d$ci_upper)
@@ -269,72 +280,98 @@ covid_long <- function(res) {
   d
 }
 
-## Donor-level tests (donors with two samples are averaged within the compared group).
-## Main test: healthy vs severe + ICU (the reported changes concern severe disease);
-## healthy vs all COVID-19 is kept in the table. Per-sample CI rates for both.
-SEVERE <- c("Severe", "ICU")
-covid_tests <- function(d, res) {
-  exp_dir <- covid_expected(res)
-  sev_rank <- c(Healthy = 0, Moderate = 1, Severe = 2, ICU = 3)
-  donor_means <- function(x) tapply(x$estimate, x$donor, mean)
+## Van Elteren test: Wilcoxon rank-sum within each stratum (cohort x sequencing batch), combined with
+## weights 1/(N_s + 1); one-sided in the reported direction (normal approximation). Ranks are only
+## compared within a stratum, so level differences between studies or batches cannot create an effect.
+van_elteren <- function(value, case, stratum, alternative) {
+  num <- 0; v <- 0
+  for (s in unique(stratum)) {
+    k <- stratum == s
+    x <- value[k]; y <- case[k]
+    n1 <- sum(y); n0 <- sum(!y); N <- n1 + n0
+    if (n1 == 0L || n0 == 0L) next
+    r <- rank(x)
+    w <- 1 / (N + 1)
+    num <- num + w * (sum(r[y]) - n1 * (N + 1) / 2)
+    v <- v + w^2 * n1 * n0 * (N + 1) / 12
+  }
+  z <- num / sqrt(v)
+  if (alternative == "greater") stats::pnorm(z, lower.tail = FALSE) else stats::pnorm(z)
+}
+
+## Donor-level tests (donors with several samples are averaged within the compared group), per cohort
+## and pooled across cohorts. Main test: healthy vs severe + critical (the reported changes concern
+## severe disease), one-sided in the reported direction; healthy vs all COVID-19 kept in the table.
+covid_tests <- function(d, exp_dir) {
+  sev_rank <- c(Healthy = 0, Moderate = 1, Severe = 2, Critical = 3)
   share <- function(v) if (all(is.na(v))) NA_real_ else mean(v)
-  do.call(rbind, lapply(COVID_ALL, function(ct) {
-    x <- d[d$cell_type == ct, ]
-    hx <- x[x$group == "Healthy", ]; cx <- x[x$group == "COVID", ]; sx <- x[x$severity %in% SEVERE, ]
-    h <- donor_means(hx); c <- donor_means(cx); sv <- donor_means(sx)
-    sp <- suppressWarnings(stats::cor.test(x$estimate, sev_rank[as.character(x$severity)], method = "spearman", exact = FALSE))
+  donor_tab <- function(x) stats::aggregate(estimate ~ donor + cohort + stratum, x, mean)
+  rows <- list()
+  for (ct in COVID_ALL) {
     alt <- if (exp_dir[[ct]] > 0) "greater" else "less"
-    data.frame(cell_type = ct, label = unname(CELL_LABELS[ct]),
-               reported_direction = ifelse(exp_dir[[ct]] > 0, "increase", "decrease"),
-               n_healthy_donors = length(h), n_severe_icu_donors = length(sv), n_covid_donors = length(c),
-               median_healthy_pct = 100 * stats::median(h), median_severe_icu_pct = 100 * stats::median(sv),
-               median_covid_pct = 100 * stats::median(c),
-               log2_fold_change_severe_icu = log2(stats::median(sv) / stats::median(h)),
-               same_direction_severe_icu = sign(stats::median(sv) - stats::median(h)) == exp_dir[[ct]],
-               wilcoxon_p_severe_icu = stats::wilcox.test(sv, h, alternative = alt, exact = FALSE)$p.value,
-               log2_fold_change_all_covid = log2(stats::median(c) / stats::median(h)),
-               same_direction_all_covid = sign(stats::median(c) - stats::median(h)) == exp_dir[[ct]],
-               wilcoxon_p_all_covid = stats::wilcox.test(c, h, alternative = alt, exact = FALSE)$p.value,
-               test = paste0("one-sided Wilcoxon (", alt, ")"),
-               spearman_rho_severity = unname(sp$estimate), spearman_p_severity = sp$p.value,
-               share_ci_beyond_healthy_median_severe_icu = share(sx$ci_beyond),
-               share_ci_beyond_healthy_median_covid = share(cx$ci_beyond),
-               share_ci_beyond_healthy_median_healthy = share(hx$ci_beyond),
-               share_pi_beyond_healthy_median_severe_icu = share(sx$pi_beyond))
-  }))
+    x <- d[d$cell_type == ct, ]
+    for (co in c(unique(x$cohort), "Pooled")) {
+      xc <- if (co == "Pooled") x else x[x$cohort == co, ]
+      h <- donor_tab(xc[xc$group == "Healthy", ]); sv <- donor_tab(xc[xc$severity %in% SEVERE, ])
+      cv <- donor_tab(xc[xc$group == "COVID", ])
+      rel <- function(t) { m <- tapply(h$estimate, h$cohort, stats::median); log2(t$estimate / m[t$cohort]) }
+      p_sv <- van_elteren(c(h$estimate, sv$estimate), c(rep(FALSE, nrow(h)), rep(TRUE, nrow(sv))), c(h$stratum, sv$stratum), alt)
+      p_cv <- van_elteren(c(h$estimate, cv$estimate), c(rep(FALSE, nrow(h)), rep(TRUE, nrow(cv))), c(h$stratum, cv$stratum), alt)
+      sp <- suppressWarnings(stats::cor.test(xc$log2_vs_healthy, sev_rank[as.character(xc$severity)], method = "spearman", exact = FALSE))
+      rows[[length(rows) + 1L]] <- data.frame(
+        cohort = co, cell_type = ct, label = unname(CELL_LABELS[ct]),
+        reported_direction = ifelse(exp_dir[[ct]] > 0, "increase", "decrease"),
+        n_strata = length(unique(xc$stratum)),
+        n_healthy_donors = nrow(h), n_severe_critical_donors = nrow(sv), n_covid_donors = nrow(cv),
+        median_log2_vs_healthy_severe_critical = stats::median(rel(sv)),
+        same_direction_severe_critical = sign(stats::median(rel(sv))) == exp_dir[[ct]],
+        p_severe_critical = p_sv,
+        median_log2_vs_healthy_all_covid = stats::median(rel(cv)),
+        p_all_covid = p_cv,
+        test = paste0("one-sided van Elteren, strata = cohort x batch (", alt, ")"),
+        spearman_rho_severity = unname(sp$estimate), spearman_p_severity = sp$p.value,
+        share_ci_beyond_healthy_median_severe_critical = share(xc$ci_beyond[xc$severity %in% SEVERE]),
+        share_ci_beyond_healthy_median_healthy = share(xc$ci_beyond[xc$group == "Healthy"]))
+    }
+  }
+  do.call(rbind, rows)
 }
 
 panel_covid_severity <- function(d, tests) {
-  ref <- unique(d[, c("cell_label", "healthy_median", "scale")])
-  p <- ggplot(d, aes(x = severity, y = estimate * scale)) +
-    geom_hline(data = ref, aes(yintercept = healthy_median * scale, linetype = "Healthy median"),
-               colour = "grey20", linewidth = 0.5) +
+  p <- ggplot(d, aes(x = severity, y = log2_vs_healthy)) +
+    geom_hline(aes(yintercept = 0, linetype = "Healthy median of the cohort"), colour = "grey20", linewidth = 0.5) +
     geom_boxplot(aes(fill = severity), width = 0.6, outlier.shape = NA, alpha = 0.45, colour = "grey25") +
-    geom_point(aes(colour = severity), position = position_jitter(width = 0.12, height = 0, seed = SEED),
-               size = 1.5, alpha = 0.9, show.legend = FALSE) +
+    geom_point(aes(colour = severity, shape = cohort), position = position_jitter(width = 0.14, height = 0, seed = SEED),
+               size = 1.4, alpha = 0.85) +
     facet_wrap(~cell_label, nrow = 2, scales = "free_y") +
     scale_fill_manual(values = SEVERITY_COLOURS, name = NULL) +
     scale_colour_manual(values = SEVERITY_COLOURS, guide = "none") +
-    scale_linetype_manual(values = c("Healthy median" = "22"), name = NULL) +
+    scale_shape_manual(values = COHORT_SHAPES, name = NULL) +
+    scale_linetype_manual(values = c("Healthy median of the cohort" = "22"), name = NULL) +
     scale_y_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis,
                        expand = expansion(mult = c(0.05, 0.15))) +
-    labs(x = NULL, y = "Estimated proportion of PBMCs (%); ratio") +
+    labs(x = NULL, y = "log2 ratio to the healthy median of the cohort") +
     base_theme() +
-    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), legend.box = "vertical")
   if (SHOW_P) {
-    top <- stats::aggregate(cbind(estimate = estimate * scale) ~ cell_label, d, max)
-    lab <- merge(top, data.frame(cell_label = factor(tests$label, levels = levels(d$cell_label)),
-                                 label = fmt_p(tests$wilcoxon_p_severe_icu)))
-    p <- p + geom_segment(data = lab, aes(x = 1, xend = 3.5, y = estimate * 1.06, yend = estimate * 1.06),
-                          linewidth = 0.3, colour = "grey30") +
-      geom_text(data = lab, aes(x = 2.25, y = estimate * 1.11, label = label), size = 3.2)
+    pooled <- tests[tests$cohort == "Pooled", ]
+    top <- stats::aggregate(log2_vs_healthy ~ cell_label, d, max)
+    lab <- merge(top, data.frame(cell_label = factor(pooled$label, levels = levels(d$cell_label)),
+                                 label = fmt_p(pooled$p_severe_critical)))
+    span <- stats::aggregate(log2_vs_healthy ~ cell_label, d, function(v) diff(range(v)))
+    lab$y <- lab$log2_vs_healthy + 0.08 * span$log2_vs_healthy[match(lab$cell_label, span$cell_label)]
+    lab$ytext <- lab$y + 0.07 * span$log2_vs_healthy[match(lab$cell_label, span$cell_label)]
+    p <- p + geom_segment(data = lab, aes(x = 1, xend = 3.5, y = y, yend = y), linewidth = 0.3, colour = "grey30") +
+      geom_text(data = lab, aes(x = 2.25, y = ytext, label = label), size = 3.2)
   }
   p
 }
 
 panel_covid_intervals <- function(d) {
   d <- droplevels(d[d$cell_type %in% COVID_CTS, , drop = FALSE])
-  d <- do.call(rbind, lapply(split(d, list(d$cell_type, d$group), drop = TRUE), function(x) {
+  lv <- as.vector(t(outer(unname(COHORTS), c("Healthy", "COVID"), paste, sep = "\n")))
+  d$column <- factor(paste(d$cohort, d$group, sep = "\n"), levels = lv[lv %in% paste(d$cohort, d$group, sep = "\n")])
+  d <- do.call(rbind, lapply(split(d, list(d$cell_type, d$column), drop = TRUE), function(x) {
     x <- x[order(x$estimate), ]
     x$rank <- seq_len(nrow(x))
     x
@@ -342,22 +379,22 @@ panel_covid_intervals <- function(d) {
   ci_levels <- c("Entirely on the reported side of the healthy median", "Overlaps the healthy median")
   d$ci_class <- factor(ifelse(d$ci_beyond, ci_levels[1], ci_levels[2]), levels = ci_levels)
   d <- with_all_levels(d, "ci_class", c("ci_lower", "ci_upper"))
-  ref <- unique(d[, c("cell_label", "healthy_median")])
+  ref <- unique(d[, c("cell_label", "column", "healthy_median")])
   ggplot(d, aes(x = rank)) +
-    geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100), colour = "grey82", linewidth = 0.6, na.rm = TRUE) +
-    geom_hline(data = ref, aes(yintercept = healthy_median * 100, linetype = "Healthy median"),
+    geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100), colour = "grey82", linewidth = 0.5, na.rm = TRUE) +
+    geom_hline(data = ref, aes(yintercept = healthy_median * 100, linetype = "Healthy median of the cohort"),
                colour = "grey20", linewidth = 0.5) +
-    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1.6, na.rm = TRUE) +
-    geom_point(aes(y = estimate * 100, fill = group), shape = 21, size = 1.6, colour = "black", stroke = 0.3, na.rm = TRUE) +
-    facet_grid(cell_label ~ group, scales = "free", space = "free_x") +
+    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1.2, na.rm = TRUE) +
+    geom_point(aes(y = estimate * 100, fill = group), shape = 21, size = 1.2, colour = "black", stroke = 0.25, na.rm = TRUE) +
+    facet_grid(cell_label ~ column, scales = "free", space = "free_x") +
     scale_colour_manual(values = setNames(c("#B2182B", "#C9C2E3"), ci_levels), name = "95% CI", drop = FALSE) +
-    scale_linetype_manual(values = c("Healthy median" = "22"), name = NULL) +
+    scale_linetype_manual(values = c("Healthy median of the cohort" = "22"), name = NULL) +
     scale_fill_manual(values = GROUP_COLOURS[c("Healthy", "COVID")], name = NULL) +
     scale_y_continuous(breaks = scales::breaks_extended(n = 5), labels = plain_axis) +
     labs(x = "Samples (ordered by estimate; grey bars: 95% prediction interval)", y = "Estimated proportion (%)") +
     base_theme() +
     theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major.x = element_blank(),
-          legend.box = "vertical")
+          legend.box = "vertical", strip.text.x = element_text(size = 8))
 }
 
 ## ---------------------------------------------------------------------
@@ -453,7 +490,6 @@ beeswarm_pair <- function(shap, ct, title) {
 ## Build the figures
 ## ---------------------------------------------------------------------
 hiv <- read_result("hiv")
-covid <- read_result("covid")
 panels <- list()
 
 if (!is.null(hiv)) {
@@ -470,16 +506,22 @@ if (!is.null(hiv)) {
   print(h$tests)
 }
 
-if (!is.null(covid)) {
-  if (is.null(covid$literature$expected_changes)) stop("COVID result carries no expected_changes; rerun run_quasar_literature.R")
-  miss <- setdiff(unique(c(COVID_CTS, LYMPHOCYTES, MONOCYTES)), colnames(covid$cell_proportions))
-  if (length(miss)) stop("COVID result lacks cell types: ", paste(miss, collapse = ", "))
-  cd <- covid_long(covid)
-  ct_tests <- covid_tests(cd, covid)
+covid_res <- Filter(Negate(is.null), lapply(names(COHORTS), read_result))
+names(covid_res) <- unname(COHORTS[names(COHORTS)])[vapply(names(COHORTS), function(k) file.exists(file.path(OUT_DIR, k, "quasar_result.rds")), logical(1))]
+if (length(covid_res)) {
+  for (co in names(covid_res)) {
+    r <- covid_res[[co]]
+    if (is.null(r$literature$expected_changes)) stop(co, " result carries no expected_changes; rerun run_quasar_literature.R")
+    miss <- setdiff(unique(c(COVID_CTS, LYMPHOCYTES, MONOCYTES)), colnames(r$cell_proportions))
+    if (length(miss)) stop(co, " result lacks cell types: ", paste(miss, collapse = ", "))
+  }
+  cd <- do.call(rbind, Map(covid_long, covid_res, names(covid_res)))
+  ct_tests <- covid_tests(cd, covid_expected(covid_res[[1]]))
   save_table(ct_tests, "covid_reported_changes_tests")
   save_table(cd, "covid_intervals_per_sample")
-  save_table(covid$literature$expected_changes, "covid_reported_changes_sources")
-  print(ct_tests, digits = 3, row.names = FALSE)
+  save_table(covid_res[[1]]$literature$expected_changes, "covid_reported_changes_sources")
+  print(ct_tests[, c("cohort", "cell_type", "n_healthy_donors", "n_severe_critical_donors",
+                     "median_log2_vs_healthy_severe_critical", "p_severe_critical", "p_all_covid")], digits = 3, row.names = FALSE)
   panels$C <- panel_covid_severity(cd, ct_tests)
   panels$D <- panel_covid_intervals(cd)
 }
@@ -497,8 +539,10 @@ if (length(panels)) {
 shap_cells <- list()
 if (!is.null(hiv$shap)) for (ct in c("CD4", "CD8"))
   shap_cells[[paste0("hiv_", ct)]] <- beeswarm_pair(hiv$shap, ct, paste("HIV cohort:", CELL_LABELS[[ct]]))
-if (!is.null(covid$shap)) for (ct in c("CD8", "Mono_Classical"))
-  shap_cells[[paste0("covid_", ct)]] <- beeswarm_pair(covid$shap, ct, paste("COVID-19 cohort:", CELL_LABELS[[ct]]))
+covid_shap <- Filter(function(r) !is.null(r$shap), covid_res)
+if (length(covid_shap)) for (ct in c("CD8", "Mono_Classical"))
+  shap_cells[[paste0("covid_", ct)]] <- beeswarm_pair(covid_shap[[1]]$shap, ct,
+                                                       paste0("COVID-19 cohort (", names(covid_shap)[1], "): ", CELL_LABELS[[ct]]))
 if (length(shap_cells)) {
   tab <- do.call(rbind, Map(function(k, x) cbind(cohort = sub("_.*$", "", k), x$table), names(shap_cells), shap_cells))
   save_table(tab, "shap_top_genes")

@@ -6,6 +6,9 @@
 ##            benchmark's COVID immune atlas pseudobulks, train_bulk.rds + train_healthy_pb.RDS
 ##            concatenated on shared genes; atlas classes renamed to short names, see ATLAS_NAMES)
 ##   task 1 = hiv   (GSE199911; group-level CD4/CD8 ratios from the paper, no per-sample truth)
+##   task 2 = covid_gse161918 (second COVID-19 cohort: GSE161918 bulk RNA-seq of PBMCs, 15 healthy and
+##            33 COVID-19 donors, Moderate / Severe / Critical; covid/GSE161918_bulk.rds from
+##            covid/prepare_gse161918.R; same reference and evaluation as task 0)
 ## Usage: Rscript run_quasar_literature.R <task id or dataset name>
 ## Output: <LIT_OUT_DIR>/<dataset>/quasar_fit.rds (full fit), quasar_result.rds (slim result
 ##         for plotting), quasar_shap.rds and predictions/*.tsv
@@ -32,7 +35,10 @@ DATASETS <- list(
                          healthy = file.path(ATLAS_DIR, "train_healthy_pb.RDS")),
                test  = file.path("covid", "GSE152418_bulk.rds")),
   hiv   = list(train = file.path("hiv", "hiv_training_bulk.rds"),
-               test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds"))
+               test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds")),
+  covid_gse161918 = list(train = c(covid   = file.path(ATLAS_DIR, "train_bulk.rds"),
+                                   healthy = file.path(ATLAS_DIR, "train_healthy_pb.RDS")),
+                         test  = file.path("covid", "GSE161918_bulk.rds"))
 )
 
 ## Atlas class names -> short names used in tables and figures
@@ -46,7 +52,7 @@ log_msg <- function(...) message("[", format(Sys.time(), "%H:%M:%S"), "] ", ...)
 
 args <- commandArgs(trailingOnly = TRUE)
 task <- if (length(args)) args[[1]] else Sys.getenv("SLURM_ARRAY_TASK_ID", "")
-if (!nzchar(task)) stop("Give a task id (0 = covid, 1 = hiv) or a dataset name")
+if (!nzchar(task)) stop("Give a task id (0 = covid, 1 = hiv, 2 = covid_gse161918) or a dataset name")
 ds <- if (task %in% names(DATASETS)) task else names(DATASETS)[as.integer(task) + 1L]
 if (is.na(ds)) stop("Invalid task: ", task)
 
@@ -129,7 +135,7 @@ if (length(train_path) == 1L) {
   log_msg("Concatenated ", length(parts), " training sets on ", length(genes), " shared genes")
   rm(parts)
 }
-if (ds == "covid") {
+if (startsWith(ds, "covid")) {
   miss <- setdiff(colnames(ref$ground_truth_proportions), names(ATLAS_NAMES))
   if (length(miss)) stop("No short name for atlas classes: ", paste(miss, collapse = ", "))
   colnames(ref$ground_truth_proportions) <- unname(ATLAS_NAMES[colnames(ref$ground_truth_proportions)])
@@ -177,7 +183,7 @@ needed <- c("cell_proportions", "ci_lower", "ci_upper", "pi_lower", "pi_upper")
 if (length(setdiff(needed, fields))) stop("QUASAR result lacks: ", paste(setdiff(needed, fields), collapse = ", "))
 mats <- lapply(fit[fields], as_samples_by_celltypes, samples = samples)
 
-if (ds == "covid") {
+if (startsWith(ds, "covid")) {
   sample_metadata <- test$sample_metadata[samples, , drop = FALSE]
   ground_truth <- NULL
   literature <- list(expected_changes = test$expected_changes, source = test$source)
