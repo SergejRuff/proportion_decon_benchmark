@@ -10,7 +10,7 @@
 #SBATCH --output=/dev/null
 #SBATCH --error=/dev/null
 
-# Task 0 = covid_atlas (Liu et al. bulk, benchmark COVID atlas reference: train_bulk.rds + train_healthy_pb.RDS),
+# Task 0 = covid (GSE152418 PBMC bulk, benchmark COVID atlas reference: train_bulk.rds + train_healthy_pb.RDS),
 # task 1 = hiv (GSE199911). QUASAR defaults with SHAP on.
 # Training steps: first argument, default 5000:  sbatch --array=0 run_quasar_literature.sbatch 10000
 # Only COVID:  sbatch --array=0 run_quasar_literature.sbatch

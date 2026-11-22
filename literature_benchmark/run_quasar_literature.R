@@ -1,9 +1,10 @@
 #!/usr/bin/env Rscript
 ## QUASAR with SHAP on the two literature cohorts.
-##   task 0 = covid_atlas (Liu et al. 2021, GSE161918: 21 bulk samples with flow ground truth for
-##            10 cell types; trained on the benchmark's COVID immune atlas pseudobulks, matched COVID
-##            train_bulk.rds + healthy train_healthy_pb.RDS concatenated on shared genes; atlas classes
-##            renamed to Liu's names, see ATLAS_TO_LIU)
+##   task 0 = covid (GSE152418, Arunachalam et al., Science 2020: bulk RNA-seq of PBMCs, 17 healthy
+##            and 17 COVID-19 samples; covid/GSE152418_bulk.rds from covid/prepare_gse152418.R; no
+##            per-sample truth, evaluated against directions reported in the literature; trained on the
+##            benchmark's COVID immune atlas pseudobulks, train_bulk.rds + train_healthy_pb.RDS
+##            concatenated on shared genes; atlas classes renamed to short names, see ATLAS_NAMES)
 ##   task 1 = hiv   (GSE199911; group-level CD4/CD8 ratios from the paper, no per-sample truth)
 ## Usage: Rscript run_quasar_literature.R <task id or dataset name>
 ## Output: <LIT_OUT_DIR>/<dataset>/quasar_fit.rds (full fit), quasar_result.rds (slim result
@@ -27,15 +28,15 @@ SEED      <- 20261119L
 ATLAS_DIR <- Sys.getenv("LIT_ATLAS_DIR", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles"))
 
 DATASETS <- list(
-  covid_atlas = list(train = c(covid   = file.path(ATLAS_DIR, "train_bulk.rds"),
-                               healthy = file.path(ATLAS_DIR, "train_healthy_pb.RDS")),
-                     test  = file.path("covid", "liu_test_data.rds")),
+  covid = list(train = c(covid   = file.path(ATLAS_DIR, "train_bulk.rds"),
+                         healthy = file.path(ATLAS_DIR, "train_healthy_pb.RDS")),
+               test  = file.path("covid", "GSE152418_bulk.rds")),
   hiv   = list(train = file.path("hiv", "hiv_training_bulk.rds"),
                test  = file.path("hiv", "GSE199911_annotated_bulk_expression.rds"))
 )
 
-## Atlas class names -> Liu flow names (Plasmablast and Platelets have no flow gate; no basophil class)
-ATLAS_TO_LIU <- c("B cell" = "B", "CD4 T cell" = "CD4", "CD8 T cell" = "CD8", "natural killer cell" = "NK",
+## Atlas class names -> short names used in tables and figures
+ATLAS_NAMES <- c("B cell" = "B", "CD4 T cell" = "CD4", "CD8 T cell" = "CD8", "natural killer cell" = "NK",
                   "classical monocyte" = "Mono_Classical", "non-classical monocyte" = "Mono_Nonclassical",
                   "conventional dendritic cell" = "mDC", "plasmacytoid dendritic cell" = "pDC",
                   "neutrophil" = "Gr",
@@ -45,7 +46,7 @@ log_msg <- function(...) message("[", format(Sys.time(), "%H:%M:%S"), "] ", ...)
 
 args <- commandArgs(trailingOnly = TRUE)
 task <- if (length(args)) args[[1]] else Sys.getenv("SLURM_ARRAY_TASK_ID", "")
-if (!nzchar(task)) stop("Give a task id (0 = covid_atlas, 1 = hiv) or a dataset name")
+if (!nzchar(task)) stop("Give a task id (0 = covid, 1 = hiv) or a dataset name")
 ds <- if (task %in% names(DATASETS)) task else names(DATASETS)[as.integer(task) + 1L]
 if (is.na(ds)) stop("Invalid task: ", task)
 
@@ -128,10 +129,10 @@ if (length(train_path) == 1L) {
   log_msg("Concatenated ", length(parts), " training sets on ", length(genes), " shared genes")
   rm(parts)
 }
-if (startsWith(ds, "covid_atlas")) {
-  miss <- setdiff(colnames(ref$ground_truth_proportions), names(ATLAS_TO_LIU))
-  if (length(miss)) stop("No Liu name for atlas classes: ", paste(miss, collapse = ", "))
-  colnames(ref$ground_truth_proportions) <- unname(ATLAS_TO_LIU[colnames(ref$ground_truth_proportions)])
+if (ds == "covid") {
+  miss <- setdiff(colnames(ref$ground_truth_proportions), names(ATLAS_NAMES))
+  if (length(miss)) stop("No short name for atlas classes: ", paste(miss, collapse = ", "))
+  colnames(ref$ground_truth_proportions) <- unname(ATLAS_NAMES[colnames(ref$ground_truth_proportions)])
 }
 if (exists("train")) rm(train)
 invisible(gc())
@@ -176,11 +177,10 @@ needed <- c("cell_proportions", "ci_lower", "ci_upper", "pi_lower", "pi_upper")
 if (length(setdiff(needed, fields))) stop("QUASAR result lacks: ", paste(setdiff(needed, fields), collapse = ", "))
 mats <- lapply(fit[fields], as_samples_by_celltypes, samples = samples)
 
-if (startsWith(ds, "covid")) {
-  le <- test$literature_expectations
-  sample_metadata <- le$sample_metadata[samples, , drop = FALSE]
-  ground_truth <- as.matrix(test$ground_truth_proportions)[samples, , drop = FALSE]
-  literature <- le$expected_changes
+if (ds == "covid") {
+  sample_metadata <- test$sample_metadata[samples, , drop = FALSE]
+  ground_truth <- NULL
+  literature <- list(expected_changes = test$expected_changes, source = test$source)
 } else {
   sd <- test$info$sample_details
   sample_metadata <- sd[match(samples, sd$sample_name), , drop = FALSE]
