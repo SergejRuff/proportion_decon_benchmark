@@ -26,7 +26,8 @@ PROJ     <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_
 CI_DIR   <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
 ## CI_KAPPA selects a composition-target data set (create_simulated_data_composition.R)
 KAPPA_TAG <- Sys.getenv("CI_KAPPA", "")
-SUFFIX   <- if (nzchar(KAPPA_TAG)) paste0("comp_k", KAPPA_TAG) else "30rep"
+DESIGN   <- Sys.getenv("CI_DESIGN", "comp")
+SUFFIX   <- if (nzchar(KAPPA_TAG)) paste0(DESIGN, "_k", KAPPA_TAG) else "30rep"
 ## CI_N_TRAIN selects a training-size run (output/quasar_comp_k<kappa>_n<N>)
 N_TRAIN  <- as.integer(Sys.getenv("CI_N_TRAIN", "0"))
 N_TAG    <- if (N_TRAIN > 0L) paste0("_n", N_TRAIN) else ""

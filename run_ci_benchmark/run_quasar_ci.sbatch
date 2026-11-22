@@ -38,12 +38,13 @@ LOGDIR=${CODE}/slurm_logs
 
 export CI_DIR=${PROJ}/bulk_deconvolution/data/data_derived/benchmark_ci
 export CI_KAPPA="${CI_KAPPA:-}"
+export CI_DESIGN="${CI_DESIGN:-comp}"
 export CI_N_TRAIN="${CI_N_TRAIN:-0}"
 N_TAG=""
 if [[ "${CI_N_TRAIN}" != "0" ]]; then N_TAG="_n${CI_N_TRAIN}"; fi
 if [[ -n "${CI_KAPPA}" ]]; then
-  export CI_DATA_DIR=${CI_DIR}/simulated_data_comp_k${CI_KAPPA}
-  export CI_OUT_DIR=${CI_DIR}/output/quasar_comp_k${CI_KAPPA}${N_TAG}
+  export CI_DATA_DIR=${CI_DIR}/simulated_data_${CI_DESIGN}_k${CI_KAPPA}
+  export CI_OUT_DIR=${CI_DIR}/output/quasar_${CI_DESIGN}_k${CI_KAPPA}${N_TAG}
 else
   export CI_DATA_DIR=${CI_DIR}/simulated_data_30rep
   export CI_OUT_DIR=${CI_DIR}/output/quasar_30rep${N_TAG}
@@ -51,7 +52,7 @@ fi
 export QUASAR_CODE_DIR=${PROJ}/bulk_deconvolution/code/quasar_method/quasar_workflow/R
 
 mkdir -p "${LOGDIR}"
-LOG=${LOGDIR}/${SLURM_JOB_NAME}${CI_KAPPA:+_k${CI_KAPPA}}${N_TAG}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
+LOG=${LOGDIR}/${SLURM_JOB_NAME}${CI_KAPPA:+_${CI_DESIGN}_k${CI_KAPPA}}${N_TAG}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
 exec > "${LOG}" 2>&1
 
 module load cuda/12.6.2 apptainer

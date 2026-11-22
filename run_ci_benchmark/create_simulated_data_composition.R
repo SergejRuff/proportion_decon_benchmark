@@ -21,7 +21,7 @@
 ## Usage:
 ##   Rscript create_simulated_data_composition.R
 ## Environment (defaults in brackets):
-##   CI_DIR            base folder                           [/home/sergej/Schreibtisch/benchmark_ci]
+##   CI_DIR            base folder                           [<CI_PROJ>/data/data_derived/benchmark_ci]
 ##   CI_KAPPAS         comma-separated kappa levels          [20,50,100]
 ##   CI_N_REPETITIONS  repetitions per kappa                 [30]
 ##   COVID_TRAIN_FILE  training pseudobulks (expression + true proportions)
@@ -30,13 +30,13 @@
 ## =====================================================================
 options(stringsAsFactors = FALSE)
 
-CI_DIR <- Sys.getenv("CI_DIR", "/home/sergej/Schreibtisch/benchmark_ci")
+PROJ   <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
+CI_DIR <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
 KAPPAS <- as.numeric(strsplit(Sys.getenv("CI_KAPPAS", "20,50,100"), ",")[[1]])
 N_REP  <- as.integer(Sys.getenv("CI_N_REPETITIONS", "30"))
-TRAIN_FILE <- Sys.getenv("COVID_TRAIN_FILE",
-  "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/split/pseudo_bulk_train/train_bulk.rds")
-TEST_FILE <- Sys.getenv("COVID_TEST_FILE",
-  "/home/sergej/Schreibtisch/program/10_compare_deconvolution_methods/analysis/data_derived/covid_immune_atlas/pseudo_bulk_all/pseudobulk_run_1.rds")
+TRAIN_FILE <- Sys.getenv("COVID_TRAIN_FILE", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles/train_bulk.rds"))
+TEST_FILE  <- Sys.getenv("COVID_TEST_FILE", file.path(PROJ, "data/data_derived/covid_immune_atlas/rdsfiles/test/pseudobulk_run_1.rds"))
+for (f in c(TRAIN_FILE, TEST_FILE)) if (!file.exists(f)) stop("Input not found: ", f)
 SEED <- 20261101L
 
 stopifnot(length(KAPPAS) >= 1L, all(is.finite(KAPPAS)), all(KAPPAS > 0), N_REP >= 2L)

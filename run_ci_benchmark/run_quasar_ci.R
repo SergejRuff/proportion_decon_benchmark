@@ -21,14 +21,17 @@ CI_DIR    <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_c
 ## CI_KAPPA selects a composition-target data set (create_simulated_data_composition.R);
 ## without it the original teacher data set is used.
 KAPPA     <- Sys.getenv("CI_KAPPA", "")
+## CI_DESIGN: comp = true pseudobulk composition (create_simulated_data_composition.R),
+##            lin  = linear mixing of fixed signatures (create_simulated_data_linear.R)
+DESIGN    <- Sys.getenv("CI_DESIGN", "comp")
 ## CI_N_TRAIN > 0 trains on a fixed random subset of that many training mixtures (same subset
 ## for every repetition; smaller subsets are nested in larger ones), for the training-size sweep.
 N_TRAIN   <- as.integer(Sys.getenv("CI_N_TRAIN", "0"))
 N_TAG     <- if (N_TRAIN > 0L) paste0("_n", N_TRAIN) else ""
 DATA_DIR  <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR,
-  if (nzchar(KAPPA)) paste0("simulated_data_comp_k", KAPPA) else "simulated_data_30rep"))
+  if (nzchar(KAPPA)) paste0("simulated_data_", DESIGN, "_k", KAPPA) else "simulated_data_30rep"))
 OUT_DIR   <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR,
-  if (nzchar(KAPPA)) paste0("output/quasar_comp_k", KAPPA, N_TAG) else paste0("output/quasar_30rep", N_TAG)))
+  if (nzchar(KAPPA)) paste0("output/quasar_", DESIGN, "_k", KAPPA, N_TAG) else paste0("output/quasar_30rep", N_TAG)))
 CODE_DIR  <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/quasar_workflow/R"))
 OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "TRUE")), "TRUE")
 
