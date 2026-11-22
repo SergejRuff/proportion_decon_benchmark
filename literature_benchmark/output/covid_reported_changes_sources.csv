@@ -1,0 +1,5 @@
+"cell_type","expected_direction","comparison","source"
+"CD4","decrease","COVID-19 vs healthy PBMCs; stronger with severity","T-cell lymphopenia in severe COVID-19; scRNA-seq of PBMCs, Cell Discovery 2020 (doi:10.1038/s41421-020-00225-2)"
+"CD8","decrease","COVID-19 vs healthy PBMCs; stronger with severity","CD8 T cells reduced in COVID-19 PBMCs, particularly in severe cases; Cell Discovery 2020 (doi:10.1038/s41421-020-00225-2); Engineering 2021 (doi:10.1016/j.eng.2021.05.009)"
+"NK","decrease","COVID-19 vs healthy PBMCs; stronger with severity","NK cells reduced in severe COVID-19 PBMCs; Cell Discovery 2020 (doi:10.1038/s41421-020-00225-2)"
+"Mono_Classical","increase","COVID-19 vs healthy PBMCs; stronger with severity","CD14+ (classical) monocytes increased in severe COVID-19 PBMCs; Cell Discovery 2020 (doi:10.1038/s41421-020-00225-2); Engineering 2021 (doi:10.1016/j.eng.2021.05.009)"
