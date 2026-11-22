@@ -3,14 +3,17 @@
 ##   Figure 1 (literature_validation_grid):
 ##     A  HIV: per-sample CD4/CD8 ratio vs the reported group medians (IQR), one-sample
 ##        Wilcoxon signed-rank test of log ratio against the log reported median
-##     B  HIV: per-sample CD4 and CD8 estimates with 95% CI and 95% PI
+##     B  HIV: per-sample CD4 and CD8 estimates with 95% CI and 95% PI; controls and HIV side by side
+##        in one panel per cell type, samples ordered by estimate
 ##     C  COVID-19, two PBMC bulk cohorts (GSE152418, GSE161918): NK cells and lymphocytes
 ##        (CD4 + CD8 + NK + B; lymphopenia) as log2 ratio to the healthy median of the same cohort, by
 ##        severity (healthy, moderate, severe, critical = ICU); all pairwise comparisons, one-sided van
 ##        Elteren tests (Wilcoxon stratified by cohort x sequencing batch) in the reported direction
-##        (lower with higher severity) on donor means; Holm-adjusted p-values in the table
-##     D  COVID-19: NK cells and lymphocytes per sample and cohort with 95% CI and 95% PI; CI coloured
-##        when it lies entirely below the cohort's healthy median. Lymphocyte intervals combine the
+##        (lower with higher severity) on donor means; * p < 0.05, ** p < 0.01, *** p < 0.001 (bold:
+##        p < 0.05); Holm-adjusted p-values in the table
+##     D  COVID-19: NK cells and lymphocytes per sample with 95% CI and 95% PI, healthy and COVID-19 side
+##        by side per cohort in one panel per endpoint (points coloured by severity); CI coloured when it
+##        lies entirely below the cohort's healthy median. Lymphocyte intervals combine the
 ##        CD4, CD8, NK and B intervals (normal approximation, cell types treated as independent)
 ##   Figure 2 (literature_shap_beeswarm): SHAP beeswarm, top genes, with member SD,
 ##     for CD4 and CD8 (HIV) and NK cells (first COVID-19 cohort with SHAP)
@@ -197,47 +200,60 @@ hiv_signature <- function(res) {
   list(data = d, rates = rates)
 }
 
-panel_hiv_intervals <- function(sig) {
-  d <- sig$data
-  d$cell_label <- factor(CELL_LABELS[d$cell_type], levels = CELL_LABELS[c("CD4", "CD8")])
-  d <- do.call(rbind, lapply(split(d, list(d$cell_type, d$group), drop = TRUE), function(x) {
+## Per-sample intervals of both groups in one panel per cell type, on a shared y-axis: each group is a
+## column of samples ordered by estimate; 95% PI as a thin grey bar, 95% CI coloured by whether it lies
+## entirely on the reported side of the reference median, point estimate on top. One reference line
+## per block of columns that share a reference (for COVID: per cohort).
+interval_strip <- function(d, column_levels, ref, ci_levels, fill_values, fill_name = NULL, gap = 4) {
+  d$column <- factor(d$column, levels = column_levels)
+  ## every sample gets the same width; columns are separated by a gap
+  n_col <- c(table(d$column[d$panel == d$panel[1]]))
+  start <- c(0, cumsum(n_col + gap))[seq_along(n_col)] + 1
+  names(start) <- names(n_col)
+  centre <- start + (n_col - 1) / 2
+  d <- do.call(rbind, lapply(split(d, list(d$panel, d$column), drop = TRUE), function(x) {
     x <- x[order(x$estimate), ]
-    x$rank <- seq_len(nrow(x))
+    x$x <- start[as.character(x$column[1])] + seq_len(nrow(x)) - 1
     x
   }))
-  ci_levels <- c("Entirely on the HIV side of the control median", "Overlaps the control median")
   d$ci_class <- factor(ifelse(d$ci_beyond, ci_levels[1], ci_levels[2]), levels = ci_levels)
   d <- with_all_levels(d, "ci_class", c("ci_lower", "ci_upper"))
-  ref <- unique(d[, c("cell_label", "control_median")])
-  interval_panel(d, ref_col = "control_median", ref_label = "Control median", ci_levels = ci_levels,
-                 fill_values = GROUP_COLOURS[c("Control", "HIV")], facets = cell_label ~ group)
-}
-
-## Shared layout of the per-sample interval panels (HIV B, COVID D): 95% PI as a light bar, 95% CI
-## coloured by its position relative to the reference median, point estimate on top
-interval_panel <- function(d, ref_col, ref_label, ci_levels, fill_values, facets, strip_size = 9) {
-  ref <- unique(d[, intersect(c(all.vars(facets), ref_col), names(d)), drop = FALSE])
-  ggplot(d, aes(x = rank)) +
-    geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100, alpha = "95% PI"), colour = "grey70",
-                   linewidth = 0.5, na.rm = TRUE) +
-    geom_hline(data = ref, aes(yintercept = .data[[ref_col]] * 100, linetype = ref_label),
-               colour = "grey20", linewidth = 0.45) +
-    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1.3, na.rm = TRUE) +
-    geom_point(aes(y = estimate * 100, fill = group), shape = 21, size = 1.3, colour = "black", stroke = 0.25, na.rm = TRUE) +
-    facet_grid(facets, scales = "free", space = "free_x") +
+  ref$x_start <- unname(start[ref$col_from]) - 1.5
+  ref$x_end <- unname(start[ref$col_to] + n_col[ref$col_to]) + 0.5
+  ggplot(d, aes(x = x)) +
+    geom_linerange(aes(ymin = pi_lower * 100, ymax = pi_upper * 100, alpha = "95% PI"), colour = "grey72",
+                   linewidth = 0.35, na.rm = TRUE) +
+    geom_segment(data = ref, aes(x = x_start, xend = x_end, y = value * 100, yend = value * 100, linetype = ref_label),
+                 colour = "grey15", linewidth = 0.55, inherit.aes = FALSE) +
+    geom_linerange(aes(ymin = ci_lower * 100, ymax = ci_upper * 100, colour = ci_class), linewidth = 1, na.rm = TRUE) +
+    geom_point(aes(y = estimate * 100, fill = fill), shape = 21, size = 1.25, colour = "black", stroke = 0.2, na.rm = TRUE) +
+    facet_wrap(~panel, nrow = 1, scales = "free_y") +
+    scale_x_continuous(breaks = unname(centre), labels = names(centre), expand = expansion(add = 1)) +
     scale_colour_manual(values = setNames(c("#B2182B", "#BDB5DA"), ci_levels), name = "95% CI", drop = FALSE) +
-    scale_alpha_manual(values = c("95% PI" = 0.8), name = NULL) +
-    scale_linetype_manual(values = stats::setNames("22", ref_label), name = NULL) +
-    scale_fill_manual(values = fill_values, name = NULL) +
-    scale_y_continuous(breaks = scales::breaks_extended(n = 5), labels = plain_axis,
-                       expand = expansion(mult = c(0.02, 0.05))) +
-    labs(x = "Samples, ordered by estimate", y = "Estimated proportion (%)") +
-    guides(colour = guide_legend(order = 1, nrow = 2), fill = guide_legend(order = 2),
+    scale_alpha_manual(values = c("95% PI" = 0.9), name = NULL) +
+    scale_linetype_manual(values = stats::setNames("22", unique(ref$ref_label)), name = NULL) +
+    scale_fill_manual(values = fill_values, breaks = names(fill_values), name = fill_name) +
+    scale_y_continuous(breaks = scales::breaks_extended(n = 6), labels = plain_axis,
+                       expand = expansion(mult = c(0.02, 0.04))) +
+    labs(x = NULL, y = "Estimated proportion (%)") +
+    guides(colour = guide_legend(order = 1, ncol = 1), fill = guide_legend(order = 2, nrow = 1),
            alpha = guide_legend(order = 3), linetype = guide_legend(order = 4)) +
     base_theme() +
-    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(), panel.grid.major.x = element_blank(),
-          panel.spacing = grid::unit(0.35, "lines"), strip.text = element_text(face = "bold", size = strip_size),
-          legend.box = "horizontal", legend.spacing.x = grid::unit(0.6, "cm"))
+    theme(panel.grid.major.x = element_blank(), panel.grid.minor.x = element_blank(),
+          axis.ticks.x = element_blank(), axis.text.x = element_text(size = 9, lineheight = 0.9),
+          legend.box = "horizontal", legend.spacing.x = grid::unit(0.5, "cm"))
+}
+
+panel_hiv_intervals <- function(sig) {
+  d <- sig$data
+  d$panel <- factor(CELL_LABELS[d$cell_type], levels = CELL_LABELS[c("CD4", "CD8")])
+  d$column <- as.character(d$group)
+  d$fill <- as.character(d$group)
+  ref <- unique(data.frame(panel = d$panel, value = d$control_median))
+  ref$col_from <- "Control"; ref$col_to <- "HIV"; ref$ref_label <- "Control median"
+  interval_strip(d, c("Control", "HIV"), ref,
+                 ci_levels = c("Entirely on the HIV side of the control median", "Overlaps the control median"),
+                 fill_values = GROUP_COLOURS[c("Control", "HIV")])
 }
 
 ## ---------------------------------------------------------------------
@@ -409,31 +425,31 @@ panel_covid_severity <- function(d, pw) {
     pw$level <- stats::ave(seq_len(nrow(pw)), pw$cell_label, FUN = seq_along)
     pw$y <- pw$top + pw$span * (0.06 + 0.085 * (pw$level - 1))
     pw$tick <- pw$span * 0.015
-    pw$label_p <- fmt_p(pw$p)
+    pw$label_p <- paste0(fmt_p(pw$p), ifelse(pw$p < 0.001, " ***", ifelse(pw$p < 0.01, " **", ifelse(pw$p < 0.05, " *", ""))))
+    pw$face <- ifelse(pw$p < 0.05, "bold", "plain")
     p <- p +
       geom_segment(data = pw, aes(x = x1, xend = x2, y = y, yend = y), linewidth = 0.3, colour = "grey30", inherit.aes = FALSE) +
       geom_segment(data = pw, aes(x = x1, xend = x1, y = y, yend = y - tick), linewidth = 0.3, colour = "grey30", inherit.aes = FALSE) +
       geom_segment(data = pw, aes(x = x2, xend = x2, y = y, yend = y - tick), linewidth = 0.3, colour = "grey30", inherit.aes = FALSE) +
-      geom_text(data = pw, aes(x = (x1 + x2) / 2, y = y + span * 0.03, label = label_p), size = 2.7, inherit.aes = FALSE)
+      geom_text(data = pw, aes(x = (x1 + x2) / 2, y = y + span * 0.03, label = label_p, fontface = face),
+                size = 2.7, inherit.aes = FALSE)
   }
   p
 }
 
 panel_covid_intervals <- function(d) {
   d <- droplevels(d[d$cell_type %in% COVID_SHOW, , drop = FALSE])
-  d$cell_label <- factor(d$cell_label, levels = CELL_LABELS[COVID_SHOW])
-  lv <- as.vector(t(outer(unname(COHORTS), c("Healthy", "COVID"), paste, sep = "\n")))
-  d$column <- factor(paste(d$cohort, d$group, sep = "\n"), levels = lv[lv %in% paste(d$cohort, d$group, sep = "\n")])
-  d <- do.call(rbind, lapply(split(d, list(d$cell_type, d$column), drop = TRUE), function(x) {
-    x <- x[order(x$estimate), ]
-    x$rank <- seq_len(nrow(x))
-    x
-  }))
-  ci_levels <- c("Entirely below the healthy median of the cohort", "Overlaps the healthy median")
-  d$ci_class <- factor(ifelse(d$ci_beyond, ci_levels[1], ci_levels[2]), levels = ci_levels)
-  d <- with_all_levels(d, "ci_class", c("ci_lower", "ci_upper"))
-  interval_panel(d, ref_col = "healthy_median", ref_label = "Healthy median of the cohort", ci_levels = ci_levels,
-                 fill_values = GROUP_COLOURS[c("Healthy", "COVID")], facets = cell_label ~ column, strip_size = 8)
+  d$panel <- factor(CELL_LABELS[d$cell_type], levels = CELL_LABELS[COVID_SHOW])
+  d$column <- paste(d$cohort, d$group, sep = "\n")
+  d$fill <- as.character(d$severity)
+  cols <- as.vector(t(outer(unname(COHORTS), c("Healthy", "COVID"), paste, sep = "\n")))
+  cols <- cols[cols %in% d$column]
+  ref <- unique(data.frame(panel = d$panel, cohort = d$cohort, value = d$healthy_median))
+  ref$col_from <- paste(ref$cohort, "Healthy", sep = "\n"); ref$col_to <- paste(ref$cohort, "COVID", sep = "\n")
+  ref$ref_label <- "Healthy median of the cohort"
+  interval_strip(d, cols, ref,
+                 ci_levels = c("Entirely below the healthy median of the cohort", "Overlaps the healthy median"),
+                 fill_values = SEVERITY_COLOURS, fill_name = NULL)
 }
 
 ## ---------------------------------------------------------------------
