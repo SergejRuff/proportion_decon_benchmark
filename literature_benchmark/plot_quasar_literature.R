@@ -5,7 +5,8 @@
 ##        Wilcoxon signed-rank test of log ratio against the log reported median
 ##     B  HIV: per-sample CD4 and CD8 estimates with 95% CI and 95% PI
 ##     C  COVID-19 (GSE152418, PBMC bulk): CD4 T, CD8 T, NK cells and classical monocytes by
-##        severity (healthy, moderate, severe, ICU); Wilcoxon test of healthy vs COVID donor means
+##        severity (healthy, moderate, severe, ICU); Wilcoxon test of healthy vs severe + ICU donor
+##        means (the reported changes concern severe disease); healthy vs all COVID-19 in the table
 ##     D  COVID-19: the same four cell types per sample with 95% CI and 95% PI; CI coloured when it
 ##        lies entirely on the reported side of the healthy median (below for CD4, CD8, NK; above
 ##        for classical monocytes)
@@ -254,26 +255,35 @@ covid_long <- function(res) {
   d
 }
 
-## Donor-level tests (COVID donors with two samples are averaged) and the per-sample CI rates
+## Donor-level tests (donors with two samples are averaged within the compared group).
+## Main test: healthy vs severe + ICU (the reported changes concern severe disease);
+## healthy vs all COVID-19 is kept in the table. Per-sample CI rates for both.
+SEVERE <- c("Severe", "ICU")
 covid_tests <- function(d, res) {
   exp_dir <- covid_expected(res)
   sev_rank <- c(Healthy = 0, Moderate = 1, Severe = 2, ICU = 3)
+  donor_means <- function(x) tapply(x$estimate, x$donor, mean)
   do.call(rbind, lapply(COVID_CTS, function(ct) {
     x <- d[d$cell_type == ct, ]
-    dm <- stats::aggregate(estimate ~ donor + group, x, mean)
-    h <- dm$estimate[dm$group == "Healthy"]; c <- dm$estimate[dm$group == "COVID"]
+    hx <- x[x$group == "Healthy", ]; cx <- x[x$group == "COVID", ]; sx <- x[x$severity %in% SEVERE, ]
+    h <- donor_means(hx); c <- donor_means(cx); sv <- donor_means(sx)
     sp <- suppressWarnings(stats::cor.test(x$estimate, sev_rank[as.character(x$severity)], method = "spearman", exact = FALSE))
     data.frame(cell_type = ct, label = unname(CELL_LABELS[ct]),
                reported_direction = ifelse(exp_dir[[ct]] > 0, "increase", "decrease"),
-               n_healthy_donors = length(h), n_covid_donors = length(c),
-               median_healthy_pct = 100 * stats::median(h), median_covid_pct = 100 * stats::median(c),
-               log2_fold_change = log2(stats::median(c) / stats::median(h)),
-               same_direction_as_reported = sign(stats::median(c) - stats::median(h)) == exp_dir[[ct]],
-               wilcoxon_p_donor_means = stats::wilcox.test(c, h, exact = FALSE)$p.value,
+               n_healthy_donors = length(h), n_severe_icu_donors = length(sv), n_covid_donors = length(c),
+               median_healthy_pct = 100 * stats::median(h), median_severe_icu_pct = 100 * stats::median(sv),
+               median_covid_pct = 100 * stats::median(c),
+               log2_fold_change_severe_icu = log2(stats::median(sv) / stats::median(h)),
+               same_direction_severe_icu = sign(stats::median(sv) - stats::median(h)) == exp_dir[[ct]],
+               wilcoxon_p_severe_icu = stats::wilcox.test(sv, h, exact = FALSE)$p.value,
+               log2_fold_change_all_covid = log2(stats::median(c) / stats::median(h)),
+               same_direction_all_covid = sign(stats::median(c) - stats::median(h)) == exp_dir[[ct]],
+               wilcoxon_p_all_covid = stats::wilcox.test(c, h, exact = FALSE)$p.value,
                spearman_rho_severity = unname(sp$estimate), spearman_p_severity = sp$p.value,
-               share_ci_beyond_healthy_median_covid = mean(x$ci_beyond[x$group == "COVID"]),
-               share_ci_beyond_healthy_median_healthy = mean(x$ci_beyond[x$group == "Healthy"]),
-               share_pi_beyond_healthy_median_covid = mean(x$pi_beyond[x$group == "COVID"]))
+               share_ci_beyond_healthy_median_severe_icu = mean(sx$ci_beyond),
+               share_ci_beyond_healthy_median_covid = mean(cx$ci_beyond),
+               share_ci_beyond_healthy_median_healthy = mean(hx$ci_beyond),
+               share_pi_beyond_healthy_median_severe_icu = mean(sx$pi_beyond))
   }))
 }
 
@@ -297,8 +307,10 @@ panel_covid_severity <- function(d, tests) {
   if (SHOW_P) {
     top <- stats::aggregate(estimate ~ cell_label, d, function(v) max(v) * 100)
     lab <- merge(top, data.frame(cell_label = factor(tests$label, levels = levels(d$cell_label)),
-                                 label = fmt_p(tests$wilcoxon_p_donor_means)))
-    p <- p + geom_text(data = lab, aes(x = 2.5, y = estimate * 1.1, label = label), size = 3.2)
+                                 label = fmt_p(tests$wilcoxon_p_severe_icu)))
+    p <- p + geom_segment(data = lab, aes(x = 1, xend = 3.5, y = estimate * 1.06, yend = estimate * 1.06),
+                          linewidth = 0.3, colour = "grey30") +
+      geom_text(data = lab, aes(x = 2.25, y = estimate * 1.11, label = label), size = 3.2)
   }
   p
 }
