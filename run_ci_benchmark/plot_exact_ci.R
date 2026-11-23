@@ -223,8 +223,8 @@ write.csv(pooled, file.path(RES_DIR, "picp_width_curves_pooled.csv"), row.names 
 ## One figure: A = PICP curve (left), B = mean interval width per nominal level (right). No titles or captions.
 BASE_PT <- 9
 AXIS_BREAKS <- seq(0, 1, by = 0.1)
-INTERVALS <- c(CI_model = "CI (model variance)", CI_classical = "CI (classical variance)",
-               CI = "CI (model + classical)", PI = "PI")
+INTERVALS <- c(CI_model = "CI (model variance)", CI_classical = "CI (finite-data variance)",
+               CI = "CI (model + finite-data)", PI = "PI")
 pal <- setNames(c("#E69F00", "#009E73", "#1b6ca8", "#c0392b"), unname(INTERVALS))
 pooled$interval <- factor(INTERVALS[as.character(pooled$interval)], levels = unname(INTERVALS))
 theme_fig <- theme_bw(base_size = BASE_PT) +
