@@ -588,9 +588,12 @@ if (length(shap_cells)) {
     l <- if (k == n_sc && n_sc %% 2 == 1) 2 else if (k %% 2 == 1) 1 else 3
     patchwork::area(t = ceiling(k / 2), l = l, b = ceiling(k / 2), r = l + 1)
   }))
-  fig2 <- wrap_plots(lapply(shap_cells, `[[`, "plot")) +
+  ## one panel letter per cell type, on the beeswarm (left) part of each pair
+  tagged <- Map(function(x, k) { p <- x$plot; p[[1]] <- p[[1]] + labs(tag = LETTERS[k]); p }, shap_cells, seq_along(shap_cells))
+  fig2 <- wrap_plots(unname(tagged)) +
     plot_layout(design = design, guides = "collect") &
-    theme(legend.position = "bottom", legend.direction = "horizontal", legend.box = "horizontal")
+    theme(legend.position = "bottom", legend.direction = "horizontal", legend.box = "horizontal",
+          plot.tag = element_text(face = "bold", size = 13))
   save_figure(fig2, "literature_shap_beeswarm", width = 15, height = 6 * ceiling(length(shap_cells) / 2) + 1.2)
 }
 

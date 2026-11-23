@@ -1,8 +1,9 @@
 #!/bin/bash
 #SBATCH --job-name=quasar_ci
-#SBATCH --partition=grete-h100:shared
+#SBATCH --partition=grete:shared,grete-h100:shared
+#SBATCH --exclude=ggpu135,ggpu136
 #SBATCH --gpus=1
-# One full H100 per task (grete-h100:shared has H100 nodes only).
+# One full GPU per task (grete:shared or grete-h100:shared; ggpu135/136 only offer MIG slices, too small).
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=48G

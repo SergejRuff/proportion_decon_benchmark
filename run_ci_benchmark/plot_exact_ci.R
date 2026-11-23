@@ -20,7 +20,8 @@ if (length(scenarios) > 1L && (nzchar(Sys.getenv("CI_OUT_DIR")) || nzchar(Sys.ge
   stop("Set CI_SCENARIO when overriding CI_OUT_DIR or CI_DATA_DIR")
 RES_DIR <- Sys.getenv("CI_RESULTS_DIR", file.path(CI_DIR, paste0("results_exact", N_TAG,
   if (nzchar(selected)) paste0("_", selected) else "")))
-fit_rows <- list(); target_rows <- list(); curve_rows <- list(); status_rows <- list()
+fit_rows <- list(); target_rows <- list(); curve_rows <- list(); status_rows <- list(); pi_check_rows <- list()
+CURVE_LEVELS <- c(seq(0.01, 0.99, by = 0.01))
 settings <- NULL
 for (scenario in scenarios) {
   data_dir <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR, paste0("simulated_data_", scenario)))
@@ -98,14 +99,32 @@ for (scenario in scenarios) {
           rmse = sqrt(mean((est[[i]][, ix, drop = FALSE] - f0[, ix, drop = FALSE])^2)))
       }
     }
-    # CI only: the same analytic t interval as QUASAR. No approximate PI curve.
-    for (level in seq(0.05, 0.95, 0.05)) {
+    # Coverage curve over nominal levels for both intervals.
+    # CI: QUASAR's analytic t interval on the epistemic variance (exact formula).
+    # PI: QUASAR stores its Monte Carlo PI only at the fitted level, so the curve uses a Beta
+    #     distribution with QUASAR's mean and total predictive variance (epistemic + Dirichlet);
+    #     its agreement with QUASAR's own PI at the fitted level is printed below.
+    tot <- epi[[i]] + ale[[i]]
+    m <- pmin(pmax(est[[i]], 1e-6), 1 - 1e-6)
+    k <- pmax(m * (1 - m) / pmax(tot, 1e-12) - 1, 1e-3)
+    a <- m * k; b <- (1 - m) * k
+    for (level in CURVE_LEVELS) {
       half <- qt((1 + level) / 2, res[[i]]$n_members - 1L) * sqrt(epi[[i]])
       lo <- pmax(est[[i]] - half, 0); hi <- pmin(est[[i]] + half, 1)
+      plo <- qbeta((1 - level) / 2, a, b); phi <- qbeta((1 + level) / 2, a, b)
       curve_rows[[length(curve_rows) + 1L]] <- data.frame(scenario = scenario,
-        repetition = res[[i]]$repetition, level = level,
-        coverage = mean(f0 >= lo & f0 <= hi))
+        repetition = res[[i]]$repetition, level = level, interval = c("CI", "PI"),
+        coverage = c(mean(f0 >= lo & f0 <= hi), mean(f0 >= plo & f0 <= phi)),
+        width = c(mean(hi - lo), mean(phi - plo)))
     }
+    lv <- res[[i]]$ci_level
+    plo <- qbeta((1 - lv) / 2, a, b); phi <- qbeta((1 + lv) / 2, a, b)
+    qlo <- align(res[[i]]$pi_lower); qhi <- align(res[[i]]$pi_upper)
+    pi_check_rows[[length(pi_check_rows) + 1L]] <- data.frame(scenario = scenario,
+      repetition = res[[i]]$repetition, level = lv,
+      quasar_pi_coverage = mean(f0 >= qlo & f0 <= qhi), beta_pi_coverage = mean(f0 >= plo & f0 <= phi),
+      quasar_pi_width = mean(qhi - qlo), beta_pi_width = mean(phi - plo),
+      max_abs_bound_difference = max(abs(c(plo - qlo, phi - qhi))))
   }
 }
 dir.create(RES_DIR, recursive = TRUE, showWarnings = FALSE)
@@ -124,57 +143,68 @@ summary <- do.call(rbind, lapply(groups, function(d) {
 write.csv(fits, file.path(RES_DIR, "per_fit_metrics.csv"), row.names = FALSE)
 write.csv(summary, file.path(RES_DIR, "summary.csv"), row.names = FALSE)
 write.csv(targets, file.path(RES_DIR, "per_target_predictions.csv"), row.names = FALSE)
-write.csv(curves, file.path(RES_DIR, "ci_calibration_per_fit.csv"), row.names = FALSE)
+write.csv(curves, file.path(RES_DIR, "picp_width_per_fit.csv"), row.names = FALSE)
 
-base <- theme_classic(base_size = 11) + theme(legend.position = "bottom")
+pi_check <- do.call(rbind, pi_check_rows)
+write.csv(pi_check, file.path(RES_DIR, "pi_curve_check.csv"), row.names = FALSE)
+
+## Curves per function: median across fits (line) and range across fits (band)
+curve_summary <- do.call(rbind, lapply(split(curves, interaction(curves$scenario, curves$interval, curves$level, drop = TRUE)), function(d)
+  data.frame(scenario = d$scenario[1], interval = d$interval[1], level = d$level[1], fits = nrow(d),
+             coverage_median = median(d$coverage), coverage_min = min(d$coverage), coverage_max = max(d$coverage),
+             width_median = median(d$width), width_min = min(d$width), width_max = max(d$width))))
+curve_summary <- rbind(curve_summary, do.call(rbind, lapply(split(curve_summary, interaction(curve_summary$scenario, curve_summary$interval, drop = TRUE)), function(d)
+  data.frame(scenario = d$scenario[1], interval = d$interval[1], level = 0, fits = d$fits[1],
+             coverage_median = 0, coverage_min = 0, coverage_max = 0, width_median = 0, width_min = 0, width_max = 0))))
+curve_summary <- curve_summary[order(curve_summary$scenario, curve_summary$interval, curve_summary$level), ]
+write.csv(curve_summary, file.path(RES_DIR, "picp_width_curves.csv"), row.names = FALSE)
+
+## One grid, layout as calc_picp_realbulk.R: columns = known functions; row 1 = PICP curve,
+## row 2 = mean interval width per nominal level. No titles or captions.
+BASE_PT <- 9
+AXIS_BREAKS <- seq(0, 1, by = 0.1)
 pal <- c(CI = "#1b6ca8", PI = "#c0392b")
-overall <- summary[summary$cell_type == "all", ]
-scenario_labels <- setNames(paste0(overall$function_id[overall$interval == "CI"],
-  "\nn = ", overall$n_train[overall$interval == "CI"],
-  "; fits = ", overall$repetitions[overall$interval == "CI"]), overall$scenario[overall$interval == "CI"])
-coverage_panel <- function(interval) {
-  d <- overall[overall$interval == interval, ]
-  ggplot(d, aes(scenario, picp_mean)) +
-    geom_hline(yintercept = unique(d$nominal), linetype = 2, colour = "grey40") +
-    geom_errorbar(aes(ymin = picp_mean - picp_sd, ymax = picp_mean + picp_sd), width = 0.15, colour = pal[[interval]]) +
-    geom_point(size = 2.5, colour = pal[[interval]]) +
-    scale_x_discrete(labels = scenario_labels) +
-    scale_y_continuous(breaks = seq(0, 1, 0.2)) + coord_cartesian(ylim = c(0, 1)) +
-    labs(x = "Known function", y = paste(interval, "coverage of f(x)")) + base
-}
-p_width <- ggplot(overall, aes(scenario, mean_width, colour = interval, group = interval)) +
-  geom_errorbar(aes(ymin = mean_width - width_sd, ymax = mean_width + width_sd),
-                position = position_dodge(width = 0.4), width = 0.15) +
-  geom_point(position = position_dodge(width = 0.4), size = 2.5) +
-  scale_x_discrete(labels = scenario_labels) + scale_colour_manual(values = pal, name = NULL) +
-  labs(x = "Known function", y = "Mean interval width (proportion)") + base
-fig <- (coverage_panel("CI") | coverage_panel("PI") | p_width) +
-  plot_annotation(caption = paste0("Points: mean across independent training-set refits; bars: ±1 SD. Dashed lines: nominal coverage.\n",
-    "Exact labels, x = S p. Both interval types target f(x) = p; PI coverage here does not validate observation-noise calibration."),
-    tag_levels = "A")
-
-cell <- summary[summary$cell_type != "all", ]
-p_cell <- ggplot(cell, aes(picp_mean, cell_type, colour = interval)) +
-  geom_vline(xintercept = unique(cell$nominal), linetype = 2, colour = "grey40") +
-  geom_errorbar(aes(xmin = picp_mean - picp_sd, xmax = picp_mean + picp_sd),
-    orientation = "y", width = 0.3, position = position_dodge(width = 0.5)) +
-  geom_point(position = position_dodge(width = 0.5), size = 1.8) +
-  facet_wrap(~scenario, labeller = as_labeller(scenario_labels)) +
-  scale_colour_manual(values = pal, name = NULL) + coord_cartesian(xlim = c(0, 1)) +
-  labs(x = "Coverage of f(x), mean ± SD across fits", y = NULL) + base
-curve_summary <- do.call(rbind, lapply(split(curves, interaction(curves$scenario, curves$level, drop = TRUE)), function(d)
-  data.frame(scenario = d$scenario[1], level = d$level[1], coverage = mean(d$coverage), sd = sd(d$coverage))))
-write.csv(curve_summary, file.path(RES_DIR, "ci_calibration.csv"), row.names = FALSE)
-p_cal <- ggplot(curve_summary, aes(level, coverage)) +
-  geom_abline(slope = 1, intercept = 0, linetype = 2, colour = "grey40") +
-  geom_ribbon(aes(ymin = pmax(coverage - sd, 0), ymax = pmin(coverage + sd, 1)), fill = pal[["CI"]], alpha = 0.15) +
-  geom_line(colour = pal[["CI"]]) + facet_wrap(~scenario, labeller = as_labeller(scenario_labels)) +
-  coord_equal(xlim = c(0, 1), ylim = c(0, 1)) +
-  labs(x = "Nominal CI coverage", y = "CI coverage of f(x)", caption = "Shading: ±1 SD across fits; analytic t intervals.") + base
+fn_labels <- setNames(paste("Function", sub("^exact_f", "", unique(curve_summary$scenario))), unique(curve_summary$scenario))
+curve_summary$fn <- factor(fn_labels[curve_summary$scenario], levels = unname(fn_labels))
+theme_fig <- theme_bw(base_size = BASE_PT) +
+  theme(aspect.ratio = 1,
+        panel.grid.minor = element_blank(),
+        panel.grid.major = element_line(colour = "grey92", linewidth = 0.3),
+        axis.text = element_text(colour = "black", size = BASE_PT - 2),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1),
+        strip.background = element_rect(fill = "grey92", colour = NA),
+        strip.text = element_text(face = "bold"),
+        legend.position = "bottom", legend.title = element_blank(),
+        legend.key.width = grid::unit(1.2, "lines"))
+pct <- function(f) f(labels = scales::percent, breaks = AXIS_BREAKS, limits = c(0, 1), expand = c(0.01, 0.01))
+p_picp <- ggplot(curve_summary, aes(level, coverage_median, colour = interval, fill = interval)) +
+  geom_abline(slope = 1, intercept = 0, linetype = 2, colour = "grey45", linewidth = 0.4) +
+  geom_ribbon(aes(ymin = coverage_min, ymax = coverage_max), colour = NA, alpha = 0.2) +
+  geom_line(linewidth = 0.6) +
+  scale_colour_manual(values = pal) + scale_fill_manual(values = pal) +
+  pct(scale_x_continuous) + pct(scale_y_continuous) +
+  facet_wrap(~fn, nrow = 1) +
+  labs(x = NULL, y = "Observed coverage of f(x) (PICP)") +
+  theme_fig + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+width_pts <- curve_summary[abs(round(curve_summary$level / 0.05) * 0.05 - curve_summary$level) < 1e-9, ]
+p_width <- ggplot(curve_summary, aes(level, width_median, colour = interval, fill = interval)) +
+  geom_ribbon(aes(ymin = width_min, ymax = width_max), colour = NA, alpha = 0.2) +
+  geom_line(linewidth = 0.6) +
+  geom_point(data = width_pts, size = 0.9, show.legend = FALSE) +
+  scale_colour_manual(values = pal) + scale_fill_manual(values = pal) +
+  pct(scale_x_continuous) +
+  scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0.01, 0.05))) +
+  facet_wrap(~fn, nrow = 1) +
+  labs(x = "Nominal coverage", y = "Mean interval width") +
+  theme_fig + theme(strip.text = element_blank(), strip.background = element_blank())
+fig <- (p_picp / p_width) + plot_layout(guides = "collect") & theme(legend.position = "bottom")
+n_fn <- length(fn_labels)
 for (ext in c("png", "pdf")) {
-  ggsave(file.path(RES_DIR, paste0("ci_benchmark_grid.", ext)), fig, width = max(11, 3 * length(unique(overall$scenario))), height = 4.5, dpi = 300, bg = "white")
-  ggsave(file.path(RES_DIR, paste0("coverage_by_cell_type.", ext)), p_cell, width = max(7, 4 * length(unique(overall$scenario))), height = 5, dpi = 300, bg = "white")
-  ggsave(file.path(RES_DIR, paste0("ci_calibration.", ext)), p_cal, width = max(6, 3.5 * length(unique(overall$scenario))), height = 4, dpi = 300, bg = "white")
+  ggsave(file.path(RES_DIR, paste0("picp_width_ci_pi.", ext)), fig, width = 1.5 + 2.6 * n_fn, height = 6.2, dpi = 300, bg = "white")
 }
-print(overall, row.names = FALSE)
+print(overall <- summary[summary$cell_type == "all", ], row.names = FALSE)
+cat("\nPI curve check at the fitted level (Beta approximation vs QUASAR's own PI):\n")
+print(pi_check, digits = 3, row.names = FALSE)
+at95 <- curve_summary[abs(curve_summary$level - 0.95) < 1e-9, c("scenario", "interval", "coverage_median", "width_median")]
+cat("\nCurve values at 95%:\n"); print(at95, digits = 3, row.names = FALSE)
 message("Saved tables and plots to ", RES_DIR)
