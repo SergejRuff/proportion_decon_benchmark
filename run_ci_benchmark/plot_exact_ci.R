@@ -27,6 +27,24 @@ RES_DIR <- Sys.getenv("CI_RESULTS_DIR", file.path(CI_DIR, paste0("results_exact"
   if (nzchar(selected)) paste0("_", selected) else "")))
 fit_rows <- list(); target_rows <- list(); curve_rows <- list(); status_rows <- list(); pi_check_rows <- list()
 CURVE_LEVELS <- c(seq(0.01, 0.99, by = 0.01))
+## Truths at zero (point mass), scored exactly as quasar_picp_curve() does by default
+## (zero_handling = "point_mass", zero_floor = 0.01): a truth at or below the floor (1% of the predicted
+## mean) is credited with the share of its point mass [0, p0] inside the central PIT range
+## [(1 - level) / 2, (1 + level) / 2], where p0 is the predictive mass at or below the floor.
+ZERO_FLOOR <- 0.01
+atom_credit <- function(p, level) {
+  lo <- (1 - level) / 2; hi <- (1 + level) / 2
+  out <- pmax(0, pmin(p, hi) - lo) / p
+  out[p <= 0] <- as.numeric(level >= 1)
+  out
+}
+## Coverage of one interval: plain interval check, with point-mass credit for truths at zero
+cover_with_zeros <- function(truth, lo, hi, p0, floor_m, level) {
+  hit <- as.numeric(truth >= lo & truth <= hi)
+  atom <- truth <= floor_m
+  hit[atom] <- atom_credit(p0[atom], level)
+  hit
+}
 settings <- NULL
 for (scenario in scenarios) {
   data_dir <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR, paste0("simulated_data_", scenario)))
@@ -92,12 +110,21 @@ for (scenario in scenarios) {
     mean_dirichlet_var = as.vector(mean_ale),
     true_aleatoric_var = if (is.finite(kappa)) as.vector(f0 * (1 - f0) / (kappa + 1)) else 0)
   for (i in seq_len(R)) {
+    tot <- epi[[i]] + ale[[i]]
+    m <- pmin(pmax(est[[i]], 1e-6), 1 - 1e-6)
+    k <- pmax(m * (1 - m) / pmax(tot, 1e-12) - 1, 1e-3)
+    a <- m * k; b <- (1 - m) * k
+    df_ci <- res[[i]]$n_members - 1L
+    floor_m <- pmax(ZERO_FLOOR * est[[i]], 0)
+    p0_ci <- pt((floor_m - est[[i]]) / sqrt(pmax(epi[[i]], 1e-24)), df = df_ci)
+    p0_pi <- pbeta(floor_m, a, b)
     for (interval in c("CI", "PI")) {
       lo <- align(res[[i]][[paste0(tolower(interval), "_lower")]])
       hi <- align(res[[i]][[paste0(tolower(interval), "_upper")]])
       if (any(lo > hi)) stop("Reversed interval bounds")
       truth <- if (interval == "PI") y_pi else f0
-      covered <- truth >= lo & truth <= hi
+      covered <- cover_with_zeros(truth, lo, hi, if (interval == "PI") p0_pi else p0_ci, floor_m, res[[i]]$ci_level)
+      dim(covered) <- dim(truth)
       for (ct in c("all", cts)) {
         ix <- if (ct == "all") seq_along(cts) else match(ct, cts)
         fit_rows[[length(fit_rows) + 1L]] <- data.frame(scenario = scenario,
@@ -114,17 +141,14 @@ for (scenario in scenarios) {
     # PI: QUASAR stores its Monte Carlo PI only at the fitted level, so the curve uses a Beta
     #     distribution with QUASAR's mean and total predictive variance (epistemic + Dirichlet);
     #     its agreement with QUASAR's own PI at the fitted level is printed below.
-    tot <- epi[[i]] + ale[[i]]
-    m <- pmin(pmax(est[[i]], 1e-6), 1 - 1e-6)
-    k <- pmax(m * (1 - m) / pmax(tot, 1e-12) - 1, 1e-3)
-    a <- m * k; b <- (1 - m) * k
     for (level in CURVE_LEVELS) {
       half <- qt((1 + level) / 2, res[[i]]$n_members - 1L) * sqrt(epi[[i]])
       lo <- pmax(est[[i]] - half, 0); hi <- pmin(est[[i]] + half, 1)
       plo <- qbeta((1 - level) / 2, a, b); phi <- qbeta((1 + level) / 2, a, b)
       curve_rows[[length(curve_rows) + 1L]] <- data.frame(scenario = scenario,
         repetition = res[[i]]$repetition, level = level, interval = c("CI", "PI"),
-        coverage = c(mean(f0 >= lo & f0 <= hi), mean(y_pi >= plo & y_pi <= phi)),
+        coverage = c(mean(cover_with_zeros(f0, lo, hi, p0_ci, floor_m, level)),
+                     mean(cover_with_zeros(y_pi, plo, phi, p0_pi, floor_m, level))),
         width = c(mean(hi - lo), mean(phi - plo)))
     }
     lv <- res[[i]]$ci_level
@@ -132,7 +156,9 @@ for (scenario in scenarios) {
     qlo <- align(res[[i]]$pi_lower); qhi <- align(res[[i]]$pi_upper)
     pi_check_rows[[length(pi_check_rows) + 1L]] <- data.frame(scenario = scenario,
       repetition = res[[i]]$repetition, level = lv,
-      quasar_pi_coverage = mean(y_pi >= qlo & y_pi <= qhi), beta_pi_coverage = mean(y_pi >= plo & y_pi <= phi),
+      quasar_pi_coverage = mean(cover_with_zeros(y_pi, qlo, qhi, p0_pi, floor_m, lv)),
+      beta_pi_coverage = mean(cover_with_zeros(y_pi, plo, phi, p0_pi, floor_m, lv)),
+      share_truth_at_zero = mean(y_pi <= floor_m),
       quasar_pi_width = mean(qhi - qlo), beta_pi_width = mean(phi - plo),
       max_abs_bound_difference = max(abs(c(plo - qlo, phi - qhi))))
   }
