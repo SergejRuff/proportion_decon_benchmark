@@ -10,6 +10,12 @@
 ## same test points) and draws the training labels y ~ Dirichlet(kappa * p) and fixed noisy test
 ## targets y_test ~ Dirichlet(kappa * p_test). The CI is scored against f(x) = p, the PI against y_test.
 ## Unset (default): no noise, identical output to the noise-free experiment.
+## Optional realistic test points: CI_TEST_FILE=<COVID test pseudobulk .rds> takes the true proportions of
+## that held-out test file as f(x) (first CI_N_TEST_SIM samples) instead of drawing them from a Dirichlet fitted
+## to the training data; the expression is x = S p as before. No training information enters the test points.
+## Optional training compositions: CI_TRAIN_COMPOSITION=sparse draws, per training sample, a random subset of
+## cell types (1..K, uniform) with flat Dirichlet(1) shares, so zeros and extreme proportions are covered
+## without fitting the training distribution to the test file. Default (atlas): Dirichlet(10 * atlas mean + 1).
 options(stringsAsFactors = FALSE)
 PROJ <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 CI_DIR <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
@@ -22,6 +28,10 @@ SEED <- as.integer(Sys.getenv("CI_SIM_SEED", "20261122"))
 LABEL_KAPPA <- suppressWarnings(as.numeric(Sys.getenv("CI_LABEL_KAPPA", "Inf")))
 if (is.na(LABEL_KAPPA) || LABEL_KAPPA <= 0) stop("CI_LABEL_KAPPA must be a positive number (unset = no label noise)")
 NOISY <- is.finite(LABEL_KAPPA)
+TEST_FILE <- Sys.getenv("CI_TEST_FILE", "")
+TRAIN_COMPOSITION <- Sys.getenv("CI_TRAIN_COMPOSITION", "atlas")
+if (!TRAIN_COMPOSITION %in% c("atlas", "sparse")) stop("CI_TRAIN_COMPOSITION must be atlas or sparse")
+if (nzchar(TEST_FILE) && !file.exists(TEST_FILE)) stop("Test file not found: ", TEST_FILE)
 CELLS <- 500
 stopifnot(!is.na(N_RUNS), N_RUNS >= 2L * N_FUNCTIONS,
           N_TRAIN > 10L, N_TEST > 1L, is.finite(SEED), SEED > 0L)
@@ -43,6 +53,17 @@ rdirichlet <- function(n, alpha, seed) {
   g <- matrix(rgamma(n * length(alpha), shape = rep(alpha, each = n)), n)
   if (any(rowSums(g) <= 0)) stop("Degenerate composition draw")
   g / rowSums(g)
+}
+## Sparse compositions: random support of size 1..K, flat Dirichlet(1) shares on it
+rsparse <- function(n, k, seed) {
+  set.seed(seed)
+  p <- matrix(0, n, k)
+  for (i in seq_len(n)) {
+    on <- sample.int(k, sample.int(k, 1L))
+    g <- rgamma(length(on), shape = 1)
+    p[i, on] <- g / sum(g)
+  }
+  p
 }
 ## Row-wise Dirichlet with mean p and precision kappa: label noise around f(x) = p
 rdirichlet_rows <- function(p, kappa, seed) {
@@ -81,7 +102,15 @@ if (any(colSums(S) <= 0)) stop("Empty cell-type signature")
 S <- sweep(S, 2, colSums(S), "/") * 1e6 / CELLS
 cts <- colnames(P)
 alpha <- 10 * colMeans(P) + 1
-p_test <- rdirichlet(N_TEST, alpha, SEED + 2L)
+if (nzchar(TEST_FILE)) {
+  tp <- as.matrix(readRDS(TEST_FILE)$ground_truth_proportions)
+  if (!setequal(colnames(tp), cts)) stop("Test file cell types differ from training: ", paste(setdiff(union(colnames(tp), cts), intersect(colnames(tp), cts)), collapse = ", "))
+  if (nrow(tp) < N_TEST) stop("Test file has only ", nrow(tp), " samples, CI_N_TEST_SIM = ", N_TEST)
+  p_test <- tp[seq_len(N_TEST), cts, drop = FALSE]
+  if (any(!is.finite(p_test)) || any(p_test < 0) || any(abs(rowSums(p_test) - 1) > 1e-6)) stop("Invalid test proportions in ", TEST_FILE)
+} else {
+  p_test <- rdirichlet(N_TEST, alpha, SEED + 2L)
+}
 dimnames(p_test) <- list(sprintf("test_%04d", seq_len(N_TEST)), cts)
 train_samples <- sprintf("train_%05d", seq_len(N_TRAIN))
 rm(tr, X, P); invisible(gc())
@@ -124,7 +153,7 @@ for (j in seq_len(N_FUNCTIONS)) {
   for (r in seq_len(N_REP)) {
     simulation_seed <- SEED + 1000L + r
     # Same composition draws across functions: a paired comparison of functions.
-    p <- rdirichlet(N_TRAIN, alpha, simulation_seed)
+    p <- if (TRAIN_COMPOSITION == "sparse") rsparse(N_TRAIN, length(cts), simulation_seed) else rdirichlet(N_TRAIN, alpha, simulation_seed)
     dimnames(p) <- list(train_samples, cts)
     rel <- file.path("repetitions", sprintf("rep_%03d.rds", r))
     path <- file.path(data_dir, rel)
@@ -148,7 +177,8 @@ for (j in seq_len(N_FUNCTIONS)) {
     function_seed = function_seeds[j],
     signature_generator = "Atlas signatures times iid Gamma(4,4), normalized per cell type",
     training_resampled = TRUE, training_storage = "compositions_plus_signatures",
-    config = list(seed = SEED, train_file = TRAIN_FILE, n_repetitions = N_REP,
+    config = list(seed = SEED, train_file = TRAIN_FILE, test_file = TEST_FILE, train_composition = TRAIN_COMPOSITION,
+                  n_repetitions = N_REP,
                   n_train = N_TRAIN, n_test = N_TEST, cells = CELLS, alpha = alpha),
     cell_types = cts, genes = rownames(sig), training_samples = train_samples,
     test_samples = rownames(p_test), signature_condition_number = conditions[j],
