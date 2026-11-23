@@ -195,52 +195,58 @@ curve_summary <- rbind(curve_summary, do.call(rbind, lapply(split(curve_summary,
 curve_summary <- curve_summary[order(curve_summary$scenario, curve_summary$interval, curve_summary$level), ]
 write.csv(curve_summary, file.path(RES_DIR, "picp_width_curves.csv"), row.names = FALSE)
 
-## One grid, layout as calc_picp_realbulk.R: columns = known functions; row 1 = PICP curve,
-## row 2 = mean interval width per nominal level. No titles or captions.
+## Pooled over all functions: median across all fits (line) and range across all fits (band).
+## Per-function curves stay in picp_width_curves.csv.
+pooled <- do.call(rbind, lapply(split(curves, interaction(curves$interval, curves$level, drop = TRUE)), function(d)
+  data.frame(interval = d$interval[1], level = d$level[1], fits = nrow(d),
+             coverage_median = median(d$coverage), coverage_min = min(d$coverage), coverage_max = max(d$coverage),
+             width_median = median(d$width), width_min = min(d$width), width_max = max(d$width))))
+pooled <- rbind(pooled, data.frame(interval = c("CI", "PI"), level = 0, fits = pooled$fits[1],
+  coverage_median = 0, coverage_min = 0, coverage_max = 0, width_median = 0, width_min = 0, width_max = 0))
+pooled <- pooled[order(pooled$interval, pooled$level), ]
+write.csv(pooled, file.path(RES_DIR, "picp_width_curves_pooled.csv"), row.names = FALSE)
+
+## One figure: A = PICP curve (left), B = mean interval width per nominal level (right). No titles or captions.
 BASE_PT <- 9
 AXIS_BREAKS <- seq(0, 1, by = 0.1)
 pal <- c(CI = "#1b6ca8", PI = "#c0392b")
-fn_labels <- setNames(paste("Function", sub("^exact_f", "", unique(curve_summary$scenario))), unique(curve_summary$scenario))
-curve_summary$fn <- factor(fn_labels[curve_summary$scenario], levels = unname(fn_labels))
 theme_fig <- theme_bw(base_size = BASE_PT) +
   theme(aspect.ratio = 1,
         panel.grid.minor = element_blank(),
         panel.grid.major = element_line(colour = "grey92", linewidth = 0.3),
         axis.text = element_text(colour = "black", size = BASE_PT - 2),
         axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1),
-        strip.background = element_rect(fill = "grey92", colour = NA),
-        strip.text = element_text(face = "bold"),
+        plot.tag = element_text(face = "bold", size = BASE_PT + 4),
         legend.position = "bottom", legend.title = element_blank(),
         legend.key.width = grid::unit(1.2, "lines"))
 pct <- function(f) f(labels = scales::percent, breaks = AXIS_BREAKS, limits = c(0, 1), expand = c(0.01, 0.01))
-p_picp <- ggplot(curve_summary, aes(level, coverage_median, colour = interval, fill = interval)) +
+p_picp <- ggplot(pooled, aes(level, coverage_median, colour = interval, fill = interval)) +
   geom_abline(slope = 1, intercept = 0, linetype = 2, colour = "grey45", linewidth = 0.4) +
   geom_ribbon(aes(ymin = coverage_min, ymax = coverage_max), colour = NA, alpha = 0.2) +
   geom_line(linewidth = 0.6) +
   scale_colour_manual(values = pal) + scale_fill_manual(values = pal) +
   pct(scale_x_continuous) + pct(scale_y_continuous) +
-  facet_wrap(~fn, nrow = 1) +
-  labs(x = NULL, y = "Observed coverage (PICP)") +
-  theme_fig + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
-width_pts <- curve_summary[abs(round(curve_summary$level / 0.05) * 0.05 - curve_summary$level) < 1e-9, ]
-p_width <- ggplot(curve_summary, aes(level, width_median, colour = interval, fill = interval)) +
+  labs(x = "Nominal coverage", y = "Observed coverage (PICP)", tag = "A") +
+  theme_fig
+width_pts <- pooled[abs(round(pooled$level / 0.05) * 0.05 - pooled$level) < 1e-9, ]
+p_width <- ggplot(pooled, aes(level, width_median, colour = interval, fill = interval)) +
   geom_ribbon(aes(ymin = width_min, ymax = width_max), colour = NA, alpha = 0.2) +
   geom_line(linewidth = 0.6) +
   geom_point(data = width_pts, size = 0.9, show.legend = FALSE) +
   scale_colour_manual(values = pal) + scale_fill_manual(values = pal) +
   pct(scale_x_continuous) +
   scale_y_continuous(limits = c(0, NA), expand = expansion(mult = c(0.01, 0.05))) +
-  facet_wrap(~fn, nrow = 1) +
-  labs(x = "Nominal coverage", y = "Mean interval width") +
-  theme_fig + theme(strip.text = element_blank(), strip.background = element_blank())
-fig <- (p_picp / p_width) + plot_layout(guides = "collect") & theme(legend.position = "bottom")
-n_fn <- length(fn_labels)
+  labs(x = "Nominal coverage", y = "Mean interval width", tag = "B") +
+  theme_fig
+fig <- (p_picp | p_width) + plot_layout(guides = "collect") & theme(legend.position = "bottom")
 for (ext in c("png", "pdf")) {
-  ggsave(file.path(RES_DIR, paste0("picp_width_ci_pi.", ext)), fig, width = 1.5 + 2.6 * n_fn, height = 6.2, dpi = 300, bg = "white")
+  ggsave(file.path(RES_DIR, paste0("picp_width_ci_pi.", ext)), fig, width = 7, height = 4, dpi = 300, bg = "white")
 }
 print(overall <- summary[summary$cell_type == "all", ], row.names = FALSE)
 cat("\nPI curve check at the fitted level (Beta approximation vs QUASAR's own PI):\n")
 print(pi_check, digits = 3, row.names = FALSE)
 at95 <- curve_summary[abs(curve_summary$level - 0.95) < 1e-9, c("scenario", "interval", "coverage_median", "width_median")]
-cat("\nCurve values at 95%:\n"); print(at95, digits = 3, row.names = FALSE)
+cat("\nCurve values at 95% per function:\n"); print(at95, digits = 3, row.names = FALSE)
+cat("\nCurve values at 95%, pooled over all fits:\n")
+print(pooled[abs(pooled$level - 0.95) < 1e-9, c("interval", "fits", "coverage_median", "coverage_min", "coverage_max", "width_median")], digits = 3, row.names = FALSE)
 message("Saved tables and plots to ", RES_DIR)
