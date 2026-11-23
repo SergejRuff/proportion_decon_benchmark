@@ -95,6 +95,12 @@ for (scenario in scenarios) {
   est <- lapply(res, function(r) align(r$cell_proportions))
   epi <- lapply(res, function(r) align(r$epistemic_variance))
   ale <- lapply(res, function(r) align(r$dirichlet_variance))
+  ## Epistemic components as QUASAR combines them: epistemic = classical + model / M
+  ## (quasar_perform_deconv.R). Used for the ablation curves CI (model) and CI (classical).
+  var_model <- lapply(res, function(r) align(r$model_variance) / r$n_members)
+  var_class <- lapply(res, function(r) align(r$classical_variance))
+  epi_gap <- max(abs(unlist(Map(function(e, m, c) e - (m + c), epi, var_model, var_class))))
+  if (epi_gap > 1e-8) stop("epistemic_variance != classical_variance + model_variance / M (max diff ", signif(epi_gap, 3), ")")
   if (any(unlist(epi) < 0) || any(unlist(ale) < 0)) stop("Negative variance")
   R <- length(res)
   mean_est <- Reduce(`+`, est) / R
@@ -137,19 +143,27 @@ for (scenario in scenarios) {
       }
     }
     # Coverage curve over nominal levels for both intervals.
-    # CI: QUASAR's analytic t interval on the epistemic variance (exact formula).
+    # CI: QUASAR's analytic t interval on the epistemic variance (exact formula), plus two ablations
+    #     with the same t interval on one component only: model variance / M (plain Deep Ensemble)
+    #     and classical variance (BDE retraining term).
     # PI: QUASAR stores its Monte Carlo PI only at the fitted level, so the curve uses a Beta
     #     distribution with QUASAR's mean and total predictive variance (epistemic + Dirichlet);
     #     its agreement with QUASAR's own PI at the fitted level is printed below.
+    ci_vars <- list(CI_model = var_model[[i]], CI_classical = var_class[[i]], CI = epi[[i]])
+    ci_p0 <- lapply(ci_vars, function(v) pt((floor_m - est[[i]]) / sqrt(pmax(v, 1e-24)), df = df_ci))
     for (level in CURVE_LEVELS) {
-      half <- qt((1 + level) / 2, res[[i]]$n_members - 1L) * sqrt(epi[[i]])
-      lo <- pmax(est[[i]] - half, 0); hi <- pmin(est[[i]] + half, 1)
+      tq <- qt((1 + level) / 2, df_ci)
+      for (nm in names(ci_vars)) {
+        half <- tq * sqrt(ci_vars[[nm]])
+        lo <- pmax(est[[i]] - half, 0); hi <- pmin(est[[i]] + half, 1)
+        curve_rows[[length(curve_rows) + 1L]] <- data.frame(scenario = scenario,
+          repetition = res[[i]]$repetition, level = level, interval = nm,
+          coverage = mean(cover_with_zeros(f0, lo, hi, ci_p0[[nm]], floor_m, level)), width = mean(hi - lo))
+      }
       plo <- qbeta((1 - level) / 2, a, b); phi <- qbeta((1 + level) / 2, a, b)
       curve_rows[[length(curve_rows) + 1L]] <- data.frame(scenario = scenario,
-        repetition = res[[i]]$repetition, level = level, interval = c("CI", "PI"),
-        coverage = c(mean(cover_with_zeros(f0, lo, hi, p0_ci, floor_m, level)),
-                     mean(cover_with_zeros(y_pi, plo, phi, p0_pi, floor_m, level))),
-        width = c(mean(hi - lo), mean(phi - plo)))
+        repetition = res[[i]]$repetition, level = level, interval = "PI",
+        coverage = mean(cover_with_zeros(y_pi, plo, phi, p0_pi, floor_m, level)), width = mean(phi - plo))
     }
     lv <- res[[i]]$ci_level
     plo <- qbeta((1 - lv) / 2, a, b); phi <- qbeta((1 + lv) / 2, a, b)
@@ -201,7 +215,7 @@ pooled <- do.call(rbind, lapply(split(curves, interaction(curves$interval, curve
   data.frame(interval = d$interval[1], level = d$level[1], fits = nrow(d),
              coverage_median = median(d$coverage), coverage_min = min(d$coverage), coverage_max = max(d$coverage),
              width_median = median(d$width), width_min = min(d$width), width_max = max(d$width))))
-pooled <- rbind(pooled, data.frame(interval = c("CI", "PI"), level = 0, fits = pooled$fits[1],
+pooled <- rbind(pooled, data.frame(interval = unique(pooled$interval), level = 0, fits = pooled$fits[1],
   coverage_median = 0, coverage_min = 0, coverage_max = 0, width_median = 0, width_min = 0, width_max = 0))
 pooled <- pooled[order(pooled$interval, pooled$level), ]
 write.csv(pooled, file.path(RES_DIR, "picp_width_curves_pooled.csv"), row.names = FALSE)
@@ -209,7 +223,10 @@ write.csv(pooled, file.path(RES_DIR, "picp_width_curves_pooled.csv"), row.names 
 ## One figure: A = PICP curve (left), B = mean interval width per nominal level (right). No titles or captions.
 BASE_PT <- 9
 AXIS_BREAKS <- seq(0, 1, by = 0.1)
-pal <- c(CI = "#1b6ca8", PI = "#c0392b")
+INTERVALS <- c(CI_model = "CI (model variance)", CI_classical = "CI (classical variance)",
+               CI = "CI (model + classical)", PI = "PI")
+pal <- setNames(c("#E69F00", "#009E73", "#1b6ca8", "#c0392b"), unname(INTERVALS))
+pooled$interval <- factor(INTERVALS[as.character(pooled$interval)], levels = unname(INTERVALS))
 theme_fig <- theme_bw(base_size = BASE_PT) +
   theme(aspect.ratio = 1,
         panel.grid.minor = element_blank(),
