@@ -15,7 +15,9 @@
 ## to the training data; the expression is x = S p as before. No training information enters the test points.
 ## Optional training compositions: CI_TRAIN_COMPOSITION=sparse draws, per training sample, a random subset of
 ## cell types (1..K, uniform) with flat Dirichlet(1) shares, so zeros and extreme proportions are covered
-## without fitting the training distribution to the test file. Default (atlas): Dirichlet(10 * atlas mean + 1).
+## without fitting the training distribution to the test file. CI_TRAIN_COMPOSITION=atlas_real resamples (with
+## replacement) the real compositions of the training pseudobulks (COVID_TRAIN_FILE), i.e. the train split only.
+## Default (atlas): Dirichlet(10 * atlas mean + 1).
 options(stringsAsFactors = FALSE)
 PROJ <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 CI_DIR <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
@@ -30,7 +32,7 @@ if (is.na(LABEL_KAPPA) || LABEL_KAPPA <= 0) stop("CI_LABEL_KAPPA must be a posit
 NOISY <- is.finite(LABEL_KAPPA)
 TEST_FILE <- Sys.getenv("CI_TEST_FILE", "")
 TRAIN_COMPOSITION <- Sys.getenv("CI_TRAIN_COMPOSITION", "atlas")
-if (!TRAIN_COMPOSITION %in% c("atlas", "sparse")) stop("CI_TRAIN_COMPOSITION must be atlas or sparse")
+if (!TRAIN_COMPOSITION %in% c("atlas", "sparse", "atlas_real")) stop("CI_TRAIN_COMPOSITION must be atlas, sparse or atlas_real")
 if (nzchar(TEST_FILE) && !file.exists(TEST_FILE)) stop("Test file not found: ", TEST_FILE)
 CELLS <- 500
 stopifnot(!is.na(N_RUNS), N_RUNS >= 2L * N_FUNCTIONS,
@@ -113,7 +115,8 @@ if (nzchar(TEST_FILE)) {
 }
 dimnames(p_test) <- list(sprintf("test_%04d", seq_len(N_TEST)), cts)
 train_samples <- sprintf("train_%05d", seq_len(N_TRAIN))
-rm(tr, X, P); invisible(gc())
+P_train_real <- P
+rm(tr, X); invisible(gc())
 
 ## Draw three distinct, frozen signature matrices from the SAME distribution.
 ## Gene/cell-type multipliers have Gamma(shape=4, rate=4), mean 1 for every
@@ -153,7 +156,10 @@ for (j in seq_len(N_FUNCTIONS)) {
   for (r in seq_len(N_REP)) {
     simulation_seed <- SEED + 1000L + r
     # Same composition draws across functions: a paired comparison of functions.
-    p <- if (TRAIN_COMPOSITION == "sparse") rsparse(N_TRAIN, length(cts), simulation_seed) else rdirichlet(N_TRAIN, alpha, simulation_seed)
+    p <- switch(TRAIN_COMPOSITION,
+      sparse = rsparse(N_TRAIN, length(cts), simulation_seed),
+      atlas_real = { set.seed(simulation_seed); P_train_real[sample.int(nrow(P_train_real), N_TRAIN, replace = TRUE), cts, drop = FALSE] },
+      rdirichlet(N_TRAIN, alpha, simulation_seed))
     dimnames(p) <- list(train_samples, cts)
     rel <- file.path("repetitions", sprintf("rep_%03d.rds", r))
     path <- file.path(data_dir, rel)
