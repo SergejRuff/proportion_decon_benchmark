@@ -44,6 +44,8 @@ if [[ "${CI_N_TRAIN}" != "0" ]]; then N_TAG="_n${CI_N_TRAIN}"; fi
 EXTRA_ENV=()
 if [[ -n "${N_STEPS:-}" ]]; then EXTRA_ENV+=(--env "N_STEPS=${N_STEPS}"); fi
 if [[ -n "${N_ENSEMBLE:-}" ]]; then EXTRA_ENV+=(--env "N_ENSEMBLE=${N_ENSEMBLE}"); fi
+# Optional QUASAR precision penalty weight (unset = quasar() default 0.1, previous directories)
+if [[ -n "${PRECISION_WEIGHT:-}" ]]; then EXTRA_ENV+=(--env "PRECISION_WEIGHT=${PRECISION_WEIGHT}"); fi
 if [[ "${CI_DESIGN}" == "exact" ]]; then
   # R resolves each global task to its own scenario data and output directories.
   if [[ -n "${CI_DATA_DIR:-}" ]]; then EXTRA_ENV+=(--env "CI_DATA_DIR=${CI_DATA_DIR}"); fi
@@ -61,7 +63,7 @@ fi
 export QUASAR_CODE_DIR="${QUASAR_CODE_DIR:-${PROJ}/bulk_deconvolution/code/quasar_method/quasar_workflow/R}"
 
 mkdir -p "${LOGDIR}"
-LOG=${LOGDIR}/${SLURM_JOB_NAME}_${CI_DESIGN}${CI_KAPPA:+_k${CI_KAPPA}}${N_TAG}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
+LOG=${LOGDIR}/${SLURM_JOB_NAME}_${CI_DESIGN}${CI_KAPPA:+_k${CI_KAPPA}}${N_TAG}${PRECISION_WEIGHT:+_pw${PRECISION_WEIGHT}}-${SLURM_ARRAY_JOB_ID}_${SLURM_ARRAY_TASK_ID}.log
 exec > "${LOG}" 2>&1
 
 module load cuda/12.6.2 apptainer
@@ -82,6 +84,7 @@ echo "Started:    $(date)"
 echo "Data:       ${CI_DATA_DIR:-resolved from exact_tasks.csv}"
 echo "Output:     ${CI_OUT_DIR:-resolved per scenario}"
 echo "Train size: ${CI_N_TRAIN} (0 = all)"
+echo "Precision weight: ${PRECISION_WEIGHT:-default (0.1)}"
 echo "QUASAR:     ${QUASAR_CODE_DIR}"
 echo "Overwrite:  ${OVERWRITE}"
 echo "-------------------------------------------------------------------"

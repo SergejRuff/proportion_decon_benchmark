@@ -16,7 +16,7 @@ mkdir -p "${LOGDIR}"
 exec > "${LOGDIR}/${SLURM_JOB_NAME}-${SLURM_JOB_ID}.log" 2>&1
 export CI_DIR="${CI_DIR:-${PROJ}/bulk_deconvolution/data/data_derived/benchmark_ci}"
 EXTRA_ENV=()
-for key in CI_SCENARIO CI_N_TRAIN CI_RESULTS_DIR CI_DATA_DIR CI_OUT_DIR; do
+for key in CI_SCENARIO CI_N_TRAIN CI_RESULTS_DIR CI_DATA_DIR CI_OUT_DIR PRECISION_WEIGHT; do
   if [[ -n "${!key:-}" ]]; then EXTRA_ENV+=(--env "${key}=${!key}"); fi
 done
 module load apptainer

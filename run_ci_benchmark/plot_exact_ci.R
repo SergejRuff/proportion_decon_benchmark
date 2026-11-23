@@ -8,6 +8,9 @@ PROJ <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deco
 CI_DIR <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
 N_TRAIN <- as.integer(Sys.getenv("CI_N_TRAIN", "0"))
 N_TAG <- if (N_TRAIN > 0L) paste0("_n", N_TRAIN) else ""
+## Same tag as run_quasar_ci.R: results of a run with PRECISION_WEIGHT=<value> are read from and written to *_pw<value>
+PRECISION_WEIGHT <- Sys.getenv("PRECISION_WEIGHT", "")
+PW_TAG <- if (nzchar(PRECISION_WEIGHT)) paste0("_pw", PRECISION_WEIGHT) else ""
 suite <- readRDS(file.path(CI_DIR, "exact_suite.rds"))
 if (!identical(suite$version, 2L)) stop("Old simulation design: select the new three-function experiment with CI_DIR")
 scenarios <- suite$scenarios
@@ -18,14 +21,14 @@ if (nzchar(selected)) {
 }
 if (length(scenarios) > 1L && (nzchar(Sys.getenv("CI_OUT_DIR")) || nzchar(Sys.getenv("CI_DATA_DIR"))))
   stop("Set CI_SCENARIO when overriding CI_OUT_DIR or CI_DATA_DIR")
-RES_DIR <- Sys.getenv("CI_RESULTS_DIR", file.path(CI_DIR, paste0("results_exact", N_TAG,
+RES_DIR <- Sys.getenv("CI_RESULTS_DIR", file.path(CI_DIR, paste0("results_exact", N_TAG, PW_TAG,
   if (nzchar(selected)) paste0("_", selected) else "")))
 fit_rows <- list(); target_rows <- list(); curve_rows <- list(); status_rows <- list(); pi_check_rows <- list()
 CURVE_LEVELS <- c(seq(0.01, 0.99, by = 0.01))
 settings <- NULL
 for (scenario in scenarios) {
   data_dir <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR, paste0("simulated_data_", scenario)))
-  out_dir <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, "output", paste0("quasar_", scenario, N_TAG)))
+  out_dir <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, "output", paste0("quasar_", scenario, N_TAG, PW_TAG)))
   manifest_path <- file.path(data_dir, "manifest.rds")
   manifest <- readRDS(manifest_path)
   if (!identical(manifest$design, "exact_linear") || !identical(manifest$scenario, scenario))

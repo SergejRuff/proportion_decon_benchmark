@@ -26,6 +26,15 @@ DESIGN    <- Sys.getenv("CI_DESIGN", if (nzchar(KAPPA)) "comp" else "exact")
 N_TRAIN   <- as.integer(Sys.getenv("CI_N_TRAIN", "0"))
 stopifnot(!is.na(N_TRAIN), N_TRAIN >= 0L)
 N_TAG     <- if (N_TRAIN > 0L) paste0("_n", N_TRAIN) else ""
+## Optional precision penalty weight of QUASAR (quasar()'s default 0.1 when unset). A set value is
+## passed to quasar() and tags the default output/result directories with _pw<value>, so runs with
+## different weights never mix; unset keeps the previous settings and directories unchanged.
+PRECISION_WEIGHT <- Sys.getenv("PRECISION_WEIGHT", "")
+PW_TAG <- if (nzchar(PRECISION_WEIGHT)) paste0("_pw", PRECISION_WEIGHT) else ""
+if (nzchar(PRECISION_WEIGHT)) {
+  pw <- suppressWarnings(as.numeric(PRECISION_WEIGHT))
+  if (!is.finite(pw) || pw < 0) stop("PRECISION_WEIGHT must be a nonnegative number, got: ", PRECISION_WEIGHT)
+}
 args <- commandArgs(TRUE)
 task <- if (length(args)) args[[1]] else Sys.getenv("SLURM_ARRAY_TASK_ID", "")
 if (DESIGN == "exact") {
@@ -46,7 +55,7 @@ if (DESIGN == "exact") {
   suffix <- if (nzchar(KAPPA)) paste0(DESIGN, "_k", KAPPA) else "30rep"
 }
 DATA_DIR <- Sys.getenv("CI_DATA_DIR", file.path(CI_DIR, paste0("simulated_data_", suffix)))
-OUT_DIR <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, "output", paste0("quasar_", suffix, N_TAG)))
+OUT_DIR <- Sys.getenv("CI_OUT_DIR", file.path(CI_DIR, "output", paste0("quasar_", suffix, N_TAG, PW_TAG)))
 CODE_DIR  <- Sys.getenv("QUASAR_CODE_DIR", file.path(PROJ, "code/quasar_method/quasar_workflow/R"))
 OVERWRITE <- identical(toupper(Sys.getenv("OVERWRITE", "FALSE")), "TRUE")
 
@@ -61,6 +70,7 @@ quasar_args <- list(
   verbose    = 1
 )
 stopifnot(quasar_args$n_ensemble >= 2L)
+if (nzchar(PRECISION_WEIGHT)) quasar_args$precision_weight <- as.numeric(PRECISION_WEIGHT)
 
 keep_fields <- c("cell_proportions", "epistemic_variance", "classical_variance",
                  "model_variance", "dirichlet_variance",
@@ -101,6 +111,8 @@ for (f in names(manifest$shared_md5)) {
 src_files <- sort(list.files(CODE_DIR, pattern = "\\.[Rr]$", full.names = TRUE))
 if (!length(src_files)) stop("No QUASAR R files in ", CODE_DIR)
 invisible(lapply(src_files, function(f) suppressPackageStartupMessages(sys.source(f, envir = globalenv()))))
+if (!is.null(quasar_args$precision_weight) && !"precision_weight" %in% names(formals(quasar)))
+  stop("PRECISION_WEIGHT is set, but the QUASAR code in ", CODE_DIR, " has no precision_weight argument; upload the updated QUASAR files")
 if (!exists("quasar", mode = "function")) stop("QUASAR code does not define quasar()")
 source_md5 <- setNames(md5(src_files), basename(src_files))
 
