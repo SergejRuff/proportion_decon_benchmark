@@ -1,5 +1,7 @@
 #!/usr/bin/env Rscript
-## Summarize exact-label experiments. Both CI and PI are evaluated against f(x).
+## Summarize the known-function experiments. The CI is evaluated against f(x). The PI is evaluated
+## against the noisy test targets y_test ~ Dirichlet(kappa f(x)) when the data were generated with
+## CI_LABEL_KAPPA (Sluijterman-style), and against f(x) in the noise-free design.
 ## Error bars are SD across independent fits, not binomial errors over correlated
 ## cell types/test points. Coverage uses QUASAR's exported bounds unchanged.
 options(stringsAsFactors = FALSE)
@@ -48,6 +50,9 @@ for (scenario in scenarios) {
       stop("Missing or changed simulation input: ", path)
   }
   f0 <- align(readRDS(file.path(data_dir, "test_function_values.rds")))
+  kappa <- if (is.null(manifest$label_kappa)) Inf else manifest$label_kappa
+  y_pi <- if (is.finite(kappa)) align(readRDS(file.path(data_dir, "test_noisy_targets.rds"))) else f0
+  pi_target <- if (is.finite(kappa)) "y" else "f(x)"
   paths <- file.path(out_dir, "rds", sprintf("rep_%03d.rds", manifest$repetitions$repetition))
   have <- file.exists(paths)
   status_rows[[length(status_rows) + 1L]] <- data.frame(scenario = scenario,
@@ -84,19 +89,21 @@ for (scenario in scenarios) {
     f0 = as.vector(f0), mean_estimate = as.vector(mean_est),
     sd_estimate = as.vector(sqrt(empirical_var)), bias = as.vector(mean_est - f0),
     empirical_var = as.vector(empirical_var), mean_epistemic_var = as.vector(mean_epi),
-    mean_dirichlet_var = as.vector(mean_ale), true_aleatoric_var = 0)
+    mean_dirichlet_var = as.vector(mean_ale),
+    true_aleatoric_var = if (is.finite(kappa)) as.vector(f0 * (1 - f0) / (kappa + 1)) else 0)
   for (i in seq_len(R)) {
     for (interval in c("CI", "PI")) {
       lo <- align(res[[i]][[paste0(tolower(interval), "_lower")]])
       hi <- align(res[[i]][[paste0(tolower(interval), "_upper")]])
       if (any(lo > hi)) stop("Reversed interval bounds")
-      covered <- f0 >= lo & f0 <= hi
+      truth <- if (interval == "PI") y_pi else f0
+      covered <- truth >= lo & truth <= hi
       for (ct in c("all", cts)) {
         ix <- if (ct == "all") seq_along(cts) else match(ct, cts)
         fit_rows[[length(fit_rows) + 1L]] <- data.frame(scenario = scenario,
           function_id = manifest$function_id, n_train = expected_n,
           repetition = res[[i]]$repetition, cell_type = ct, interval = interval,
-          target = "f(x)", nominal = res[[i]]$ci_level,
+          target = if (interval == "PI") pi_target else "f(x)", nominal = res[[i]]$ci_level,
           picp = mean(covered[, ix, drop = FALSE]),
           mean_width = mean((hi - lo)[, ix, drop = FALSE]),
           rmse = sqrt(mean((est[[i]][, ix, drop = FALSE] - f0[, ix, drop = FALSE])^2)))
@@ -117,7 +124,7 @@ for (scenario in scenarios) {
       plo <- qbeta((1 - level) / 2, a, b); phi <- qbeta((1 + level) / 2, a, b)
       curve_rows[[length(curve_rows) + 1L]] <- data.frame(scenario = scenario,
         repetition = res[[i]]$repetition, level = level, interval = c("CI", "PI"),
-        coverage = c(mean(f0 >= lo & f0 <= hi), mean(f0 >= plo & f0 <= phi)),
+        coverage = c(mean(f0 >= lo & f0 <= hi), mean(y_pi >= plo & y_pi <= phi)),
         width = c(mean(hi - lo), mean(phi - plo)))
     }
     lv <- res[[i]]$ci_level
@@ -125,7 +132,7 @@ for (scenario in scenarios) {
     qlo <- align(res[[i]]$pi_lower); qhi <- align(res[[i]]$pi_upper)
     pi_check_rows[[length(pi_check_rows) + 1L]] <- data.frame(scenario = scenario,
       repetition = res[[i]]$repetition, level = lv,
-      quasar_pi_coverage = mean(f0 >= qlo & f0 <= qhi), beta_pi_coverage = mean(f0 >= plo & f0 <= phi),
+      quasar_pi_coverage = mean(y_pi >= qlo & y_pi <= qhi), beta_pi_coverage = mean(y_pi >= plo & y_pi <= phi),
       quasar_pi_width = mean(qhi - qlo), beta_pi_width = mean(phi - plo),
       max_abs_bound_difference = max(abs(c(plo - qlo, phi - qhi))))
   }
@@ -187,7 +194,7 @@ p_picp <- ggplot(curve_summary, aes(level, coverage_median, colour = interval, f
   scale_colour_manual(values = pal) + scale_fill_manual(values = pal) +
   pct(scale_x_continuous) + pct(scale_y_continuous) +
   facet_wrap(~fn, nrow = 1) +
-  labs(x = NULL, y = "Observed coverage of f(x) (PICP)") +
+  labs(x = NULL, y = "Observed coverage (PICP)") +
   theme_fig + theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
 width_pts <- curve_summary[abs(round(curve_summary$level / 0.05) * 0.05 - curve_summary$level) < 1e-9, ]
 p_width <- ggplot(curve_summary, aes(level, width_median, colour = interval, fill = interval)) +

@@ -27,7 +27,9 @@ export CI_N_TEST_SIM="${CI_N_TEST_SIM:-1000}"
 export CI_SIM_SEED="${CI_SIM_SEED:-20261122}"
 EXTRA_ENV=()
 if [[ -n "${COVID_TRAIN_FILE:-}" ]]; then EXTRA_ENV+=(--env "COVID_TRAIN_FILE=${COVID_TRAIN_FILE}"); fi
-echo "Started: $(date)  functions=3  total runs=${CI_N_RUNS}"
+# Optional label noise: y ~ Dirichlet(CI_LABEL_KAPPA * p); unset = noise-free
+if [[ -n "${CI_LABEL_KAPPA:-}" ]]; then EXTRA_ENV+=(--env "CI_LABEL_KAPPA=${CI_LABEL_KAPPA}"); fi
+echo "Started: $(date)  functions=3  total runs=${CI_N_RUNS}  label kappa=${CI_LABEL_KAPPA:-none (noise-free)}"
 module load apptainer
 apptainer exec --bind "${PROJ}:${PROJ}" \
   --env CI_DIR="${CI_DIR}" \

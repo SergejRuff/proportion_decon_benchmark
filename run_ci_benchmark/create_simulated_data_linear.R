@@ -1,10 +1,15 @@
 #!/usr/bin/env Rscript
 ## Known-function benchmark: x = S p, exact training labels f(x) = p.
-## No label perturbation. Fresh training compositions in every repetition;
+## By default no label perturbation (see CI_LABEL_KAPPA below). Fresh training compositions in every repetition;
 ## Three distinct functions: independently draw S_1, S_2, S_3 using the same
 ## signature generator, then freeze each matrix. No difficulty/similarity sweep.
 ## CI_N_RUNS=10 total fits, allocated 4/3/3 across the three functions.
 ## CI_N_TRAIN_SIM=10000, CI_N_TEST_SIM=1000; test compositions stay fixed.
+## Optional label noise (Sluijterman-style: noisy targets around a known f(x)):
+## CI_LABEL_KAPPA=<kappa> keeps x = S p and f(x) = p unchanged (same seeds, same compositions,
+## same test points) and draws the training labels y ~ Dirichlet(kappa * p) and fixed noisy test
+## targets y_test ~ Dirichlet(kappa * p_test). The CI is scored against f(x) = p, the PI against y_test.
+## Unset (default): no noise, identical output to the noise-free experiment.
 options(stringsAsFactors = FALSE)
 PROJ <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 CI_DIR <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
@@ -14,6 +19,9 @@ N_RUNS <- as.integer(Sys.getenv("CI_N_RUNS", "10"))
 N_TRAIN <- as.integer(Sys.getenv("CI_N_TRAIN_SIM", "10000"))
 N_TEST <- as.integer(Sys.getenv("CI_N_TEST_SIM", "1000"))
 SEED <- as.integer(Sys.getenv("CI_SIM_SEED", "20261122"))
+LABEL_KAPPA <- suppressWarnings(as.numeric(Sys.getenv("CI_LABEL_KAPPA", "Inf")))
+if (is.na(LABEL_KAPPA) || LABEL_KAPPA <= 0) stop("CI_LABEL_KAPPA must be a positive number (unset = no label noise)")
+NOISY <- is.finite(LABEL_KAPPA)
 CELLS <- 500
 stopifnot(!is.na(N_RUNS), N_RUNS >= 2L * N_FUNCTIONS,
           N_TRAIN > 10L, N_TEST > 1L, is.finite(SEED), SEED > 0L)
@@ -35,6 +43,15 @@ rdirichlet <- function(n, alpha, seed) {
   g <- matrix(rgamma(n * length(alpha), shape = rep(alpha, each = n)), n)
   if (any(rowSums(g) <= 0)) stop("Degenerate composition draw")
   g / rowSums(g)
+}
+## Row-wise Dirichlet with mean p and precision kappa: label noise around f(x) = p
+rdirichlet_rows <- function(p, kappa, seed) {
+  set.seed(seed)
+  g <- matrix(rgamma(length(p), shape = kappa * as.vector(p)), nrow(p))
+  if (any(rowSums(g) <= 0)) stop("Degenerate noisy label draw")
+  y <- g / rowSums(g)
+  dimnames(y) <- dimnames(p)
+  y
 }
 scenario_ids <- paste0("exact_f", seq_len(N_FUNCTIONS))
 data_dirs <- file.path(CI_DIR, paste0("simulated_data_", scenario_ids))
@@ -102,6 +119,7 @@ for (j in seq_len(N_FUNCTIONS)) {
   save_rds(sig, file.path(data_dir, "signatures.rds"))
   save_rds(sig %*% t(p_test) * CELLS, file.path(data_dir, "test_expression.rds"))
   save_rds(p_test, file.path(data_dir, "test_function_values.rds"))
+  if (NOISY) save_rds(rdirichlet_rows(p_test, LABEL_KAPPA, SEED + 3L + 10L * j), file.path(data_dir, "test_noisy_targets.rds"))
   rows <- vector("list", N_REP)
   for (r in seq_len(N_REP)) {
     simulation_seed <- SEED + 1000L + r
@@ -112,18 +130,21 @@ for (j in seq_len(N_FUNCTIONS)) {
     path <- file.path(data_dir, rel)
     # Save compositions compactly; the runner reconstructs exact expression
     # from the checksummed signatures instead of storing R large gene matrices.
+    # ground_truth_proportions = p builds the expression x = S p; training_labels are the targets
+    # QUASAR is trained on (equal to p without label noise).
+    labels <- if (NOISY) rdirichlet_rows(p, LABEL_KAPPA, simulation_seed + 500000L + 1000L * j) else p
     save_rds(list(repetition = r, simulation_seed = simulation_seed,
-                  ground_truth_proportions = p), path)
+                  ground_truth_proportions = p, training_labels = labels), path)
     rows[[r]] <- data.frame(repetition = r, task_id = r - 1L,
       simulation_seed = simulation_seed, fit_seed = SEED + 100000L + r,
       file = rel, md5 = md5(path))
     jobs[[length(jobs) + 1L]] <- data.frame(task_id = length(jobs),
       scenario = scenario_ids[j], repetition = r, repetition_task_id = r - 1L)
   }
-  shared <- c("test_expression.rds", "test_function_values.rds", "signatures.rds")
+  shared <- c("test_expression.rds", "test_function_values.rds", "signatures.rds", if (NOISY) "test_noisy_targets.rds")
   manifest <- list(version = 5L, design = "exact_linear", scenario = scenario_ids[j],
-    target = "Exact composition p = f(x), where x = S p; no label noise",
-    label_model = "deterministic", function_id = paste0("f", j),
+    target = if (NOISY) "f(x) = p with x = S p; labels y ~ Dirichlet(kappa p)" else "Exact composition p = f(x), where x = S p; no label noise",
+    label_model = if (NOISY) "dirichlet" else "deterministic", label_kappa = LABEL_KAPPA, function_id = paste0("f", j),
     function_seed = function_seeds[j],
     signature_generator = "Atlas signatures times iid Gamma(4,4), normalized per cell type",
     training_resampled = TRUE, training_storage = "compositions_plus_signatures",
@@ -140,7 +161,7 @@ for (j in seq_len(N_FUNCTIONS)) {
           "; max recovery error ", signif(recover_errors[j], 3))
 }
 jobs <- do.call(rbind, jobs)
-save_rds(list(version = 2L, scenarios = scenario_ids, n_runs = N_RUNS, jobs = jobs), suite_path)
+save_rds(list(version = 2L, scenarios = scenario_ids, n_runs = N_RUNS, jobs = jobs, label_kappa = LABEL_KAPPA), suite_path)
 write.csv(jobs, file.path(CI_DIR, "exact_tasks.csv"), row.names = FALSE)
 message("Saved exact-label simulation to ", CI_DIR,
         "\nSubmit sbatch --array=0-", nrow(jobs) - 1L,

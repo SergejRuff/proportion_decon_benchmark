@@ -199,9 +199,16 @@ for (i in rows) {
   labels <- align(sim$ground_truth_proportions, manifest$training_samples, manifest$cell_types, "Training labels")
   labels <- labels[train_samples, , drop = FALSE]
   if (any(labels < 0) || any(abs(rowSums(labels) - 1) > 1e-6)) stop("Invalid simulated proportions")
+  ## Compositions build the expression; with label noise QUASAR is trained on the noisy labels instead
+  compositions <- labels
+  if (exact && !is.null(sim$training_labels)) {
+    labels <- align(sim$training_labels, manifest$training_samples, manifest$cell_types, "Noisy training labels")
+    labels <- labels[train_samples, , drop = FALSE]
+    if (any(labels < 0) || any(abs(rowSums(labels) - 1) > 1e-6)) stop("Invalid noisy training labels")
+  }
 
   if (exact) {
-    train_expression <- signatures %*% t(labels) * manifest$config$cells
+    train_expression <- signatures %*% t(compositions) * manifest$config$cells
     if (!identical(colnames(train_expression), train_samples) ||
         !identical(rownames(train_expression), manifest$genes)) stop("Training expression names differ from manifest")
     if (any(!is.finite(train_expression)) || any(train_expression < 0)) stop("Invalid training expression")
