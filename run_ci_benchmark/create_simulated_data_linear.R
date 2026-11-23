@@ -18,6 +18,9 @@
 ## without fitting the training distribution to the test file. CI_TRAIN_COMPOSITION=atlas_real resamples (with
 ## replacement) the real compositions of the training pseudobulks (COVID_TRAIN_FILE), i.e. the train split only.
 ## Default (atlas): Dirichlet(10 * atlas mean + 1).
+## Optional test concentration: CI_TEST_CONCENTRATION=<c> (default 1) draws the Dirichlet test compositions from
+## Dirichlet(c * alpha): same mean as the training distribution, c > 1 keeps test points away from its sparsely
+## sampled edges. Training data are unchanged. Ignored with CI_TEST_FILE.
 options(stringsAsFactors = FALSE)
 PROJ <- Sys.getenv("CI_PROJ", "/mnt/ceph-hdd/cold/nhr_ni_starter_26854/bulk_deconvolution")
 CI_DIR <- Sys.getenv("CI_DIR", file.path(PROJ, "data/data_derived/benchmark_ci"))
@@ -33,6 +36,8 @@ NOISY <- is.finite(LABEL_KAPPA)
 TEST_FILE <- Sys.getenv("CI_TEST_FILE", "")
 TRAIN_COMPOSITION <- Sys.getenv("CI_TRAIN_COMPOSITION", "atlas")
 if (!TRAIN_COMPOSITION %in% c("atlas", "sparse", "atlas_real")) stop("CI_TRAIN_COMPOSITION must be atlas, sparse or atlas_real")
+TEST_CONC <- as.numeric(Sys.getenv("CI_TEST_CONCENTRATION", "1"))
+if (!is.finite(TEST_CONC) || TEST_CONC <= 0) stop("CI_TEST_CONCENTRATION must be a positive number")
 if (nzchar(TEST_FILE) && !file.exists(TEST_FILE)) stop("Test file not found: ", TEST_FILE)
 CELLS <- 500
 stopifnot(!is.na(N_RUNS), N_RUNS >= 2L * N_FUNCTIONS,
@@ -111,7 +116,7 @@ if (nzchar(TEST_FILE)) {
   p_test <- tp[seq_len(N_TEST), cts, drop = FALSE]
   if (any(!is.finite(p_test)) || any(p_test < 0) || any(abs(rowSums(p_test) - 1) > 1e-6)) stop("Invalid test proportions in ", TEST_FILE)
 } else {
-  p_test <- rdirichlet(N_TEST, alpha, SEED + 2L)
+  p_test <- rdirichlet(N_TEST, TEST_CONC * alpha, SEED + 2L)
 }
 dimnames(p_test) <- list(sprintf("test_%04d", seq_len(N_TEST)), cts)
 train_samples <- sprintf("train_%05d", seq_len(N_TRAIN))
@@ -183,7 +188,7 @@ for (j in seq_len(N_FUNCTIONS)) {
     function_seed = function_seeds[j],
     signature_generator = "Atlas signatures times iid Gamma(4,4), normalized per cell type",
     training_resampled = TRUE, training_storage = "compositions_plus_signatures",
-    config = list(seed = SEED, train_file = TRAIN_FILE, test_file = TEST_FILE, train_composition = TRAIN_COMPOSITION,
+    config = list(seed = SEED, train_file = TRAIN_FILE, test_file = TEST_FILE, train_composition = TRAIN_COMPOSITION, test_concentration = TEST_CONC,
                   n_repetitions = N_REP,
                   n_train = N_TRAIN, n_test = N_TEST, cells = CELLS, alpha = alpha),
     cell_types = cts, genes = rownames(sig), training_samples = train_samples,

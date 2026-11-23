@@ -32,7 +32,8 @@ if [[ -n "${CI_LABEL_KAPPA:-}" ]]; then EXTRA_ENV+=(--env "CI_LABEL_KAPPA=${CI_L
 # Optional: realistic test points from a COVID test pseudobulk file, sparse training compositions
 if [[ -n "${CI_TEST_FILE:-}" ]]; then EXTRA_ENV+=(--env "CI_TEST_FILE=${CI_TEST_FILE}"); fi
 if [[ -n "${CI_TRAIN_COMPOSITION:-}" ]]; then EXTRA_ENV+=(--env "CI_TRAIN_COMPOSITION=${CI_TRAIN_COMPOSITION}"); fi
-echo "Started: $(date)  functions=3  total runs=${CI_N_RUNS}  label kappa=${CI_LABEL_KAPPA:-none (noise-free)}  test file=${CI_TEST_FILE:-none (Dirichlet)}  train composition=${CI_TRAIN_COMPOSITION:-atlas}"
+if [[ -n "${CI_TEST_CONCENTRATION:-}" ]]; then EXTRA_ENV+=(--env "CI_TEST_CONCENTRATION=${CI_TEST_CONCENTRATION}"); fi
+echo "Started: $(date)  functions=3  total runs=${CI_N_RUNS}  label kappa=${CI_LABEL_KAPPA:-none (noise-free)}  test file=${CI_TEST_FILE:-none (Dirichlet)}  train composition=${CI_TRAIN_COMPOSITION:-atlas}  test concentration=${CI_TEST_CONCENTRATION:-1}"
 module load apptainer
 apptainer exec --bind "${PROJ}:${PROJ}" \
   --env CI_DIR="${CI_DIR}" \
