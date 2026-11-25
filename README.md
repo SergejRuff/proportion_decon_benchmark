@@ -102,9 +102,7 @@ reruns](#output-locations-and-reruns)
 
 ## Repository tree
 
-Selected files relevant to the manuscript are shown below. Figure 1 and
-Figure S22 will be stored in `other_plots/`; their source and export
-files have not yet been added.
+Selected files relevant to the manuscript are shown below.
 
 ``` text
 proportion_decon_benchmark/
@@ -506,5 +504,6 @@ individual file path.
 Questions concerning the analysis code or the QUASAR manuscript can be
 directed to the authors.
 
-**Corresponding author:** Klaus Jung **Contact information:**
-`[TO BE ADDED]`
+**Corresponding authors:** Sergej Ruff, Klaus Jung **Contact
+information:** <sergej.ruff@tiho-hannover.de> ,
+<klaus.jung@tiho-hannover.de>
