@@ -1,14 +1,16 @@
 
 # QUASAR cell deconvolution analysis
 
-This repository contains the analysis code used for the QUASAR cell
-deconvolution paper:
+This repository contains the analysis code used for the QUASAR preprint:
 
-> **\[Placeholder — paper title will be added when the manuscript is
-> submitted to a journal or bioRxiv\]**
+> **QUASAR: Uncertainty-aware deep learning for cell-type deconvolution
+> with confidence and prediction interval estimation**
 
 **Sergej Ruff¹, Whitney Tam¹, Cynthia Bullerjahn¹, Andreas Beineke²,
-Michael Altenbuchinger³, Klaus Jung¹**\*
+Klaus Jung¹**\*
+
+QUASAR is our novel approach for *Quantifying Uncertainty in cell-type Abundance
+estimates with Source-target Adaptation and Resampling*.
 
 The code in this repository supports the analyses, benchmarking
 experiments, method comparisons, uncertainty evaluations, implementation
@@ -17,47 +19,46 @@ used in the manuscript.
 
 ## Associated publication
 
-The manuscript associated with this repository is currently awaiting
-publication.
+The manuscript associated with this repository is available as a bioRxiv
+preprint.
 
-**Paper title:** *\[Placeholder\]*
+**Paper title:** *QUASAR: Uncertainty-aware deep learning for cell-type
+deconvolution with confidence and prediction interval estimation*
 
 **Authors:** Sergej Ruff, Whitney Tam, Cynthia Bullerjahn, Andreas
-Beineke, Michael Altenbuchinger, and Klaus Jung
+Beineke, and Klaus Jung
 
-**Publication:** `[JOURNAL / PREPRINT SERVER — TO BE ADDED]`
+**Publication:** bioRxiv (2026), preprint.
 
-**Paper URL:** `[LINK TO PAPER — TO BE ADDED AFTER PUBLICATION]`
+**Paper URL:** [Read the preprint on
+bioRxiv](https://www.biorxiv.org/content/10.64898/2026.12.18.775067v1)
 
-**DOI:** `[DOI — TO BE ADDED AFTER PUBLICATION]`
-
-The publication information and permanent link will be added here once
-the manuscript is publicly available.
+**DOI:**
+[10.64898/2026.12.18.775067](https://doi.org/10.64898/2026.12.18.775067)
 
 ## Citation
 
 If you use code from this repository, adapt any of the analysis
 workflows, or rely on results, benchmarking assumptions, evaluation
 procedures, statistical tests, or methodological conclusions implemented
-in this repository, please cite the associated QUASAR paper.
+in this repository, please cite the associated QUASAR preprint:
 
-Until the final bibliographic information is available, the citation can
-be represented as:
+> Ruff, S., Tam, W., Bullerjahn, C., Beineke, A., & Jung, K. (2026).
+> QUASAR: Uncertainty-aware deep learning for cell-type deconvolution
+> with confidence and prediction interval estimation. *bioRxiv*
+> \[Preprint\]. <https://doi.org/10.64898/2026.12.18.775067>
 
-> Ruff S, Tam W, Bullerjahn C, Beineke A, Altenbuchinger M, Jung K.
-> *\[Placeholder\].* `[Journal / preprint information to be added]`.
-> `[DOI / URL to be added]`.
-
-A complete citation and BibTeX entry will be added after publication.
+BibTeX:
 
 ``` bibtex
-@article{Ruff_QUASAR_YEAR,
-  author  = {Ruff, Sergej and Tam, Whitney and Bullerjahn, Cynthia and Beineke, Andreas and Altenbuchinger, Michael and Jung, Klaus},
-  title   = {PLACEHOLDER},
-  journal = {TO BE ADDED},
-  year    = {TO BE ADDED},
-  doi     = {TO BE ADDED},
-  url     = {TO BE ADDED}
+@article{Ruff_QUASAR_2026,
+  author  = {Ruff, Sergej and Tam, Whitney and Bullerjahn, Cynthia and Beineke, Andreas and Jung, Klaus},
+  title   = {{QUASAR}: Uncertainty-aware deep learning for cell-type deconvolution with confidence and prediction interval estimation},
+  journal = {bioRxiv},
+  year    = {2026},
+  note    = {Preprint},
+  doi     = {10.64898/2026.12.18.775067},
+  url     = {https://www.biorxiv.org/content/10.64898/2026.12.18.775067v1}
 }
 ```
 
